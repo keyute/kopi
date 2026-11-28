@@ -52,8 +52,8 @@
 
 ## Network
 
-- IP networking requires `sandbox.network`, `sandbox.allowDomains`, or, on macOS, `sandbox.allowLocalBinding`; see the limitations below.
-- On macOS a command cannot listen on a port, or connect to a port on this machine other than the proxy's, unless `sandbox.network` or `sandbox.allowLocalBinding` is true. On Linux each command has a loopback of its own.
+- Network access beyond a Linux command's private loopback requires `sandbox.network`, `sandbox.allowDomains`, or, on macOS, `sandbox.allowLocalBinding`; see the limitations below.
+- On macOS a command cannot listen on a port, or connect to a port on this machine other than the proxy's, unless `sandbox.network` or `sandbox.allowLocalBinding` is true. On Linux with `sandbox.network` false, each command has its own loopback where it can listen and connect without a domain allowlist; with `sandbox.network` true, it shares the host network, including host loopback.
 - With `sandbox.allowDomains`, commands get an HTTP proxy inside Kopi, which connects to a host only when an `allowDomains` entry matches and no `denyDomains` entry does. On macOS, local services may provide other routes; see the [limitations](#macos).
 - An entry is a host name, or `*.example.com` (every subdomain, not `example.com`), case-insensitive; a `:port` suffix limits it to that port.
 - Not accepted: IP addresses, `localhost`, a scheme or path, `*`, a wildcard over one label such as `*.com`, and a name ending in a numeric label.

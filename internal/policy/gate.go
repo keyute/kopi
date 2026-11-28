@@ -92,6 +92,7 @@ type grant struct {
 	target     *Target
 	tool       string
 	generation uint64
+	reviewed   bool
 }
 
 // Gate checks each tool call twice: Before runs in the pre-dispatch hook for
@@ -161,6 +162,7 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 		return fmt.Errorf("failed to resolve the path of tool %q: %w", tool, targetErr)
 	}
 	req := Request{CallID: callID, Tool: tool, Args: bytes.Clone(args), Mode: mode}
+	wasReviewed := false
 	switch eff, rule, src := g.rules.decide(tool, target); eff {
 	case effectDeny:
 		return fmt.Errorf("tool %q is denied by rule %s (%s): %w", tool, rule, src, ErrDenied)
@@ -191,6 +193,7 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 				}
 			case spec.Capability == Write && !spec.Ask:
 			default:
+				wasReviewed = true
 				if err := g.reviewed(ctx, req, allow); err != nil {
 					return err
 				}
@@ -199,7 +202,7 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.grants[callID] = grant{tool: tool, generation: gen, args: args, target: target}
+	g.grants[callID] = grant{tool: tool, generation: gen, args: args, target: target, reviewed: wasReviewed}
 	return nil
 }
 
@@ -301,7 +304,7 @@ func (g *Gate) Admit(callID, tool string, args json.RawMessage, target *Target) 
 	}
 	spec, _ := known.forCall(args)
 	mode, gen, ok := g.authority.Permits(spec)
-	if (target == nil || !target.PlanFile) && (!ok || (spec.Capability.NeedsExecute() && gen != gr.generation)) {
+	if (target == nil || !target.PlanFile) && (!ok || ((spec.Capability.NeedsExecute() || gr.reviewed) && gen != gr.generation)) {
 		return Plan, fmt.Errorf("tool %q: the session mode changed after the call was approved: %w", tool, ErrRevoked)
 	}
 	return mode, nil
