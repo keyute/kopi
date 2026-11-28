@@ -121,32 +121,49 @@ func (r *Record) Conversation(exclude string) Conversation {
 	return conv
 }
 
+// Part is one prompt of a delivery, with its author.
+type Part struct {
+	Text      string
+	FromAgent bool
+}
+
 // Prompt records one delivered prompt with its author.
 func (r *Record) Prompt(text string, fromAgent bool) {
-	if r == nil || text == "" {
+	r.Prompts([]Part{{text, fromAgent}})
+}
+
+// Prompts records the prompts delivered as one message, each with its author. A
+// review sees all of them or none.
+func (r *Record) Prompts(ps []Part) {
+	if r == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if fromAgent {
-		if r.assigned != "" {
-			r.assigned += "\n\n"
-		}
-		r.assigned = cutTail(r.assigned+text, maxTask)
-		return
-	}
 	if r.clock == nil {
 		r.clock = &taskClock{}
 	}
+	// One hold keeps another record's prompt from being ordered inside this delivery.
 	r.clock.Lock()
-	r.clock.next++
-	seq := r.clock.next
-	r.clock.Unlock()
-	if r.task != "" {
-		r.task += "\n\n"
+	defer r.clock.Unlock()
+	for _, p := range ps {
+		if p.Text == "" {
+			continue
+		}
+		if p.FromAgent {
+			if r.assigned != "" {
+				r.assigned += "\n\n"
+			}
+			r.assigned = cutTail(r.assigned+p.Text, maxTask)
+			continue
+		}
+		r.clock.next++
+		if r.task != "" {
+			r.task += "\n\n"
+		}
+		r.task = cutTail(r.task+p.Text, maxTask)
+		r.parts = append(r.parts, taskPart{r.clock.next, cutTail(p.Text, maxTask)})
 	}
-	r.task = cutTail(r.task+text, maxTask)
-	r.parts = append(r.parts, taskPart{seq, cutTail(text, maxTask)})
 	size := 0
 	for i := len(r.parts) - 1; i >= 0; i-- {
 		size += len(r.parts[i].text) + 2

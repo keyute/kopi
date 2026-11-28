@@ -750,9 +750,11 @@ func (r *runner) promptRead(ps []pigruntime.Prompt) func() {
 		return nil
 	}
 	return func() {
-		for _, p := range ps {
-			rec.Prompt(p.Text, p.FromAgent)
+		parts := make([]classifier.Part, len(ps))
+		for i, p := range ps {
+			parts[i] = classifier.Part{Text: p.Text, FromAgent: p.FromAgent}
 		}
+		rec.Prompts(parts)
 	}
 }
 
