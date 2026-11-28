@@ -300,10 +300,14 @@ func (m *model) row(id, glyph string, layout rowLayout, lookup func(string) (str
 // leftOf is the head and the first n left entries.
 func (r row) leftOf(n int) string { return r.head + strings.Join(r.left[:n], r.sep) }
 
-// used is the columns the row takes with its first n left entries and the gap
-// before the right side.
+// used is the columns the row takes with its first n left entries and, when it
+// has a right side, the gap before it.
 func (r row) used(n int) int {
-	return lipgloss.Width(r.leftOf(n)) + 1 + lipgloss.Width(r.right)
+	w := lipgloss.Width(r.leftOf(n)) + lipgloss.Width(r.right)
+	if r.right != "" {
+		w++
+	}
+	return w
 }
 
 // count is how many left entries fit width, which is none when not even the

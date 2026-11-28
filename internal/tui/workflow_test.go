@@ -182,6 +182,8 @@ func TestWorkflowRowDescriptionEdgeCases(t *testing.T) {
 		}
 		assert.Equal(t, "  ○ workflow › 監査ルート… · Review  ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · 2m 10s", set("監査ルートハンドラーを確認する", config.DefaultRows().Workflow, 80))
 
+		assert.Equal(t, "  ○ workflow › audit route handlers · w1", set("audit route handlers", lineOf([]string{"workflow › $description", "$id"}), 40))
+
 		const long = "audit route handlers and the payment module"
 		assert.Equal(t, "  ○ audit route… · audit route…", set(long, lineOf([]string{"$description", "$description"}), 40))
 
