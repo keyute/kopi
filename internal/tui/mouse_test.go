@@ -57,7 +57,7 @@ func assertCopied(t *testing.T, m *model, cmd tea.Cmd, want string) {
 	t.Helper()
 	assert.Contains(t, runCopy(t, cmd), tea.SetClipboard(want)(), "copied through OSC 52")
 	assert.Equal(t, []string{want}, m.clip.(*fakeClipboard).written, "and the system clipboard")
-	assert.Contains(t, strings.Join(screen(m), "\n"), "Copied", "on the status line, or with the key hints of the dialog in front")
+	assert.Contains(t, strings.Join(screen(m), "\n"), "copied", "on the status line, or with the key hints of the dialog in front")
 }
 
 // reversedRows is the screen rows drawn with reverse video, leaving out the

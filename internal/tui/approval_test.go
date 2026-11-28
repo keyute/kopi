@@ -357,11 +357,11 @@ func TestApprovalNoticeJoinsTheHintsWithoutChangingTheRows(t *testing.T) {
 	d := newApprovalDialog(&a, &km, mocha()).d
 	bare := plainRows(d.rows(60, 100, 4, mocha()))
 
-	d.notice = "Copied"
+	d.notice = "copied"
 	rows := plainRows(d.rows(60, 100, 4, mocha()))
 
 	require.Len(t, rows, len(bare))
-	assert.Equal(t, "  enter to choose · esc to reject · Copied", rows[len(rows)-2])
+	assert.Equal(t, "  enter to choose · esc to reject · copied", rows[len(rows)-2])
 }
 
 func TestApprovalRowsNameTheRuleOnlyWhenSet(t *testing.T) {

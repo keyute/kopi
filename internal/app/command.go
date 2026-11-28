@@ -45,7 +45,7 @@ type command struct {
 
 func commandTable() []command {
 	return []command{
-		{Command: Command{Name: "plan", Summary: "switch to plan mode (workspace read-only); /plan open edits the plan file", Optional: true}, run: (*Controller).planCommand, args: (*Controller).planCandidates},
+		{Command: Command{Name: "plan", Summary: "switch to plan mode (workspace read-only)", Optional: true}, run: (*Controller).planCommand, args: (*Controller).planCandidates},
 		{Command: Command{Name: "execute", Summary: "switch to execute mode"}, run: func(c *Controller, _ context.Context, _ string) error {
 			c.EnterExecute()
 			return nil
@@ -118,7 +118,7 @@ func (c *Controller) planCommand(_ context.Context, arg string) error {
 		c.relay.emit(event.Notice{Text: "This session has no plan file yet."})
 		return nil
 	}
-	return fmt.Errorf("%w: /plan takes no argument or open, got %q", ErrUnknownArgument, arg)
+	return argError(ErrUnknownArgument, "/plan takes no argument or open, got %q", arg)
 }
 
 func (c *Controller) planCandidates(_ string) ([]Candidate, error) {
@@ -127,18 +127,18 @@ func (c *Controller) planCandidates(_ string) ([]Candidate, error) {
 
 func (c *Controller) resumeCommand(ctx context.Context, id string) error {
 	if id == "" {
-		return fmt.Errorf("%w: /resume needs a session id", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/resume needs a session id")
 	}
 	return c.switchTo(ctx, OpenRequest{ResumeID: id})
 }
 
 func (c *Controller) effortCommand(_ context.Context, arg string) error {
 	if arg == "" {
-		return fmt.Errorf("%w: /effort needs a level", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/effort needs a level")
 	}
 	e, err := pigruntime.ParseEffort(arg)
 	if err != nil {
-		return fmt.Errorf("%w: /effort: %w", ErrUnknownArgument, err)
+		return argError(ErrUnknownArgument, "/effort: %w", err)
 	}
 	// Checked before life, which a switch holds while it joins old work: the TUI
 	// submits on its event loop.
@@ -172,7 +172,7 @@ func (c *Controller) effortCommand(_ context.Context, arg string) error {
 		return err
 	}
 	level := sess.Effort()
-	notice := fmt.Sprintf("Effort set to %s until kopi exits. Set \"effort\" in %s to keep it.", arg, c.cfg.ConfigFile)
+	notice := fmt.Sprintf("Effort set to %s until kopi exits.", arg)
 	if level != arg {
 		notice += fmt.Sprintf(" This model uses %s.", level)
 	}
@@ -211,11 +211,11 @@ func (c *Controller) effortCandidates(_ string) ([]Candidate, error) {
 // goroutine is not in wg, for the reason switchTo's is not.
 func (c *Controller) modelCommand(ctx context.Context, ref string) error {
 	if ref == "" {
-		return fmt.Errorf("%w: /model needs a provider/id", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/model needs a provider/id")
 	}
 	provider, _, err := config.ParseModelRef(ref)
 	if err != nil {
-		return fmt.Errorf("%w: /model: %w", ErrUnknownArgument, err)
+		return argError(ErrUnknownArgument, "/model: %w", err)
 	}
 	sess, err := c.beginModelChange()
 	if err != nil {
@@ -253,7 +253,7 @@ func (c *Controller) changeModel(ctx context.Context, sess *pigruntime.Session, 
 	if saveErr != nil {
 		return saveErr
 	}
-	c.relay.emit(event.Notice{Text: fmt.Sprintf("Using %s until kopi exits. Set \"model\" in %s to keep it.", ref, c.cfg.ConfigFile)})
+	c.relay.emit(event.Notice{Text: fmt.Sprintf("Using %s until kopi exits.", ref)})
 	return nil
 }
 

@@ -51,7 +51,7 @@ func TestPlanDialogShowsTitleRowsAndHints(t *testing.T) {
 		"❭ 1. Yes",
 		"  2. No  What should change?",
 		"",
-		"  enter to choose · ctrl+g to edit · pgup/pgdown to scroll · esc to dismiss",
+		"  enter to choose · ctrl+g to edit · esc to dismiss",
 		rule,
 	}, rows[len(rows)-9:], "the last rows of the screen")
 	assert.Contains(t, strings.Join(rows, "\n"), "Heading", "the plan is under the row")

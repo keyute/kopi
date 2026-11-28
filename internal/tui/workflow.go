@@ -376,8 +376,12 @@ func (w *workflowDialog) selected() (app.WorkflowAgent, bool) {
 
 func (w *workflowDialog) foot() []string {
 	km := &w.m.keys
-	parts := []string{binding(km.submit, "view")}
-	if a, ok := w.selected(); ok && (a.State == tool.TaskRunning || a.State == app.WorkflowQueued) {
+	var parts []string
+	a, ok := w.selected()
+	if ok {
+		parts = append(parts, binding(km.submit, "view"))
+	}
+	if ok && (a.State == tool.TaskRunning || a.State == app.WorkflowQueued) {
 		parts = append(parts, binding(km.stopAgent, "stop agent"))
 	}
 	return append(parts, binding(km.dismiss, "close"))

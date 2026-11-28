@@ -174,7 +174,7 @@ Built-in segments: `model`, `context`, `branch`, `mode`, and:
 | `limit_<window>` | Share of a subscription usage window used (`12%`), see [Plan limits](providers.md#plan-limits) |
 | `reset_<window>` | When that window resets (`14:30`, `Wed 09:00`) |
 | `cwd` | The workspace, home as `~` |
-| `notice` | Transient hints such as `Copied` |
+| `notice` | Transient hints such as `copied` |
 | `sandbox` | `sandboxed` or `unsandboxed` when `Bash` is available; the default, not a call that sets `unsandboxed` |
 | `agents`, `shells`, `workflows` | Running subagents, background shells and workflows (`2 agents`); absent at none |
 | `ultracode` | `ultracode` while `Workflow` is callable; absent otherwise |

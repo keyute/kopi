@@ -181,6 +181,7 @@ func (p *questionPage) closeNote(save bool) {
 func (q *questionDialog) keys() []string {
 	km := q.km
 	var parts []string
+	typing := q.tab < len(q.pages) && q.pages[q.tab].onCustom() && !q.pages[q.tab].custom().empty()
 	switch {
 	case q.tab == len(q.qs):
 		parts = []string{binding(km.submit, "submit"), "← to go back", binding(km.dismiss, "dismiss")}
@@ -193,7 +194,7 @@ func (q *questionDialog) keys() []string {
 	default:
 		parts = []string{binding(km.submit, "choose"), binding(km.complete, "add a note"), binding(km.dismiss, "dismiss")}
 	}
-	if len(q.qs) > 1 && q.tab < len(q.qs) {
+	if len(q.qs) > 1 && q.tab < len(q.qs) && !typing {
 		parts = append([]string{"←/→ to switch questions"}, parts...)
 	}
 	return parts
