@@ -1256,14 +1256,14 @@ func TestCommandRowCutsItsOutputToRows(t *testing.T) {
 	assert.NotContains(t, strings.Join(rows, "\n"), "earlier", "a line that shows its last rows is not counted")
 }
 
-func TestCommandTailPreservesTrailingBlankLines(t *testing.T) {
+func TestCommandTailDropsTrailingBlankLines(t *testing.T) {
 	for _, tc := range []struct {
 		output string
 		want   []string
 	}{
 		{"a\nb\nc\n", []string{"      … 1 earlier lines", "      b", "      c"}},
-		{"a\nb\nc\n\n", []string{"      … 2 earlier lines", "      c", ""}},
-		{"old\rnew\r\nx\r\n\r\n", []string{"      … 1 earlier lines", "      x", ""}},
+		{"a\nb\nc\n\n", []string{"      … 1 earlier lines", "      b", "      c"}},
+		{"old\rnew\r\nx\r\n\r\n", []string{"      new", "      x"}},
 	} {
 		c := event.UserCommand{Command: "x", State: event.CommandExited, Exit: "exit 0", Output: tc.output}
 		rows := plainRows(lineTexts(commandRows(c, commandOptions{Lines: 2}, 40, mocha())))

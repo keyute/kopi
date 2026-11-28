@@ -449,14 +449,15 @@ func bodyLines(text string, style lipgloss.Style, width int) []line {
 }
 
 // bodyText prepares a command's output for drawing: a carriage return redraws
-// its line, so a line keeps only what follows its last one.
+// its line, so a line keeps only what follows its last one. Blank lines at the
+// end are dropped.
 func bodyText(body string) string {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	for i, l := range lines {
 		l = strings.TrimRight(l, "\r")
 		lines[i] = l[strings.LastIndex(l, "\r")+1:]
 	}
-	text := strings.TrimSuffix(strings.Join(lines, "\n"), "\n")
+	text := strings.TrimRight(strings.Join(lines, "\n"), "\n")
 	if strings.TrimSpace(text) == "" {
 		return ""
 	}
