@@ -31,7 +31,7 @@ type ToolSpec struct {
 	// Ask makes calls ask by default whatever the capability.
 	Ask bool
 	// PlanSandboxed reports that in plan mode the OS keeps a call from writing
-	// the workspace, so plan mode admits it.
+	// the workspace, so in plan mode a call no rule matches runs without asking.
 	PlanSandboxed bool
 	// PlanAdmitted reports that plan mode admits the tool's calls; one the OS
 	// does not keep from writing the workspace then asks as in execute mode.

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1950,6 +1951,37 @@ func TestRootSandboxedBashProtectsMCPFile(t *testing.T) {
 				assert.Equal(t, original, string(content))
 			} else {
 				assert.NoFileExists(t, path)
+			}
+		})
+	}
+}
+
+func TestRootSandboxedBashAllowLocalBinding(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only Seatbelt needs the key")
+	}
+	if !sandboxAvailable(t) {
+		t.Skip("the sandbox is unavailable here")
+	}
+	// A connection completes in the listen backlog, so no accept is needed.
+	command := `/usr/bin/perl -MIO::Socket::INET -e '
+		my $l = IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1:0") or exit 1;
+		IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $l->sockport) or exit 2;' && echo connected`
+	for _, allow := range []bool{true, false} {
+		t.Run(strconv.FormatBool(allow), func(t *testing.T) {
+			e := newSandboxedEnv(t)
+			cfg, err := json.Marshal(map[string]any{"sandbox": map[string]any{"enabled": true, "allowLocalBinding": allow}})
+			require.NoError(t, err)
+			e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), string(cfg))
+
+			result, _ := printBash(t, e, command, "--mode", "execute")
+
+			if allow {
+				assert.Equal(t, "connected\n", result)
+			} else {
+				// Status 1 is a refused listen and 2 a refused connect; 127 would be a missing perl.
+				assert.Regexp(t, `exit code [12]\b`, result)
+				assert.NotContains(t, result, "connected")
 			}
 		})
 	}

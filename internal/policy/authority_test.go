@@ -40,7 +40,7 @@ func TestPermitsByModeAndCapability(t *testing.T) {
 		{"plan write", false, ToolSpec{Capability: Write}, false},
 		{"plan exec", false, ToolSpec{Capability: Exec}, false},
 		{"plan sandboxed exec", false, ToolSpec{Capability: Exec, Sandboxed: true}, false},
-		{"plan plan-sandboxed exec", false, ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true}, true},
+		{"plan plan-sandboxed exec", false, ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true}, true},
 		{"plan unknown", false, ToolSpec{Capability: Capability("network")}, false},
 		{"execute read", true, ToolSpec{Capability: Read}, true},
 		{"execute write", true, ToolSpec{Capability: Write}, true},

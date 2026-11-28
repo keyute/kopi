@@ -468,7 +468,11 @@ func TestBashUnsandboxedRunsInTheUnsandboxedShell(t *testing.T) {
 			// A command that starts in the sandboxed or the plan shell must fail differently from one that runs.
 			sh.shell = filepath.Join(dir, "missing-shell")
 			plan.shell = filepath.Join(planDir, "missing-shell")
-			tool := NewBash(sh, plan, NewTasks(), true, true)
+			tasks := NewTasks()
+			t.Cleanup(tasks.StopAll)
+			changes := make(chan TaskInfo, 8)
+			tasks.OnChange(func(info TaskInfo) { changes <- info })
+			tool := NewBash(sh, plan, tasks, true, true)
 			admit := func(policy.Target) (policy.Mode, error) { return mode, nil }
 
 			out, err := tool.Run(t.Context(), json.RawMessage(`{"command":"echo outside","unsandboxed":true}`), admit)
@@ -479,6 +483,16 @@ func TestBashUnsandboxedRunsInTheUnsandboxedShell(t *testing.T) {
 			require.Error(t, err)
 			_, err = tool.Run(t.Context(), json.RawMessage(`{"command":"echo inside","unsandboxed":false}`), admit)
 			require.Error(t, err)
+
+			_, err = tool.Run(t.Context(), json.RawMessage(`{"command":"touch outside","unsandboxed":true,"run_in_background":true}`), admit)
+			require.NoError(t, err)
+			for info := range changes {
+				if info.Status != TaskRunning {
+					assert.Equal(t, TaskCompleted, info.Status)
+					break
+				}
+			}
+			assert.FileExists(t, filepath.Join(dir, "outside"))
 		})
 	}
 }

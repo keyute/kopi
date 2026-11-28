@@ -24,7 +24,7 @@ func gateError(t *testing.T, plan bool, args string, rules policy.Source, approv
 	}
 	specs := map[string]policy.ToolSpec{
 		"Shell": {Capability: policy.Exec},
-		"Box":   {Capability: policy.Exec, Sandboxed: true, PlanSandboxed: true, Unsandboxed: optOut},
+		"Box":   {Capability: policy.Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true, Unsandboxed: optOut},
 		"Edit":  {Capability: policy.Write},
 	}
 	r, err := policy.NewRules(t.TempDir(), t.TempDir(), specs, rules)

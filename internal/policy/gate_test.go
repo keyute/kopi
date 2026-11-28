@@ -149,7 +149,7 @@ func sandboxedGate(t *testing.T, spec ToolSpec, approve Approver, src Source) (*
 
 var (
 	sandboxed     = ToolSpec{Capability: Exec, Sandboxed: true}
-	planSandboxed = ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true}
+	planSandboxed = ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true}
 )
 
 func TestSandboxedRunsWithoutAskingInExecute(t *testing.T) {
@@ -935,6 +935,16 @@ func TestPlanAdmittedAsksInPlanUnlessPlanSandboxed(t *testing.T) {
 			assert.Equal(t, Plan, mode)
 		})
 	}
+}
+
+func TestPlanAdmittedGrantIsRevokedOnModeChange(t *testing.T) {
+	f := &approver{answer: Allow}
+	a, g := sandboxedGate(t, ToolSpec{Capability: Exec, PlanAdmitted: true}, f.approve, Source{Name: "config"})
+	require.NoError(t, g.Before(t.Context(), "c1", "Shell", nil))
+
+	a.EnterExecute()
+
+	assert.ErrorIs(t, admitApproved(g, "c1", "Shell"), ErrRevoked)
 }
 
 func TestUnsandboxedFlagIsPartOfTheBoundCall(t *testing.T) {

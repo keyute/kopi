@@ -106,10 +106,10 @@ func backgroundTask(output string) (started, ok bool) {
 }
 
 // NewBash runs execute-mode calls in sh and plan-mode calls in plan, which
-// must keep commands from writing the workspace; with plan unsandboxed, a
-// plan-mode call the gate admitted runs in sh. Commands run through tasks, which keeps those
-// moved to the background; with nil tasks they run in the foreground only and
-// one still running at its timeout is stopped. The unsandboxed parameter is
+// must keep commands from writing the workspace; with plan unsandboxed,
+// plan-mode calls run in sh. Commands run through tasks, which keeps those moved
+// to the background; with nil tasks they run in the foreground only and one
+// still running at its timeout is stopped. The unsandboxed parameter is
 // offered only when sh is sandboxed and allowUnsandboxed is true. wakes says
 // that a background command's end starts a turn when none runs; without it a
 // background result promises no report of the end.

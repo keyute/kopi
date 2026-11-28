@@ -563,18 +563,61 @@ func TestLocalBindingListen(t *testing.T) {
 		t.Skip("only Seatbelt needs the key")
 	}
 	root := filepath.Join(t.TempDir(), "root")
-	// A connection completes in the listen backlog, so no accept is needed.
-	script := `exec perl -MIO::Socket::INET -e '
-		my $l = IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1:0") or exit 1;
-		IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $l->sockport) or exit 2;'`
 	with := newSandbox(t, Policy{Write: []string{root}, LocalBinding: true})
 	without := newSandbox(t, Policy{Write: []string{root}})
+	// A connection completes in the listen backlog, so no accept is needed.
+	// Listening fails with status 1, connecting with status 2.
+	listenAndConnect := func(listenOn, connectTo string) string {
+		return `exec perl -MIO::Socket::IP -e '
+			my $l = IO::Socket::IP->new(Listen => 1, LocalAddr => "` + listenOn + `", LocalPort => 0) or exit 1;
+			IO::Socket::IP->new(PeerAddr => "` + connectTo + `", PeerPort => $l->sockport) or exit 2;'`
+	}
+	for name, script := range map[string]string{
+		"ipv4 loopback":    listenAndConnect("127.0.0.1", "127.0.0.1"),
+		"ipv6 loopback":    listenAndConnect("::1", "::1"),
+		"wildcard to ipv4": listenAndConnect("0.0.0.0", "127.0.0.1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
+			out, err := control.CombinedOutput()
+			require.NoError(t, err, string(out))
+
+			assert.NoError(t, bash(t, with, script))
+			assert.Error(t, bash(t, without, script))
+		})
+	}
+}
+
+func TestLocalBindingRefusesNonLoopbackConnections(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only Seatbelt needs the key")
+	}
+	addrs, err := net.InterfaceAddrs()
+	require.NoError(t, err)
+	var host string
+	for _, a := range addrs {
+		if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.To4() != nil && !ipnet.IP.IsLoopback() {
+			host = ipnet.IP.String()
+			break
+		}
+	}
+	if host == "" {
+		t.Skip("the host has no non-loopback IPv4 address")
+	}
+	// Listening fails with status 1, connecting with status 2.
+	script := `exec perl -MIO::Socket::INET -e '
+		my $l = IO::Socket::INET->new(Listen => 1, LocalAddr => "0.0.0.0:0") or exit 1;
+		IO::Socket::INET->new(PeerAddr => "` + host + `", PeerPort => $l->sockport) or exit 2;'`
 	control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
 	out, err := control.CombinedOutput()
 	require.NoError(t, err, string(out))
+	sb := newSandbox(t, Policy{Write: []string{filepath.Join(t.TempDir(), "root")}, LocalBinding: true})
 
-	assert.NoError(t, bash(t, with, script))
-	assert.Error(t, bash(t, without, script))
+	err = bash(t, sb, script)
+
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	assert.Equal(t, 2, exit.ExitCode())
 }
 
 func TestPtyOpens(t *testing.T) {

@@ -444,7 +444,7 @@ func TestExecToolFollowsMode(t *testing.T) {
 func TestPlanSandboxedExecToolRunsInPlanWithoutAsking(t *testing.T) {
 	var ran atomic.Int32
 	exec := execTool(&ran)
-	exec.Sandboxed, exec.PlanSandboxed = true, true
+	exec.Sandboxed, exec.PlanSandboxed, exec.PlanAdmitted = true, true, true
 	h, _ := openHarness(t, Config{Tools: []tool.Tool{exec}})
 	requests := make(chan pigruntimetest.Request, 1)
 	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(call("Exec", "call-1")), pigruntimetest.Capture(t, requests, "ok")})
