@@ -588,30 +588,23 @@ func TestLocalBindingListen(t *testing.T) {
 	}
 }
 
-func TestLocalBindingRefusesNonLoopbackConnections(t *testing.T) {
+func TestLocalBindingRefusesOtherMachines(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("only Seatbelt needs the key")
 	}
-	addrs, err := net.InterfaceAddrs()
-	require.NoError(t, err)
-	var host string
-	for _, a := range addrs {
-		if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.To4() != nil && !ipnet.IP.IsLoopback() {
-			host = ipnet.IP.String()
-			break
-		}
-	}
-	if host == "" {
-		t.Skip("the host has no non-loopback IPv4 address")
-	}
-	// Listening fails with status 1, connecting with status 2.
-	script := `exec perl -MIO::Socket::INET -e '
-		my $l = IO::Socket::INET->new(Listen => 1, LocalAddr => "0.0.0.0:0") or exit 1;
-		IO::Socket::INET->new(PeerAddr => "` + host + `", PeerPort => $l->sockport) or exit 2;'`
-	control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
-	out, err := control.CombinedOutput()
-	require.NoError(t, err, string(out))
+	// 192.0.2.1 is TEST-NET-1 and connecting a UDP socket sends nothing. Status
+	// 0 is connected, 2 is EPERM (the sandbox), 3 is any other failure.
+	script := `exec perl -MSocket -e '
+		socket(my $s, PF_INET, SOCK_DGRAM, 0) or exit 3;
+		connect($s, pack_sockaddr_in(9, inet_aton("192.0.2.1"))) and exit 0;
+		exit($!{EPERM} ? 2 : 3);'`
 	sb := newSandbox(t, Policy{Write: []string{filepath.Join(t.TempDir(), "root")}, LocalBinding: true})
+	control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
+	err := control.Run()
+	var controlExit *exec.ExitError
+	if errors.As(err, &controlExit) {
+		require.NotEqual(t, 2, controlExit.ExitCode())
+	}
 
 	err = bash(t, sb, script)
 

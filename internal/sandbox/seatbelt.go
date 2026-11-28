@@ -40,15 +40,20 @@ const openNetwork = `
 `
 
 // proxyNetwork follows networkPolicy when Proxy is set. Command defines PROXY
-// as localhost:<port> of that command's proxy listener, the only destination.
+// as localhost:<port> of that command's proxy listener, the only port allowed.
+// Seatbelt's localhost is every address of this machine (see localNetwork), so
+// the port is allowed on addresses the proxy does not hold.
 const proxyNetwork = `
-; Kopi addition: outbound only to the filtering proxy's loopback port.
+; Kopi addition: outbound only to the filtering proxy's port.
 (allow network-outbound (remote ip (param "PROXY")))
 `
 
 // localNetwork follows networkPolicy when LocalBinding is set and Network is not.
+// Seatbelt takes only * or localhost as a host, and localhost matches every
+// address of this machine and the any-address, so no rule confines this to
+// loopback. Addresses of other machines stay refused.
 const localNetwork = `
-; Kopi addition: loopback only, to listen and to connect.
+; Kopi addition: this machine's own addresses, to listen and to connect.
 (allow network-bind (local ip "*:*"))
 (allow network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))

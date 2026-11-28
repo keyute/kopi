@@ -33,7 +33,7 @@
 - `sandbox.allowWrite` and `sandbox.denyRead` take plain paths, no globs: `/abs` is absolute, `~/x` is under the home directory, anything else is relative to the start directory. So `.env` means only `<start directory>/.env`, unlike in a [rule](permissions.md#rules).
 - `sandbox.network` (default `false`) allows IP networking.
 - `sandbox.allowDomains` and `sandbox.denyDomains` (default empty) list the hosts commands may reach while `sandbox.network` is false, see [Network](#network); with `sandbox.network` true, either list refuses to start.
-- `sandbox.allowLocalBinding` (default `false`) lets commands on macOS listen on a port and connect to any port on localhost, see [Network](#network). It changes nothing on Linux or with `sandbox.network` true.
+- `sandbox.allowLocalBinding` (default `false`) lets commands on macOS listen on a port and connect to any port on this machine, on every address it has, not only loopback; see [Network](#network) and the [macOS limitations](#macos). It changes nothing on Linux or with `sandbox.network` true.
 - A later layer's list replaces an earlier one's.
 - `sandbox.allowUnsandboxed` (default `true`) offers `Bash` the [`unsandboxed`](#outside-the-sandbox) parameter.
 
@@ -53,7 +53,7 @@
 ## Network
 
 - A command has no network unless `sandbox.network` is true (IP networking only) or `sandbox.allowDomains` lists hosts.
-- On macOS a command cannot listen on a port, or connect to a localhost port other than the proxy's, unless `sandbox.network` or `sandbox.allowLocalBinding` is true. On Linux each command has a loopback of its own.
+- On macOS a command cannot listen on a port, or connect to a port on this machine other than the proxy's, unless `sandbox.network` or `sandbox.allowLocalBinding` is true. On Linux each command has a loopback of its own.
 - With `sandbox.allowDomains`, commands reach the network only through an HTTP proxy inside Kopi, which connects to a host only when an `allowDomains` entry matches and no `denyDomains` entry does.
 - An entry is a host name, or `*.example.com` (every subdomain, not `example.com`), case-insensitive; a `:port` suffix limits it to that port.
 - Not accepted: IP addresses, `localhost`, a scheme or path, `*`, a wildcard over one label such as `*.com`, and a name ending in a numeric label.
@@ -77,7 +77,8 @@
 
 - `sandbox-exec` is deprecated by Apple.
 - `ps`, `pgrep` and `top` do not work.
-- With `sandbox.allowDomains`, a command cannot resolve names and connects only to the proxy; without `sandbox.allowLocalBinding` it cannot listen on a port or reach a server it started either, and with it, it reaches every localhost port. Any local process can use a running command's proxy port, and a process a command leaves running keeps access to that port number and reaches whatever listens there later.
+- A Seatbelt network rule names either every host or `localhost`, and `localhost` there is every address this machine has (LAN, VPN and VM bridge addresses too), not only `127.0.0.1` and `::1`. So with `sandbox.allowLocalBinding` a command reaches services on any of those addresses, and a server it starts on `0.0.0.0` or on a network address accepts connections from other machines, as far as the firewall lets them in. Addresses of other machines stay refused.
+- With `sandbox.allowDomains`, a command cannot resolve names and connects only to the proxy's port number, on any address of this machine: the proxy holds it on `127.0.0.1` and `::1`, and a service listening on that number on another address is reachable. Without `sandbox.allowLocalBinding` the command cannot listen on a port or reach a server it started either, and with it, it reaches every port on this machine. Any local process can use a running command's proxy port, and a process a command leaves running keeps access to that port number and reaches whatever listens there later.
 
 ### Linux
 
@@ -110,7 +111,7 @@
 - Programs that ignore the proxy variables have no network under `sandbox.allowDomains` (Node's built-in `fetch` needs `NODE_USE_ENV_PROXY=1`).
 - The proxy does not inspect TLS, so a listed host that fronts other sites relays to them. Listed hosts receive whatever a command sends, including inherited provider API keys.
 - Kopi's own `HTTP_PROXY` and `HTTPS_PROXY` are replaced, not chained: behind a mandatory outbound proxy listed hosts are unreachable.
-- With `sandbox.allowLocalBinding`, a macOS command reaches every service listening on localhost, other commands' proxy ports and any forwarding proxy you run there included, which gets it past `sandbox.allowDomains`. It also gets the system services commands with network access get: the keychain, trust, directory and network-configuration services, system control sockets and the routing table.
+- With `sandbox.allowLocalBinding`, a macOS command reaches every service listening on this machine, other commands' proxy ports and any forwarding proxy you run there included, which gets it past `sandbox.allowDomains`. It also gets the system services commands with network access get: the keychain, trust, directory and network-configuration services, system control sockets and the routing table.
 - A bare `Bash` or `*` allow rule, or `--allowed-tools Bash`, lets `unsandboxed` calls run without asking, in plan mode too; `sandbox.allowUnsandboxed` false stops them. The status line's `sandbox` segment shows the default, not whether a call set `unsandboxed`.
 - Tools that write outside the start and temp directories, such as Go's build cache and package-manager caches, fail until those paths are in `sandbox.allowWrite`.
 - These fail: `git init` in the start directory, `git config` writes, `git worktree add`, commits in a linked worktree (its git directory is outside the start directory) or a submodule, and commit signing through an agent socket.

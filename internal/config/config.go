@@ -86,7 +86,8 @@ type Sandbox struct {
 	// AllowUnsandboxed offers Bash's unsandboxed parameter.
 	AllowUnsandboxed bool `koanf:"allowUnsandboxed"`
 	// AllowLocalBinding lets a sandboxed command listen on and connect to
-	// loopback while Network is false. It applies on macOS only.
+	// this machine's own addresses while Network is false. It applies on
+	// macOS only.
 	AllowLocalBinding bool `koanf:"allowLocalBinding"`
 }
 
