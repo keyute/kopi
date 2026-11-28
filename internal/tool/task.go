@@ -177,11 +177,12 @@ func (m *Tasks) Start(ctx context.Context, sh *Shell, command string) (TaskInfo,
 // Detach, the command keeps running as a background task and Run returns where
 // it went.
 // A cancel of ctx kills the command only while it is in the foreground.
-func (m *Tasks) Run(ctx context.Context, sh *Shell, command string, timeout time.Duration) (string, Moved, error) {
+func (m *Tasks) Run(ctx context.Context, sh *Shell, command string, timeout time.Duration, output func(string)) (string, Moved, error) {
 	l, err := m.Begin(ctx, sh, command)
 	if err != nil {
 		return "", Moved{}, err
 	}
+	defer l.t.p.out.follow(output)()
 	if moved := l.Wait(ctx, timeout); moved.ID != "" {
 		return "", moved, nil
 	}
@@ -279,8 +280,8 @@ func (l *Live) Wait(ctx context.Context, timeout time.Duration) Moved {
 	return Moved{}
 }
 
-// Output is the combined output so far, as a Bash result would carry it.
-func (l *Live) Output() string { return l.t.p.text() }
+// Output is the newest output so far, with no notice in it.
+func (l *Live) Output() string { return l.t.p.out.recent() }
 
 // Stop kills the command, before or during Wait; it has no effect once the
 // command has ended or has been moved to the background, where only Tasks.Stop

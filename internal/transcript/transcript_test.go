@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 )
 
@@ -124,6 +125,11 @@ func TestRestore(t *testing.T) {
 			name:    "last group is sealed",
 			history: []event.Event{start("a"), end("a"), start("b"), end("b")},
 			want:    []Block{group("a", true, "a", "b")},
+		},
+		{
+			name:    "history ending on a running member leaves it unfinished and ungrouped",
+			history: []event.Event{start("a"), end("a"), start("b")},
+			want:    []Block{row("a", OK), row("b", Unfinished)},
 		},
 		{
 			name:    "live call does not join a historical group",
@@ -470,4 +476,127 @@ func TestLastReplyInterruptedByNotice(t *testing.T) {
 		Assistant{key: "item:2", Text: "code\n```\nafter"},
 		Turn{key: "item:3"},
 	}, live.Blocks())
+}
+
+func runningCallOf(t *testing.T, tr *Transcript) Call {
+	t.Helper()
+	return tr.Blocks()[0].(Row).Call
+}
+
+func TestToolBeganKeepsTheFirstTime(t *testing.T) {
+	var tr Transcript
+	tr.Apply(start("a"))
+	tr.Apply(event.ToolBegan{CallID: "a", At: t0})
+	tr.Apply(event.ToolBegan{CallID: "a", At: t0.Add(time.Second)})
+	assert.Equal(t, t0, runningCallOf(t, &tr).Began)
+}
+
+func TestToolBeganAndWaitingAreIgnoredForASoloCall(t *testing.T) {
+	var tr Transcript
+	tr.Apply(soloStart("a"))
+	tr.Apply(began("a"))
+	tr.Apply(waiting("a", policy.WaitApproval))
+	assert.Equal(t, soloRow("a", Running), tr.Blocks()[0])
+	assert.False(t, tr.Live())
+}
+
+func TestToolWaitingKeepsTheFirstSinceAcrossKinds(t *testing.T) {
+	var tr Transcript
+	tr.Apply(start("a"))
+	tr.Apply(event.ToolWaiting{CallID: "a", On: policy.WaitReview, Since: t0})
+	tr.Apply(event.ToolWaiting{CallID: "a", On: policy.WaitApproval, Since: t0.Add(time.Second)})
+	c := runningCallOf(t, &tr)
+	assert.Equal(t, policy.WaitApproval, c.Waiting)
+	assert.Equal(t, t0, c.WaitingSince)
+}
+
+func TestNotWaitingAndToolBeganEndAWait(t *testing.T) {
+	for name, ev := range map[string]event.Event{
+		"not waiting": event.ToolWaiting{CallID: "a", On: policy.NotWaiting},
+		"began":       began("a"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var tr Transcript
+			tr.Apply(start("a"))
+			tr.Apply(waiting("a", policy.WaitReview))
+			tr.Apply(ev)
+			c := runningCallOf(t, &tr)
+			assert.Equal(t, policy.NotWaiting, c.Waiting)
+			assert.True(t, c.WaitingSince.IsZero())
+		})
+	}
+}
+
+func TestToolOutputReplacesLive(t *testing.T) {
+	var tr Transcript
+	tr.Apply(start("a"))
+	tr.Apply(event.ToolOutput{CallID: "a", Text: "one"})
+	tr.Apply(event.ToolOutput{CallID: "a", Text: "two"})
+	assert.Equal(t, "two", runningCallOf(t, &tr).Live)
+}
+
+func TestToolEndAndTurnEndClearWhatOnlyARunningCallHas(t *testing.T) {
+	for name, finish := range map[string]event.Event{"end": end("a"), "turn end": event.TurnEnd{}} {
+		t.Run(name, func(t *testing.T) {
+			var tr Transcript
+			tr.Apply(start("a"))
+			tr.Apply(began("a"))
+			tr.Apply(event.ToolOutput{CallID: "a", Text: "x"})
+			tr.Apply(waiting("a", policy.WaitApproval))
+			tr.Apply(finish)
+			c := runningCallOf(t, &tr)
+			assert.Zero(t, c.Began)
+			assert.Zero(t, c.Live)
+			assert.Zero(t, c.Waiting)
+			assert.Zero(t, c.WaitingSince)
+		})
+	}
+}
+
+func TestClocked(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		call Call
+		want bool
+	}{
+		{"running before it began", Call{State: Running}, false},
+		{"running and began", Call{State: Running, Began: t0}, true},
+		{"running and waiting", Call{State: Running, Waiting: policy.WaitReview, WaitingSince: t0}, true},
+		{"settled", Call{State: OK}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) { assert.Equal(t, tc.want, tc.call.Clocked()) })
+	}
+}
+
+func TestLive(t *testing.T) {
+	var tr Transcript
+	assert.False(t, tr.Live())
+	tr.Apply(event.TurnStart{Prompt: "go"})
+	tr.Apply(start("a"))
+	assert.False(t, tr.Live(), "running before it began")
+	tr.Apply(began("a"))
+	assert.True(t, tr.Live())
+	tr.Apply(end("a"))
+	assert.False(t, tr.Live())
+	tr.Apply(start("b"))
+	tr.Apply(waiting("b", policy.WaitApproval))
+	assert.True(t, tr.Live())
+	tr.Apply(event.TurnEnd{})
+	assert.False(t, tr.Live(), "settled by the turn's end")
+}
+
+func TestLiveIgnoresAClockedCallOfARestoredTurn(t *testing.T) {
+	var tr Transcript
+	tr.Restore([]event.Event{start("a")})
+	assert.False(t, tr.Live())
+}
+
+func TestRetryIsLiveOnlyWhileLast(t *testing.T) {
+	var tr Transcript
+	tr.Apply(event.Retry{Attempt: 1, Max: 3, Until: t0})
+	assert.True(t, tr.Live())
+	tr.Apply(event.TextDelta{Text: " "})
+	assert.True(t, tr.Live(), "whitespace text draws nothing")
+	tr.Apply(event.TextDelta{Text: "x"})
+	assert.False(t, tr.Live())
 }

@@ -35,7 +35,11 @@ type Tool struct {
 	// Run must acquire a nonmutating operation, call admit with its bound
 	// target before reading content or modifying files, and use that operation.
 	// admit returns the mode the call is admitted under.
-	Run     func(ctx context.Context, args json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error)
+	Run func(ctx context.Context, args json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error)
+	// Stream is Run for a tool with something to show before its result, nil
+	// for one with nothing. output, when not nil, is called with the command's
+	// newest output so far while it runs.
+	Stream  func(ctx context.Context, args json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (Result, error)
 	Display Display
 }
 

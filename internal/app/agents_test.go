@@ -1401,6 +1401,37 @@ func TestChildEventsArriveWrappedWithItsIDAndApprovalsBareAndLabelled(t *testing
 	assert.Equal(t, 1, approvals)
 }
 
+func TestChildWaitArrivesWrappedWithItsIDNeverBare(t *testing.T) {
+	a, _ := askingChildren(t, Config{})
+	evs := recordEvents(a.c)
+	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(probeCall("p1", 1)), pigruntimetest.Text("the answer")})
+
+	id := a.launch(t, "worker", "probe it", "go")
+	var got []event.Event
+	for ended := false; !ended; {
+		select {
+		case ev := <-evs:
+			got = append(got, ev)
+			switch e := ev.(type) {
+			case event.ApprovalRequested:
+				assert.True(t, a.c.Answer(e.Token, policy.Decision{Answer: policy.Allow}))
+			case event.Session:
+				_, ended = e.Event.(event.TurnEnd)
+			}
+		case <-time.After(waitLimit):
+			t.Fatal("timed out waiting for the child's TurnEnd")
+		}
+	}
+
+	assert.Empty(t, ofType[event.ToolWaiting](got), "a child's wait arrived bare")
+	var on []policy.Wait
+	for _, w := range ofType[event.ToolWaiting](sessionOf(got, id)) {
+		assert.Equal(t, "p1", w.CallID)
+		on = append(on, w.On)
+	}
+	assert.Equal(t, []policy.Wait{policy.WaitApproval, policy.NotWaiting}, on)
+}
+
 func TestNoEventOfAnOldSessionsChildIsDeliveredAfterASwitch(t *testing.T) {
 	started := make(chan struct{}, 1)
 	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{AgentTools: []tool.Tool{blockingTool(started)}}, agentDef("explorer"))

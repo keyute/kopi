@@ -379,8 +379,8 @@ func TestWorkingRowFollowsTheView(t *testing.T) {
 		time.Sleep(5 * time.Second)
 		assert.NotContains(t, screen(m), "⠋ Working… 5s", "main is idle")
 
-		cmd := display(m, "t1")
-		assert.NotNil(t, cmd, "the spinner ticks for the new view")
+		display(m, "t1")
+		assert.NotNil(t, m.tick(), "the spinner ticks for the new view")
 		assert.Equal(t, "⠋ Working… 5s", working())
 
 		send(m, sub("t1", event.TurnEnd{}))

@@ -198,6 +198,9 @@ type OpenOptions struct {
 	Approve policy.Approver
 	// Review nil means a call needing approval goes straight to Approve.
 	Review policy.Reviewer
+	// Waiting, when not nil, is told when a call starts to wait on the reviewer
+	// or the human, and with policy.NotWaiting once its wait is over.
+	Waiting func(callID string, on policy.Wait)
 	// Recall returns what the model is told again once its context has been
 	// compacted; nil or "" tells it nothing. It runs on PiG's event executor.
 	Recall func() string
@@ -209,7 +212,9 @@ type OpenOptions struct {
 type PromptPart struct{ Name, Text string }
 
 func (r *Runtime) Open(ctx context.Context, o OpenOptions) (*Session, error) {
-	return r.open(ctx, o, policy.NewGate(o.Authority, tool.Specs(o.Tools), o.Rules, o.Approve, o.Review))
+	gate := policy.NewGate(o.Authority, tool.Specs(o.Tools), o.Rules, o.Approve, o.Review)
+	gate.OnWait(o.Waiting)
+	return r.open(ctx, o, gate)
 }
 
 // Check reports, without creating a session, the failures Open would report

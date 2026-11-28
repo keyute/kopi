@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/keyute/kopi/internal/sandbox"
 )
@@ -24,6 +25,8 @@ const (
 	// waitDelay bounds the wait for output after the shell exits, so a
 	// process that inherited the pipe cannot hold the call open.
 	waitDelay = time.Second
+	// outputEvery is how often a running command's output so far is reported.
+	outputEvery = 100 * time.Millisecond
 
 	noOutputNotice = "(no output)"
 )
@@ -201,7 +204,10 @@ func (p *process) result() (string, error) {
 	text := p.out.String()
 	switch {
 	case errors.Is(p.reason, context.Canceled), errors.Is(p.reason, context.DeadlineExceeded):
-		return "", p.reason
+		if p.out.recent() == "" {
+			return "", p.reason
+		}
+		return "", fmt.Errorf("%s\n%w", text, p.reason)
 	case p.reason != nil:
 		return "", fmt.Errorf("%s\n%w", text, p.reason)
 	}
@@ -366,6 +372,69 @@ func (b *outputBuffer) file() string {
 // can point into it.
 func (b *outputBuffer) saved() bool {
 	return b.path != "" && (!b.partial || b.written > len(b.head))
+}
+
+// recent is the newest maxOutputPart bytes written, "" before any: what a
+// running command shows, with no notice in it.
+func (b *outputBuffer) recent() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var s string
+	if len(b.tail) == maxOutputPart {
+		s = string(b.tail)
+	} else {
+		s = string(b.head) + string(b.tail)
+		s = s[max(0, len(s)-maxOutputPart):]
+	}
+	// The window's edge, or a read between two writes, may split a rune: drop
+	// the pieces instead of replacing them.
+	if b.total > maxOutputPart {
+		skip := 0
+		for skip < min(len(s), utf8.UTFMax-1) && !utf8.RuneStart(s[skip]) {
+			skip++
+		}
+		s = s[skip:]
+	}
+	for i := len(s) - 1; i >= max(0, len(s)-utf8.UTFMax); i-- {
+		if utf8.RuneStart(s[i]) {
+			if !utf8.FullRuneInString(s[i:]) {
+				s = s[:i]
+			}
+			break
+		}
+	}
+	return strings.ToValidUTF8(s, "�")
+}
+
+// follow reports the newest output to output every outputEvery in which it
+// changed; after stop returns, output is not called again. A nil output
+// follows nothing.
+func (b *outputBuffer) follow(output func(string)) (stop func()) {
+	if output == nil {
+		return func() {}
+	}
+	quit, exited := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(exited)
+		ticker := time.NewTicker(outputEvery)
+		defer ticker.Stop()
+		last := ""
+		for {
+			select {
+			case <-quit:
+				return
+			case <-ticker.C:
+				if s := b.recent(); s != "" && s != last {
+					last = s
+					output(s)
+				}
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-exited
+	}
 }
 
 func (b *outputBuffer) String() string {

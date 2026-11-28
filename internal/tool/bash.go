@@ -168,6 +168,64 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		}
 		return ""
 	}
+	stream := func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (Result, error) {
+		args, err := decodeBashArgs(raw)
+		if err != nil {
+			return Result{}, err
+		}
+		if args.RunInBackground && tasks == nil {
+			return Result{}, fmt.Errorf("%w: run_in_background is not available", ErrInvalidArgs)
+		}
+		if args.Unsandboxed && unsandboxedHook == nil {
+			return Result{}, fmt.Errorf("%w: unsandboxed is not available", ErrInvalidArgs)
+		}
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		mode, err := admit(policy.Target{})
+		if err != nil {
+			return Result{}, err
+		}
+		// The shell is chosen from the admitted mode only: a later read of
+		// the mode could run a plan-admitted call with a writable workspace.
+		run := sh
+		if args.Unsandboxed {
+			if mode != policy.Execute {
+				return Result{}, fmt.Errorf("failed to run command: an unsandboxed command runs only in execute mode: %w", policy.ErrDenied)
+			}
+			run = open
+		} else if mode != policy.Execute {
+			if !planSandboxed {
+				return Result{}, fmt.Errorf("failed to run command: plan mode runs commands only in the OS sandbox, which is off or unavailable: %w", policy.ErrDenied)
+			}
+			run = plan
+		}
+		if args.RunInBackground {
+			info, err := tasks.Start(ctx, run, args.Command)
+			if err != nil {
+				return Result{}, err
+			}
+			return Result{Text: fmt.Sprintf(startedFormat, info.ID) + BackgroundTail(info.OutputFile, wakes)}, nil
+		}
+		timeout := defaultBashTimeoutMS
+		if args.Timeout != nil {
+			timeout = *args.Timeout
+		}
+		d := time.Duration(timeout) * time.Millisecond
+		if tasks == nil {
+			out, err := runForeground(ctx, run, args.Command, d, output)
+			return Result{Text: out}, err
+		}
+		out, moved, err := tasks.Run(ctx, run, args.Command, d, output)
+		switch {
+		case moved.ID == "":
+			return Result{Text: out}, err
+		case moved.TimedOut:
+			return Result{Text: fmt.Sprintf(timeoutFormat, moved.ID, d) + BackgroundTail(moved.OutputFile, wakes)}, nil
+		default:
+			return Result{Text: fmt.Sprintf(movedFormat, moved.ID) + BackgroundTail(moved.OutputFile, wakes)}, nil
+		}
+	}
 	return Tool{
 		Name:        "Bash",
 		Label:       "Bash",
@@ -182,63 +240,9 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		Sandboxed:     sh.Sandboxed(),
 		PlanSandboxed: planSandboxed,
 		Unsandboxed:   unsandboxedHook,
+		Stream:        stream,
 		Run: func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
-			args, err := decodeBashArgs(raw)
-			if err != nil {
-				return Result{}, err
-			}
-			if args.RunInBackground && tasks == nil {
-				return Result{}, fmt.Errorf("%w: run_in_background is not available", ErrInvalidArgs)
-			}
-			if args.Unsandboxed && unsandboxedHook == nil {
-				return Result{}, fmt.Errorf("%w: unsandboxed is not available", ErrInvalidArgs)
-			}
-			if err := ctx.Err(); err != nil {
-				return Result{}, err
-			}
-			mode, err := admit(policy.Target{})
-			if err != nil {
-				return Result{}, err
-			}
-			// The shell is chosen from the admitted mode only: a later read of
-			// the mode could run a plan-admitted call with a writable workspace.
-			run := sh
-			if args.Unsandboxed {
-				if mode != policy.Execute {
-					return Result{}, fmt.Errorf("failed to run command: an unsandboxed command runs only in execute mode: %w", policy.ErrDenied)
-				}
-				run = open
-			} else if mode != policy.Execute {
-				if !planSandboxed {
-					return Result{}, fmt.Errorf("failed to run command: plan mode runs commands only in the OS sandbox, which is off or unavailable: %w", policy.ErrDenied)
-				}
-				run = plan
-			}
-			if args.RunInBackground {
-				info, err := tasks.Start(ctx, run, args.Command)
-				if err != nil {
-					return Result{}, err
-				}
-				return Result{Text: fmt.Sprintf(startedFormat, info.ID) + BackgroundTail(info.OutputFile, wakes)}, nil
-			}
-			timeout := defaultBashTimeoutMS
-			if args.Timeout != nil {
-				timeout = *args.Timeout
-			}
-			d := time.Duration(timeout) * time.Millisecond
-			if tasks == nil {
-				out, err := runForeground(ctx, run, args.Command, d)
-				return Result{Text: out}, err
-			}
-			out, moved, err := tasks.Run(ctx, run, args.Command, d)
-			switch {
-			case moved.ID == "":
-				return Result{Text: out}, err
-			case moved.TimedOut:
-				return Result{Text: fmt.Sprintf(timeoutFormat, moved.ID, d) + BackgroundTail(moved.OutputFile, wakes)}, nil
-			default:
-				return Result{Text: fmt.Sprintf(movedFormat, moved.ID) + BackgroundTail(moved.OutputFile, wakes)}, nil
-			}
+			return stream(ctx, raw, admit, nil)
 		},
 		Display: Display{
 			Title: func(raw json.RawMessage) string { return bashTitle(raw, unsandboxedHook != nil) },
@@ -320,11 +324,12 @@ func bashFailure(output string) (summary, body string) {
 
 // runForeground runs command without the registry: at the timeout or when ctx
 // ends it stops the command.
-func runForeground(ctx context.Context, sh *Shell, command string, timeout time.Duration) (string, error) {
+func runForeground(ctx context.Context, sh *Shell, command string, timeout time.Duration, output func(string)) (string, error) {
 	p, err := sh.start(ctx, command)
 	if err != nil {
 		return "", err
 	}
+	defer p.out.follow(output)()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {

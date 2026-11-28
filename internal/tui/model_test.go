@@ -78,9 +78,11 @@ type fakeController struct {
 	backgrounds int
 	// commandOutput is what CommandOutput returns.
 	commandOutput string
-	// tasks is what Tasks returns; TaskOutput adds the output in outputs.
-	tasks   []tool.TaskInfo
-	outputs map[string]string
+	// tasks is what Tasks returns; TaskOutput adds the output in outputs and logs
+	// the id in taskReads.
+	tasks     []tool.TaskInfo
+	outputs   map[string]string
+	taskReads []string
 	// sideStops logs the ids StopSideQuestion was called with.
 	sideStops []int
 	// stops logs StopTask, which marks the task stopped.
@@ -247,6 +249,7 @@ func (f *fakeController) Usage() app.Usage {
 func (f *fakeController) Tasks() []tool.TaskInfo { return slices.Clone(f.tasks) }
 
 func (f *fakeController) TaskOutput(id string) (tool.TaskInfo, error) {
+	f.taskReads = append(f.taskReads, id)
 	for _, info := range f.tasks {
 		if info.ID == id {
 			info.Output = f.outputs[id]
@@ -1970,4 +1973,56 @@ func TestClosingTheLastPromptBringsTheFooterBack(t *testing.T) {
 	assert.Positive(t, m.geo.agents)
 	assert.Contains(t, screen(m), "  ○ explorer › Find the config loader · gpt-5.6")
 	assert.Equal(t, strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " "), statusText(m))
+}
+
+func TestTickLaysOutOnlyWhileTheTranscriptIsLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 20)
+		send(m, event.TurnStart{Prompt: "go"})
+		require.True(t, m.tickWanted(), "the working row ticks")
+		idle := &m.view().lines[0]
+
+		m.Update(m.spinner.Tick())
+		assert.Same(t, idle, &m.view().lines[0], "nothing in the transcript depends on the clock")
+
+		send(m, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()})
+		time.Sleep(3 * time.Second)
+		shown := &m.view().lines[0]
+		m.Update(m.spinner.Tick())
+		assert.NotSame(t, shown, &m.view().lines[0])
+		assert.Contains(t, body(m), "  ↳ running 3s")
+
+		send(m, event.ToolEnd{CallID: "a", Name: "Bash", Summary: "ok"}, event.TurnEnd{})
+		require.False(t, m.view().tr.Live())
+		settled := &m.view().lines[0]
+		m.Update(m.spinner.Tick())
+		assert.Same(t, settled, &m.view().lines[0])
+	})
+}
+
+func TestOneSpinnerChainRunsAndOnlyTickStartsIt(t *testing.T) {
+	m, _ := newTestModel(t, 60, 20)
+	require.False(t, m.spinning)
+	assert.Nil(t, m.tick(), "nothing wants the screen to tick")
+
+	_, cmd := m.Update(eventsMsg{event.TurnStart{Prompt: "go"}})
+	require.NotNil(t, cmd)
+	require.True(t, m.spinning)
+	for _, msg := range []tea.Msg{eventsMsg{event.TextDelta{Text: "a"}}, hintMsg{}, eventsMsg{event.Activity{Text: "x"}}, tea.FocusMsg{}} {
+		m.Update(msg)
+		assert.True(t, m.spinning)
+		assert.Nil(t, m.tick(), "a chain is already due")
+	}
+	_, next := m.Update(m.spinner.Tick())
+	assert.NotNil(t, next, "the chain goes on")
+	assert.True(t, m.spinning)
+
+	m.Update(eventsMsg{event.TurnEnd{}, event.Activity{}})
+	_, next = m.Update(m.spinner.Tick())
+	assert.Nil(t, next, "nothing wants it, so the chain ends")
+	assert.False(t, m.spinning)
+
+	_, cmd = m.Update(eventsMsg{event.TurnStart{Prompt: "again"}})
+	assert.NotNil(t, cmd)
+	assert.True(t, m.spinning, "and starts again from the next update")
 }

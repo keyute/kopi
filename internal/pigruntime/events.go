@@ -44,11 +44,16 @@ func translate(ev agent.AgentEvent) (event.Event, bool) {
 		}
 	case agent.ToolExecutionStartEvent:
 		return event.ToolStart{CallID: ev.ToolCallID, Name: ev.ToolName, Args: compactJSON(ev.Args)}, true
+	case agent.ToolExecutionUpdateEvent:
+		if at, ok := ev.PartialResult.Details.(time.Time); ok {
+			return event.ToolBegan{CallID: ev.ToolCallID, At: at}, true
+		}
+		return event.ToolOutput{CallID: ev.ToolCallID, Text: toolResultContentText(ev.PartialResult.Content)}, true
 	case agent.ToolExecutionEndEvent:
 		return toolEnd(ev.ToolCallID, ev.ToolName, ev.Result.Content, ev.IsError), true
 	case agent.AutoRetryStartEvent:
 		delay := time.Duration(ev.DelayMs) * time.Millisecond
-		return event.Notice{Text: fmt.Sprintf("Retrying (attempt %d/%d) in %s: %s", ev.Attempt, ev.MaxAttempts, delay, pigTexts.Replace(ev.ErrorMessage))}, true
+		return event.Retry{Attempt: ev.Attempt, Max: ev.MaxAttempts, Until: time.Now().Add(delay), Reason: pigTexts.Replace(ev.ErrorMessage)}, true
 	case agent.CompactionStartEvent:
 		return event.Notice{Text: fmt.Sprintf("Compacting context (%s)", ev.Reason)}, true
 	case agent.CompactionEndEvent:
@@ -121,7 +126,7 @@ func (j *textJoiner) translate(ev agent.AgentEvent) (event.Event, bool) {
 			e = event.TextDelta{Text: "\n\n" + d.Text}
 		}
 		j.newBlock, j.afterText = false, true
-	case event.ThinkingDelta, event.ReplyEnd, nil:
+	case event.ThinkingDelta, event.ReplyEnd, event.ToolBegan, event.ToolOutput, nil:
 	default:
 		j.afterText = false
 	}

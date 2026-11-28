@@ -1,10 +1,12 @@
 package transcript
 
 import (
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 )
 
@@ -35,10 +37,26 @@ type Call struct {
 	Unsandboxed bool
 	// Plan is the plan an ExitPlanMode call presented.
 	Plan string
+	// Began, Live, Waiting and WaitingSince are set only while the call runs:
+	// when it was admitted, its newest output, what it waits on and since when.
+	Began        time.Time
+	Live         string
+	Waiting      policy.Wait
+	WaitingSince time.Time
 	// solo is a call that records a human decision and never joins a group;
 	// done and change come from the start event and are spent at its end.
 	solo         bool
 	done, change string
+}
+
+// Clocked reports that the call runs and it began or waits: what it draws
+// depends on the clock.
+func (c Call) Clocked() bool {
+	return c.State == Running && (!c.Began.IsZero() || c.Waiting != policy.NotWaiting)
+}
+
+func (c *Call) clearLive() {
+	c.Began, c.Live, c.Waiting, c.WaitingSince = time.Time{}, "", policy.NotWaiting, time.Time{}
 }
 
 // Block is one drawable unit. Key is unique within the transcript and stable
@@ -57,12 +75,23 @@ type Assistant struct {
 
 type Row struct{ Call Call }
 
-// Group folds two or more consecutive ok calls. Sealed is false only while
-// nothing but running calls follows it.
+// Group folds two or more consecutive calls of which one succeeded, running
+// ones included, in start order. Sealed is false while it is the last block
+// or a call of it runs.
 type Group struct {
 	key    string
 	Calls  []Call
 	Sealed bool
+}
+
+// Retry is a provider retry that waits until Until; Counting is true only
+// while it is the last block.
+type Retry struct {
+	key          string
+	Attempt, Max int
+	Until        time.Time
+	Reason       string
+	Counting     bool
 }
 
 type Notice struct {
@@ -105,6 +134,7 @@ func (b User) Key() string      { return b.key }
 func (b Assistant) Key() string { return b.key }
 func (b Row) Key() string       { return "call:" + b.Call.ID }
 func (b Group) Key() string     { return b.key }
+func (b Retry) Key() string     { return b.key }
 func (b Notice) Key() string    { return b.key }
 func (b Error) Key() string     { return b.key }
 func (b Turn) Key() string      { return b.key }
@@ -148,31 +178,27 @@ func (t *Transcript) Blocks() []Block {
 			blocks = append(blocks, Task{key: key, ID: it.task.ID, Command: it.task.Command, Agent: it.task.Agent, Status: it.task.Status, Elapsed: it.task.Elapsed, Agents: it.task.Agents, Failed: it.task.Failed, Reason: it.task.Reason, Result: it.task.Result})
 		case commandItem:
 			blocks = append(blocks, Command{key: key, UserCommand: it.command})
+		case retryItem:
+			blocks = append(blocks, Retry{key: key, Attempt: it.retry.Attempt, Max: it.retry.Max, Until: it.retry.Until, Reason: it.retry.Reason})
 		}
 	}
 	flush(len(t.items) <= t.boundary)
 
-	followed := false
-	for i := len(blocks) - 1; i >= 0; i-- {
-		switch b := blocks[i].(type) {
+	for i, b := range blocks {
+		switch b := b.(type) {
 		case Group:
-			b.Sealed = b.Sealed || followed
+			b.Sealed = (b.Sealed || i < len(blocks)-1) && !slices.ContainsFunc(b.Calls, func(c Call) bool { return c.State == Running })
 			blocks[i] = b
-			followed = true
-		case Row:
-			if b.Call.State != Running || b.Call.solo {
-				followed = true
-			}
-		default:
-			followed = true
+		case Retry:
+			b.Counting = i == len(blocks)-1
+			blocks[i] = b
 		}
 	}
 	return blocks
 }
 
-// appendStretch splits the stretch at each call that did not succeed and each
-// solo call; each segment's ok calls fold into a group, with its running calls
-// below.
+// appendStretch splits the stretch at each call that is neither ok nor running
+// and each solo call, which are rows of their own.
 func appendStretch(blocks []Block, stretch []Call, historical bool) []Block {
 	var segment []Call
 	flush := func() {
@@ -191,25 +217,13 @@ func appendStretch(blocks []Block, stretch []Call, historical bool) []Block {
 	return blocks
 }
 
+// appendSegment folds a segment of two or more calls into a group once one of
+// them succeeded; until then its calls are rows.
 func appendSegment(blocks []Block, segment []Call, historical bool) []Block {
-	var ok, running []Call
+	if len(segment) >= 2 && slices.ContainsFunc(segment, func(c Call) bool { return c.State == OK }) {
+		return append(blocks, Group{key: "group:" + segment[0].ID, Calls: segment, Sealed: historical})
+	}
 	for _, c := range segment {
-		if c.State == OK {
-			ok = append(ok, c)
-		} else {
-			running = append(running, c)
-		}
-	}
-	switch len(ok) {
-	case 0:
-	case 1:
-		blocks = append(blocks, Row{Call: ok[0]})
-	default:
-		// Keyed by the segment's first call, not its first ok call, so the key
-		// holds while an earlier running call joins.
-		blocks = append(blocks, Group{key: "group:" + segment[0].ID, Calls: ok, Sealed: historical})
-	}
-	for _, c := range running {
 		blocks = append(blocks, Row{Call: c})
 	}
 	return blocks

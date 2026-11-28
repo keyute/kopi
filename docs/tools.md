@@ -33,7 +33,7 @@
 - Runs `bash -c` (`/bin/sh` without `bash` on `PATH`) in the start directory with Kopi's environment. Every call is a fresh shell with no input; `cd` and variables do not persist.
 - `timeout` is in milliseconds, default 120000, at most 600000. A [subagent's](subagents.md) command stops at its timeout; the main agent's moves to the background.
 - A command still running at its timeout, started with `run_in_background` or moved with the `background` key runs on as a [background task](#background-tasks); the result names the task and its [output file](#saved-output).
-- Interrupt kills a foreground command's whole process group (on Windows, only the shell).
+- Interrupt kills a foreground command's whole process group (on Windows, only the shell). Esc keeps the output so far, on its row and in the result the model reads.
 - Returns stdout and stderr combined, keeping the first and last 15,000 bytes; the rest is [saved to a file](#saved-output). A non-zero exit is an error reporting the code.
 - Runs in the [sandbox](sandbox.md) unless the call sets `unsandboxed` (offered only when sandboxed and `sandbox.allowUnsandboxed` is true), which asks like `Bash` without the sandbox, see [outside the sandbox](sandbox.md#outside-the-sandbox). With `sandbox.allowDomains` the output ends with the hosts the proxy refused, see [network](sandbox.md#network).
 
@@ -50,7 +50,7 @@
 - Tasks are background commands (yours moved with the `background` key too, see [your own commands](usage.md#your-own-commands)), [subagents](subagents.md) and [workflows](workflows.md), numbered `t1`, `t2`, … per run.
 - Tasks have no time limit. A command keeps the sandbox profile of the mode it started in; a subagent follows the session's mode unless its definition pins plan mode.
 - `/tasks` lists running tasks, then the rest under `Finished`; Enter opens one, Esc goes back.
-- An open task's output shows from its end and is read again only when a task starts or ends or the task is reopened, not as it prints.
+- An open task's output shows from its end. A running task's output follows as it runs while you are at its end, and holds still once you scroll up, which is also how to select in output that is still printing.
 - The model has no tool that reads a running task: a command's output is in its [saved output](#saved-output) file, which `Read` and `Grep` reach while it runs; a subagent's or workflow's result arrives when it ends.
 - `TaskStop` kills a command task's process group (on Windows, only the shell), whatever mode it started in, and stops a subagent or workflow. On a task that was already over it says so and stops nothing.
 - When a task completes or fails, the model is told at the next boundary of the running turn, or in a new turn when none runs: a command's status and last 20 non-empty output lines, a subagent's final message, a workflow's returned value or error. After an interrupt such notices wait for the next prompt.
@@ -163,7 +163,10 @@
 
 ## Not implemented
 
-- Streaming command output.
+- Live output for tools other than `Bash`, and MCP servers' progress messages.
+- Thinking shown while it streams, and a row while the model is still writing a call.
+- An exact line count past 15000 bytes of running output.
+- Holding a selection in the rows below the transcript.
 - Domain rules for `WebFetch`; domain filters, citation markers and other backends for `WebSearch` (an MCP server can provide one); PDF and image pages.
 - Typed questions for `AskUserQuestion` (yes/no, text only, number), questions in print mode, and MCP elicitation.
 - Clearing the context when a plan is approved, `/plan <task>`, a tool that lets the model enter plan mode, and plan approval in print mode.

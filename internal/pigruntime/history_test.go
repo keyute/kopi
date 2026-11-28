@@ -22,13 +22,13 @@ import (
 	"github.com/keyute/kopi/internal/transcript"
 )
 
-// unstreamed merges consecutive TextDeltas and drops ThinkingDeltas, which
-// history does not replay.
+// unstreamed merges consecutive TextDeltas and drops what history does not
+// replay: ThinkingDeltas and a running call's ToolBegan and ToolOutput.
 func unstreamed(evs []event.Event) []event.Event {
 	var out []event.Event
 	for _, ev := range evs {
 		switch ev := ev.(type) {
-		case event.ThinkingDelta:
+		case event.ThinkingDelta, event.ToolBegan, event.ToolOutput:
 			continue
 		case event.TextDelta:
 			if n := len(out); n > 0 {

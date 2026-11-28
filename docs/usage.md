@@ -151,6 +151,8 @@ Defaults; see [`keys`](configuration.md#keys).
 
 The row above the input shows, in priority order: `Waiting for you…` while an approval, question or plan dialog is open; `<Verb>… <elapsed>` (`Brewing… 12s`) while the open view's turn runs; in the main view, Kopi's own activity (`Connecting to MCP servers…`, `Logging in to <provider>…`) once it has lasted 2 seconds; then, with the main agent idle, `2 agents, 1 workflow, 1 shell still running`.
 
+While the model retries a failed request the transcript shows `κ Retrying (attempt 1/3) in 6s: overloaded`, counting down until the retry is due or something follows it, then `κ Retrying (attempt 1/3): overloaded`.
+
 A turn ends with `κ Brewed for 41s`, `κ Interrupted after 12s` or `κ Failed after 12s` and the error; the time includes approval waits.
 
 ## Transcript
@@ -166,7 +168,9 @@ Each tool call is a row, named by the tool while it runs, waits for approval or 
   ↳ 50 lines
 ```
 
-- A run of successful calls folds into a group (`Read 3 files, ran 2 commands`); click it or press Ctrl+O to list them.
+- Calls form a group (`Read 3 files, ran 2 commands`) from the second call once one has succeeded; click it or press Ctrl+O to list them. A group lists its calls in the order they started, running ones included, and stays open while one runs. A call that does not succeed leaves the group as a row of its own.
+- A call that has run for 2 seconds shows `↳ running 12s`, counted from when it began to run, after any approval. A call waiting for your approval shows `↳ waiting for approval`, and one the classifier is reviewing `↳ under review`, each once the wait has lasted 2 seconds. In a group the same text ends the call's line.
+- A running `Bash` also shows its newest 5 rows of output under that line, with `… N earlier lines` above when there are more; `N` counts lines within the newest 15000 bytes of output. When the command succeeds the row is as below and shows no output until opened.
 - A group counts a file, agent, shell or workflow once however many calls touched it; commands, searches and launches count each call, and commands outside the [sandbox](sandbox.md#outside-the-sandbox) are counted (`ran 9 commands (1 unsandboxed)`). A succeeded command's own row ends `· unsandboxed`.
 - A [command of yours](#your-own-commands), an answered question and a plan decision (`↳ approved`, `↳ revision requested`, `↳ dismissed`) never join a group; the last two show your answer under them.
 - Rows for background work name the agent, command or workflow, not a task id, unless the row is running, awaiting approval, failed or denied.
@@ -180,12 +184,12 @@ A call that did not succeed is one of:
 | --- | --- | --- |
 | Rejected | `↳ rejected` | You answered `No` in the [approval dialog](permissions.md#approval-dialog); your reason shows under it |
 | Denied | `↳ denied · plan mode` | A rule, the mode, the classifier or a run that cannot ask refused it |
-| Interrupted | `↳ interrupted` | The turn was interrupted while it ran, or before it started |
+| Interrupted | `↳ interrupted` | The turn was interrupted while it ran, or before it started; a command keeps the output it had printed |
 | Failed | `↳ exit code 1 · 84 lines` | It ran and returned an error; a one-line error shows itself, any other shows `failed` |
 
-The bullet is green for success, yellow for a call you or a rule refused, interrupted or stopped, red for a failure. The `↳` line takes its colour unless the row succeeded, when it is dim.
+The bullet is green for success, yellow for a call you or a rule refused, interrupted or stopped, red for a failure. The `↳` line takes its colour unless the row succeeded, when it is dim, or is running, when it is muted.
 
-- A failed command's output shows under its line: up to 5 lines, otherwise the first two and last two around `… N more lines`. Click the row or press Ctrl+O for all of it.
+- A failed or interrupted command's output shows under its line as its newest 5 rows, under `… N earlier lines` when there are more. Click the row or press Ctrl+O for all of it.
 - A successful row opens to the result as the model received it, notices included, without colour. `Edit` and `Write` rows open to the removed and added lines without context.
 - A `Bash` row whose title cut the command (a second line, or over 80 characters) opens to the whole command above its output.
 - An agent's launch row opens to its prompt, a workflow's to its script, a message row to the message, an end row to the final reply (a failed one shows its reason on the `↳` line), a shell's end row to the last output lines sent to the model, a plan decision to the plan as presented. Feedback on a plan sent back or dismissed, and on a dismissed question, shows under the row.
@@ -219,7 +223,7 @@ An input that starts with `!` runs the rest as a shell command of yours. A leadi
 - `/new`, `/resume` and exit stop your running command and drop the queued ones; a result the agent had not read is lost.
 - When a command will not work when the agent runs it, the agent gives you the `! command` line in a code block; its output goes to the agent once you run it.
 
-A command is a shaded block: `!` and the command, a status line, then the last lines of output (5 above the input, 10 in the transcript). Click the status line or press Ctrl+O for all of it.
+A command is a shaded block: `!` and the command, a status line, then the newest rows of output (5 above the input, 10 in the transcript), with `… N earlier lines` above when there are more; `N` counts the lines not shown. Click the status line or press Ctrl+O for all of it.
 
 | Status line | Meaning |
 | --- | --- |
@@ -233,6 +237,7 @@ A command is a shaded block: `!` and the command, a status line, then the last l
 
 - Click a folded group, or a row that [opens](#transcript), on its title or `↳` line to open or close it.
 - Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line; dragging after either extends by words or lines.
+- While you hold a drag in the transcript, it holds still until you let go, press a key or switch away from the terminal; the rows below it do not hold.
 - The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
 
 ## Paste and images

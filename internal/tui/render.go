@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/keyute/kopi/internal/app"
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 	"github.com/keyute/kopi/internal/transcript"
 )
@@ -40,7 +42,8 @@ type hit struct {
 
 // renderCache holds each block's lines by key; a block is re-rendered only
 // when its value or its fold state changed. A new width or theme drops every
-// entry.
+// entry. A block that depends on the clock is drawn anew each time and not
+// stored.
 type renderCache struct {
 	width   int
 	th      theme
@@ -48,6 +51,9 @@ type renderCache struct {
 	md      *markdown
 	// planMD draws a plan at its row's body width; created on first use.
 	planMD *markdown
+	// bodies are the rows an opened settled call shows, by call ID, so a live
+	// group drawn anew does not wrap them again.
+	bodies map[string]bodyRows
 }
 
 type cached struct {
@@ -56,20 +62,60 @@ type cached struct {
 	lines []line
 }
 
-func (c *renderCache) lines(b transcript.Block, f blockFolds, spans func(string) []app.Span, width int, th theme) []line {
+type bodyRows struct {
+	call  transcript.Call
+	width int
+	rows  []line
+}
+
+func (c *renderCache) lines(b transcript.Block, f blockFolds, spans func(string) []app.Span, now time.Time, width int, th theme) []line {
 	if c.entries == nil || width != c.width || th != c.th {
-		c.entries, c.width, c.th = map[string]cached{}, width, th
+		c.entries, c.bodies, c.width, c.th = map[string]cached{}, map[string]bodyRows{}, width, th
 		c.md, c.planMD = newMarkdown(width, th), nil
+	}
+	if clocked(b) {
+		return c.render(b, f, spans, now)
 	}
 	if e, ok := c.entries[b.Key()]; ok && reflect.DeepEqual(e.block, b) && reflect.DeepEqual(e.folds, f) {
 		return e.lines
 	}
-	ls := c.render(b, f, spans)
+	ls := c.render(b, f, spans, now)
+	if g, ok := b.(transcript.Group); ok {
+		for _, call := range g.Calls {
+			delete(c.bodies, call.ID)
+		}
+	}
 	c.entries[b.Key()] = cached{block: b, folds: f, lines: ls}
 	return ls
 }
 
-func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string) []app.Span) []line {
+// clocked reports that what the block draws depends on the time.
+func clocked(b transcript.Block) bool {
+	switch b := b.(type) {
+	case transcript.Row:
+		return b.Call.Clocked()
+	case transcript.Group:
+		return slices.ContainsFunc(b.Calls, transcript.Call.Clocked)
+	case transcript.Retry:
+		return b.Counting
+	}
+	return false
+}
+
+// callBody is callBody keeping the rows of an opened settled call.
+func (c *renderCache) callBody(call transcript.Call, expanded bool, now time.Time, width int, th theme) []line {
+	if !expanded || call.State == transcript.Running {
+		return callBody(call, expanded, now, width, th)
+	}
+	if e, ok := c.bodies[call.ID]; ok && e.width == width && reflect.DeepEqual(e.call, call) {
+		return e.rows
+	}
+	rows := callBody(call, expanded, now, width, th)
+	c.bodies[call.ID] = bodyRows{call: call, width: width, rows: rows}
+	return rows
+}
+
+func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string) []app.Span, now time.Time) []line {
 	width, th := c.width, c.th
 	switch b := b.(type) {
 	case transcript.User:
@@ -77,7 +123,7 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 	case transcript.Assistant:
 		return plain(c.md.lines(b.Key(), b.Text))
 	case transcript.Row:
-		o := renderRow(b.Call, f, width, th)
+		o := renderRow(b.Call, f, now, width, th)
 		if b.Call.Plan != "" && (b.Call.State == transcript.Running || f.expanded[0]) {
 			if w := max(1, o.bodyWidth()); c.planMD == nil || c.planMD.width != w {
 				c.planMD = newMarkdown(w, th)
@@ -86,9 +132,14 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 		}
 		return o.rows
 	case transcript.Group:
-		return renderGroup(b, f, width, th)
+		if clocked(b) {
+			return renderGroup(b, f, now, width, th, c.callBody)
+		}
+		return renderGroup(b, f, now, width, th, callBody)
 	case transcript.Notice:
 		return plain(hang("κ ", fg(th.muted), b.Text, fg(th.muted), width))
+	case transcript.Retry:
+		return renderRetry(b, now, width, th)
 	case transcript.Error:
 		return plain(hang("κ ", fg(th.error), b.Text, fg(th.error), width))
 	case transcript.Turn:
@@ -185,69 +236,32 @@ func taskTone(s tool.TaskStatus) tone {
 	return toneFailed
 }
 
-func renderRow(c transcript.Call, f blockFolds, width int, th theme) *outline {
-	bullet, lineStyle := callTone(c.State).styles(th)
-	title := fg(th.text)
-	o := &outline{width: width}
+// callStyles are the colours of a call's bullet and of its line, which is muted
+// while the call runs.
+func callStyles(c transcript.Call, th theme) (bullet, line lipgloss.Style) {
+	bullet, line = callTone(c.State).styles(th)
 	if c.State == transcript.Running {
-		o.title("• ", bullet, c.Title, title, hit{})
-		return o
+		line = fg(th.muted)
 	}
-	h := commandHit(c)
-	var text string
-	var head, tail []string
-	var omitted int
-	switch c.State {
-	case transcript.OK:
-		h = openHit(c)
-	case transcript.Failed:
-		text = bodyText(c.Body)
-		head, tail, omitted = capBody(text)
-		if omitted > 0 {
-			h = hit{kind: hitOutput, id: c.ID}
-		}
+	return bullet, line
+}
+
+func renderRow(c transcript.Call, f blockFolds, now time.Time, width int, th theme) *outline {
+	bullet, lineStyle := callStyles(c, th)
+	text, h := callLine(c, now)
+	o := &outline{width: width}
+	o.title("• ", bullet, c.Title, fg(th.text), h)
+	if text != "" {
+		o.under(text, lineStyle, h)
 	}
-	o.title("• ", bullet, c.Title, title, h)
-	summary := c.Summary
-	if c.State == transcript.Unfinished {
-		summary = "interrupted"
-	}
-	if summary != "" {
-		o.under(summary, lineStyle, h)
-	}
-	w := o.bodyWidth()
-	switch c.State {
-	case transcript.OK:
-		if f.expanded[0] {
-			o.body(opened(c, w, th))
-		}
-	case transcript.Failed:
-		if f.expanded[0] {
-			o.body(commandLines(c, w, th))
-		}
-		switch {
-		case text == "":
-		case omitted == 0 || f.expanded[0]:
-			o.body(bodyLines(text, fg(th.muted), w))
-		default:
-			o.body(bodyLines(strings.Join(head, "\n"), fg(th.muted), w))
-			o.body(bodyLines(fmt.Sprintf("… %d more lines", omitted), fg(th.dim), w))
-			o.body(bodyLines(strings.Join(tail, "\n"), fg(th.muted), w))
-		}
-	default:
-		if f.expanded[0] {
-			o.body(commandLines(c, w, th))
-		}
-		if c.State == transcript.Rejected {
-			o.body(bodyLines(bodyText(c.Body), fg(th.muted), w))
-		}
-	}
+	o.body(callBody(c, f.expanded[0], now, o.bodyWidth(), th))
 	return o
 }
 
 // renderGroup draws a live group, or a sealed one closed behind ▸ or open
-// behind ▾; live and open groups list their members.
-func renderGroup(g transcript.Group, f blockFolds, width int, th theme) []line {
+// behind ▾; live and open groups list their members, each as a row's line and
+// body. body draws a member's rows.
+func renderGroup(g transcript.Group, f blockFolds, now time.Time, width int, th theme, body func(transcript.Call, bool, time.Time, int, theme) []line) []line {
 	o := &outline{width: width}
 	text := fg(th.text)
 	switch {
@@ -261,15 +275,116 @@ func renderGroup(g transcript.Group, f blockFolds, width int, th theme) []line {
 	}
 	for i, c := range g.Calls {
 		label := c.Title
-		if c.Summary != "" {
-			label += " · " + c.Summary
+		line, h := callLine(c, now)
+		if line != "" {
+			label += " · " + line
 		}
-		o.under(label, fg(th.dim), openHit(c))
-		if f.expanded[i] {
-			o.body(opened(c, o.bodyWidth(), th))
-		}
+		_, style := callStyles(c, th)
+		o.under(label, style, h)
+		o.body(body(c, f.expanded[i], now, o.bodyWidth(), th))
 	}
 	return o.rows
+}
+
+// liveRows is how many rows of a call's output show before it is opened.
+const liveRows = 5
+
+// callLine is what shows under a row's title, or after a member's title, and
+// the click it takes. A running call shows nothing until it has run or waited
+// for hintDelay, so one that ends at once never flashes.
+func callLine(c transcript.Call, now time.Time) (string, hit) {
+	switch c.State {
+	case transcript.Running:
+		if c.Waiting != policy.NotWaiting {
+			switch {
+			case now.Sub(c.WaitingSince) < hintDelay:
+				return "", hit{}
+			case c.Waiting == policy.WaitReview:
+				return "under review", hit{}
+			}
+			return "waiting for approval", hit{}
+		}
+		if !c.Began.IsZero() && now.Sub(c.Began) >= hintDelay {
+			return "running " + formatDuration(now.Sub(c.Began)), hit{}
+		}
+		return "", hit{}
+	case transcript.OK:
+		return c.Summary, openHit(c)
+	case transcript.Failed:
+		return c.Summary, failedHit(c)
+	case transcript.Unfinished:
+		return "interrupted", failedHit(c)
+	}
+	return c.Summary, commandHit(c)
+}
+
+// callBody is the rows under a call's line, drawn flush left. A running call
+// shows its newest output once its line shows; a call that did not succeed
+// shows the end of its output, and when opened the whole of it after the
+// command the title cut.
+func callBody(c transcript.Call, expanded bool, now time.Time, width int, th theme) []line {
+	switch c.State {
+	case transcript.Running:
+		if text, _ := callLine(c, now); text == "" {
+			return nil
+		}
+		return tailRows(bodyText(c.Live), liveRows, width, th)
+	case transcript.OK:
+		if expanded {
+			return opened(c, width, th)
+		}
+		return nil
+	}
+	var out []line
+	if expanded {
+		out = commandLines(c, width, th)
+	}
+	text := bodyText(c.Body)
+	switch {
+	case c.State == transcript.Denied:
+		return out
+	case expanded || c.State == transcript.Rejected:
+		return append(out, bodyLines(text, fg(th.muted), width)...)
+	}
+	return tailRows(text, liveRows, width, th)
+}
+
+// tailRows is the last n rows of text, each line of it wrapped, under a count
+// of the lines before them that show no row. Nothing is counted when every line
+// shows at least a row of its own.
+func tailRows(text string, n, width int, th theme) []line {
+	if text == "" {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	var rows []string
+	shown := 0
+	for i := len(lines) - 1; i >= 0 && len(rows) < n; i-- {
+		rows = append(wrap(lines[i], width), rows...)
+		shown++
+	}
+	rows = rows[max(0, len(rows)-n):]
+	var out []line
+	if omitted := len(lines) - shown; omitted > 0 {
+		out = bodyLines(fmt.Sprintf("… %d earlier lines", omitted), fg(th.dim), width)
+	}
+	for _, r := range rows {
+		out = append(out, line{text: fg(th.muted).Render(r)})
+	}
+	return out
+}
+
+// renderRetry is the row of a provider retry; its seconds count down, rounded
+// up, while it is the last block.
+func renderRetry(b transcript.Retry, now time.Time, width int, th theme) []line {
+	text := fmt.Sprintf("Retrying (attempt %d/%d)", b.Attempt, b.Max)
+	if left := b.Until.Sub(now); b.Counting && left > 0 {
+		text += fmt.Sprintf(" in %ds", (left+time.Second-1)/time.Second)
+	}
+	if b.Reason != "" {
+		text += ": " + b.Reason
+	}
+	return plain(hang("κ ", fg(th.muted), text, fg(th.muted), width))
 }
 
 // openHit makes a successful call's line toggle what it opens to; a call that
@@ -288,6 +403,15 @@ func commandHit(c transcript.Call) hit {
 		return hit{}
 	}
 	return hit{kind: hitOutput, id: c.ID}
+}
+
+// failedHit makes the line of a call that did not succeed toggle its whole
+// output, or what commandHit does when it printed none.
+func failedHit(c transcript.Call) hit {
+	if bodyText(c.Body) != "" {
+		return hit{kind: hitOutput, id: c.ID}
+	}
+	return commandHit(c)
 }
 
 // under is the line below a row: its arrow sits step in, and wrapped text
@@ -337,22 +461,6 @@ func bodyText(body string) string {
 		return ""
 	}
 	return text
-}
-
-// capBody cuts a failure body longer than five non-empty lines to its first
-// two and last two, and counts the non-empty lines between; omitted is 0 when
-// the body is not cut.
-func capBody(text string) (head, tail []string, omitted int) {
-	var ne []string
-	for l := range strings.SplitSeq(text, "\n") {
-		if strings.TrimSpace(l) != "" {
-			ne = append(ne, l)
-		}
-	}
-	if len(ne) <= 5 {
-		return nil, nil, 0
-	}
-	return ne[:2], ne[len(ne)-2:], len(ne) - 4
 }
 
 func renderTurn(t transcript.Turn, v verb, width int, th theme) []line {
@@ -461,13 +569,11 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 	if output == "" {
 		return out.rows
 	}
-	ls := strings.Split(output, "\n")
-	if !o.Expanded && len(ls) > o.Lines {
-		omitted := len(ls) - o.Lines
-		out.body(bodyLines(fmt.Sprintf("… %d earlier lines", omitted), fg(th.dim), out.bodyWidth()))
-		ls = ls[omitted:]
+	if o.Expanded {
+		out.body(bodyLines(output, fg(th.muted), out.bodyWidth()))
+	} else {
+		out.body(tailRows(output, o.Lines, out.bodyWidth(), th))
 	}
-	out.body(bodyLines(strings.Join(ls, "\n"), fg(th.muted), out.bodyWidth()))
 	return out.rows
 }
 
@@ -587,10 +693,20 @@ func commandShade(th theme) lipgloss.Style {
 	return lipgloss.NewStyle().Background(th.userCommandBg).Foreground(th.text)
 }
 
-// wrap breaks text into lines no wider than width. Tabs become spaces because
-// they have no fixed width.
+// wrap breaks text into lines no wider than width, except one cell wider than
+// width itself. Tabs become spaces because they have no fixed width.
 func wrap(text string, width int) []string {
-	return strings.Split(lipgloss.Wrap(clean(text), max(1, width), ""), "\n")
+	w := max(1, width)
+	var out []string
+	for _, l := range strings.Split(clean(text), "\n") {
+		rows := strings.Split(ansi.Hardwrap(lipgloss.Wrap(l, w, ""), w, true), "\n")
+		// Hardwrap leaves an empty row beside a cell wider than the width.
+		if strings.TrimSpace(l) != "" {
+			rows = slices.DeleteFunc(rows, func(r string) bool { return r == "" })
+		}
+		out = append(out, rows...)
+	}
+	return out
 }
 
 // clean strips escape sequences and control characters from text and turns

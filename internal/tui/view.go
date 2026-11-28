@@ -4,8 +4,6 @@ import (
 	"slices"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/keyute/kopi/internal/app"
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/transcript"
@@ -56,15 +54,13 @@ func (m *model) viewOf(id string) *view {
 type viewChangedMsg struct{}
 
 // show makes session id's view the one shown and the one human input acts on.
-// An id with no view that is not in m.agents is ignored. The command keeps the
-// spinner ticking when the view has a working row.
-func (m *model) show(id string) tea.Cmd {
+// An id with no view that is not in m.agents is ignored.
+func (m *model) show(id string) {
 	if _, ok := m.views[id]; !ok {
 		if _, known := m.agent(id); !known {
-			return nil
+			return
 		}
 	}
-	wasShown := m.tickWanted()
 	v := m.viewOf(id)
 	m.shown = id
 	m.sweep(viewChangedMsg{})
@@ -72,10 +68,6 @@ func (m *model) show(id string) tea.Cmd {
 	m.relayout()
 	m.composer.restore(v.unsent)
 	v.unsent = nil
-	if m.tickWanted() && !wasShown {
-		return m.spinner.Tick
-	}
-	return nil
 }
 
 // agent is session id's status, false when m.agents does not list it.

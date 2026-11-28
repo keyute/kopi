@@ -410,6 +410,33 @@ return [first, await agent("again")]`)
 	assert.Contains(t, a.info(t, id).Output, "#2 agent: completed")
 }
 
+func TestWorkflowAgentWaitArrivesWrappedWithItsSessionIDNeverBare(t *testing.T) {
+	ran := new(atomic.Int32)
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{AgentTools: []tool.Tool{probeTool(ran)}})
+	evs := recordEvents(a.c)
+	approvals := subscribeTo[event.ApprovalRequested](a.c)
+	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(probeCall("p1", 1)), pigruntimetest.Text("ok")})
+	a.rootAcks(1)
+
+	id := a.startWorkflow(t, "audit", `return await agent("go")`)
+	req := receiveEvent(t, approvals)
+	assert.True(t, a.c.Answer(req.Token, policy.Decision{Answer: policy.Allow}))
+	a.untilStatus(t, id, tool.TaskCompleted)
+	sessionID := a.workflowAgents(id)[0].ID
+
+	var got []event.Event
+	for len(evs) > 0 {
+		got = append(got, <-evs)
+	}
+	assert.Empty(t, ofType[event.ToolWaiting](got), "an agent's wait arrived bare")
+	var on []policy.Wait
+	for _, w := range ofType[event.ToolWaiting](sessionOf(got, sessionID)) {
+		assert.Equal(t, "p1", w.CallID)
+		on = append(on, w.On)
+	}
+	assert.Equal(t, []policy.Wait{policy.WaitApproval, policy.NotWaiting}, on)
+}
+
 func TestWorkflowStopEndsTheRunAndItsAgentsAndLeavesNothingRunning(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

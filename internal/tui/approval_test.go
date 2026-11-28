@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -214,6 +216,34 @@ func BenchmarkApprovalRowsFirstFrame(b *testing.B) {
 				p.dialog(40, mocha()).rows(40, 100, 10, mocha())
 			}
 		})
+	}
+}
+
+// BenchmarkRelayoutLiveGroup is a tick's work: a long transcript ending in a
+// live group with an opened settled member and a running command whose output
+// is as long as the tool keeps.
+func BenchmarkRelayoutLiveGroup(b *testing.B) {
+	m := newModel(b.Context(), &fakeController{}, newBridge(), testOptions())
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	var evs []event.Event
+	for i := range 700 {
+		evs = append(evs, event.TurnStart{Prompt: fmt.Sprint("prompt ", i)}, event.TextDelta{Text: fmt.Sprint("reply ", i)}, event.TurnEnd{})
+	}
+	var output strings.Builder
+	for i := 0; output.Len() < 15000; i++ {
+		fmt.Fprintf(&output, "ok   kopi/internal/pkg%d\t0.%03ds\n", i, i%1000)
+	}
+	evs = append(evs,
+		bashStart("a", "ls"), event.ToolEnd{CallID: "a", Name: "Bash", Summary: "40 lines", Body: numbered(40)},
+		goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)}, event.ToolOutput{CallID: "b", Text: output.String()})
+	m.Update(eventsMsg(evs))
+	m.view().folds.expanded["a"] = true
+	m.relayout()
+	require.True(b, m.view().tr.Live())
+	b.Logf("%d blocks, %d lines", len(m.view().tr.Blocks()), len(m.view().lines))
+	b.ReportAllocs()
+	for b.Loop() {
+		m.relayout()
 	}
 }
 

@@ -31,10 +31,9 @@ func agentsModel(t *testing.T) (*model, *fakeController) {
 
 // display shows session id as Update would, so the rows below the transcript
 // are laid out for it.
-func display(m *model, id string) tea.Cmd {
-	cmd := m.show(id)
+func display(m *model, id string) {
+	m.show(id)
 	m.arrange()
-	return cmd
 }
 
 func TestSubagentEventsDrawInItsViewOnly(t *testing.T) {
@@ -56,7 +55,7 @@ func TestSubagentEventsDrawInItsViewOnly(t *testing.T) {
 func TestShowIgnoresAnUnknownSession(t *testing.T) {
 	m, _ := agentsModel(t)
 
-	assert.Nil(t, display(m, "nope"))
+	display(m, "nope")
 
 	assert.Equal(t, app.Main, m.shown)
 	assert.NotContains(t, m.views, "nope")

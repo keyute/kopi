@@ -23,7 +23,7 @@ type runResult struct {
 func runAsync(ctx context.Context, m *Tasks, sh *Shell, command string) <-chan runResult {
 	ch := make(chan runResult, 1)
 	go func() {
-		out, moved, err := m.Run(ctx, sh, command, testTimeout)
+		out, moved, err := m.Run(ctx, sh, command, testTimeout, nil)
 		ch <- runResult{out, moved, err}
 	}()
 	return ch
@@ -71,7 +71,7 @@ func TestTasksTimeoutMovesCommand(t *testing.T) {
 	m, events := newTasks(t)
 	command, fifo := echoFIFO(t)
 
-	out, moved, err := m.Run(t.Context(), sh, command, time.Millisecond)
+	out, moved, err := m.Run(t.Context(), sh, command, time.Millisecond, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, out)
@@ -292,7 +292,7 @@ func TestTasksCancelKillsForegroundGroup(t *testing.T) {
 		cancel()
 	}()
 
-	out, moved, err := m.Run(ctx, sh, command, testTimeout)
+	out, moved, err := m.Run(ctx, sh, command, testTimeout, nil)
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, context.Canceled.Error(), err.Error())

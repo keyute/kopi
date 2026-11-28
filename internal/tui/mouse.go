@@ -127,6 +127,9 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 func (m *model) press(mo tea.Mouse) tea.Cmd {
 	m.deselect()
 	m.drag = drag{}
+	if m.stale {
+		m.relayout()
+	}
 	if mo.Button != tea.MouseLeft {
 		return nil
 	}

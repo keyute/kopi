@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/keyute/kopi/internal/classifier"
 	"github.com/keyute/kopi/internal/event"
@@ -44,6 +45,20 @@ func (c *Controller) approver(d *display, run *runner) policy.Approver {
 	}
 	return func(ctx context.Context, call policy.Request) (policy.Decision, error) {
 		return c.ask(ctx, d, call, run)
+	}
+}
+
+// waiting reports a call's wait on the reviewer or the human as an event of
+// run's session, through the emit its ToolStart takes. The wait can end after
+// the session is gone.
+func (c *Controller) waiting(run *runner) func(callID string, on policy.Wait) {
+	return func(callID string, on policy.Wait) {
+		c.mu.Lock()
+		emit := run.emit
+		c.mu.Unlock()
+		if emit != nil {
+			emit(event.ToolWaiting{CallID: callID, On: on, Since: time.Now()})
+		}
 	}
 }
 

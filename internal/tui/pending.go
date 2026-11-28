@@ -12,10 +12,6 @@ import (
 	"github.com/keyute/kopi/internal/event"
 )
 
-// noOutputNotice is what a command's output reads before any byte arrives
-// (internal/tool); a running command shows no output rather than the notice.
-const noOutputNotice = "(no output)"
-
 // pendingCache keeps the full rendered queue independent of the current
 // composer height and the space left for it. A queue holding a running command
 // is drawn anew each time: its elapsed time and output tail change.
@@ -33,7 +29,7 @@ type pendingCache struct {
 	// note is nil when no prompt is queued.
 	note []string
 
-	// tail is the running command's output so far; nil keeps what the queue holds.
+	// tail is the running command's newest output; nil keeps what the queue holds.
 	tail func() string
 	// backgroundable and stoppable are whether the background key and Esc would
 	// act on the running command.
@@ -167,9 +163,6 @@ func (c *pendingCache) build(queued []event.Queued, spans func(string) []app.Spa
 func (c *pendingCache) command(cmd event.UserCommand) event.UserCommand {
 	if cmd.State == event.CommandRunning && c.tail != nil {
 		cmd.Output = c.tail()
-		if cmd.Output == noOutputNotice {
-			cmd.Output = ""
-		}
 	}
 	return cmd
 }

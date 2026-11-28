@@ -77,7 +77,7 @@ func TestTasksOpensTheListAtTheBottom(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := tasksModel(t)
 		typeText(m, "/tasks")
-		assert.Nil(t, press(m, enter))
+		assert.NotNil(t, press(m, enter), "a running task in the list wants the clock to tick")
 
 		rule := strings.Repeat("─", 60)
 		assert.Equal(t, []string{
@@ -455,12 +455,12 @@ func TestTasksRunningTimesAdvanceEachSecond(t *testing.T) {
 		assert.Equal(t, listRow(true, "sleep 30", "1m 2s", 60), dialogRows(t, m)[3])
 
 		time.Sleep(time.Second)
-		m.arrange()
+		m.Update(m.spinner.Tick())
 		assert.Equal(t, listRow(true, "sleep 30", "1m 3s", 60), dialogRows(t, m)[3], "in the list")
 
 		press(m, enter)
 		time.Sleep(time.Second)
-		m.arrange()
+		m.Update(m.spinner.Tick())
 		assert.Equal(t, "  running · 1m 4s · sleep 30", dialogRows(t, m)[1], "in an open task's title")
 	})
 }
@@ -755,5 +755,80 @@ func TestTasksEnterOnAWorkflowOpensItsDialogOverTheList(t *testing.T) {
 		press(m, enter)
 		assert.Nil(t, workflowOf(m), "a task that is not a workflow opens its output")
 		assert.NotEmpty(t, tasksOf(m).open)
+	})
+}
+
+// tick delivers the spinner's tick, which is what makes /tasks read again.
+func tick(m *model) { m.Update(m.spinner.Tick()) }
+
+func TestTasksFollowsARunningTaskAtItsEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := tasksModel(t)
+		submitText(m, "/tasks")
+		press(m, enter)
+		require.Contains(t, strings.Join(dialogRows(t, m), "\n"), "two")
+
+		c.outputs["t1"] = "one\ntwo\nthree\n"
+		tick(m)
+
+		assert.Contains(t, strings.Join(dialogRows(t, m), "\n"), "three")
+		assert.Equal(t, "  running · 1m 2s · sleep 30", dialogRows(t, m)[1])
+		time.Sleep(time.Second)
+		tick(m)
+		assert.Equal(t, "  running · 1m 3s · sleep 30", dialogRows(t, m)[1], "its time advances too")
+	})
+}
+
+func TestTasksHoldsWhatItShowsWhenScrolledOffTheEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := tasksModel(t)
+		c.outputs["t1"] = numbered(100)
+		submitText(m, "/tasks")
+		press(m, enter)
+		require.Contains(t, strings.Join(dialogRows(t, m), "\n"), "line 100")
+		press(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+		held := dialogRows(t, m)
+		reads := len(c.taskReads)
+
+		c.outputs["t1"] = numbered(101)
+		tick(m)
+
+		assert.Equal(t, held, dialogRows(t, m))
+		assert.Len(t, c.taskReads, reads, "it is not read again")
+
+		press(m, tea.KeyPressMsg{Code: tea.KeyPgDown})
+		tick(m)
+		assert.Contains(t, strings.Join(dialogRows(t, m), "\n"), "line 101", "back at its end it follows again")
+	})
+}
+
+func TestTasksNeverReadsAnEndedTaskOnATick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := tasksModel(t)
+		submitText(m, "/tasks")
+		press(m, down)
+		press(m, enter)
+		require.Equal(t, "  completed · 5s · make build", dialogRows(t, m)[1])
+		reads := len(c.taskReads)
+
+		c.outputs["t2"] = "changed\n"
+		time.Sleep(time.Second)
+		tick(m)
+
+		assert.Len(t, c.taskReads, reads)
+		assert.NotContains(t, strings.Join(dialogRows(t, m), "\n"), "changed")
+		assert.Equal(t, "  completed · 5s · make build", dialogRows(t, m)[1], "its time holds")
+	})
+}
+
+func TestTasksListTimesAdvanceOnTicksAndStopWithTheLastRunningTask(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := tasksModel(t)
+		submitText(m, "/tasks")
+		require.True(t, m.tickWanted(), "a running task in the list")
+
+		c.tasks[0].Status, c.tasks[0].Ended = tool.TaskCompleted, time.Now()
+		send(m, event.TasksChanged{})
+		assert.False(t, m.tickWanted(), "no task shown is running")
 	})
 }
