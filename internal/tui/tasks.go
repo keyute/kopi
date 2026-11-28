@@ -196,7 +196,7 @@ func (t *taskDialog) dialog(width int, th theme) *dialog {
 	}
 	t.d.body, t.d.tail = nil, t.open != ""
 	if t.open != "" {
-		t.d.body, t.d.hints = t.wrapped(width-2, th), []string{binding(t.km.dismiss, "go back")}
+		t.d.body, t.d.hints = t.wrapped(width-2, th), []string{binding(t.km.submit, "choose"), binding(t.km.dismiss, "go back")}
 		return t.d
 	}
 	t.d.hints = []string{binding(t.km.submit, "view")}

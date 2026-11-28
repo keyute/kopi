@@ -273,6 +273,17 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 	})
 }
 
+func TestWorkflowDialogWithNoAgentsOnlyNamesClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 52)
+		setRun(m, c, func(r *fakeRun) { r.agents = nil })
+		openFromRow(t, m)
+
+		box := workflowBox(t, m)
+		assert.Equal(t, "  esc to close", box[len(box)-2])
+	})
+}
+
 func TestWorkflowDialogBulletsFollowTheState(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := workflowModel(t, 52)

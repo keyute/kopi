@@ -502,7 +502,7 @@ func (h *loginHarness) request(t *testing.T) event.LoginRequested {
 	return h.next(t, func(ev event.Event) bool { _, ok := ev.(event.LoginRequested); return ok }).(event.LoginRequested)
 }
 
-const usingLogin = `Using kopi-login/login-1. Set "model" in /kopi/config.json to choose another.`
+const usingLogin = `Using kopi-login/login-1.`
 
 func TestStartUnsetModelWithCredentialOpensAndReportsNotice(t *testing.T) {
 	h := unsetLoginHarness(t, Config{}, true)
@@ -510,7 +510,7 @@ func TestStartUnsetModelWithCredentialOpensAndReportsNotice(t *testing.T) {
 	require.NoError(t, h.c.Start(t.Context(), OpenRequest{}))
 
 	h.next(t, func(ev event.Event) bool { _, ok := ev.(event.SessionChanged); return ok })
-	h.notice(t, `Using kopi-faux/faux-1. Set "model" in /kopi/config.json to choose another.`)
+	h.notice(t, `Using kopi-faux/faux-1.`)
 	assert.Nil(t, h.loginRun())
 	assert.Equal(t, "kopi-faux/faux-1", h.c.Status().Model)
 }
@@ -613,7 +613,7 @@ func TestUnsetModelNewAfterCancelledPickOffersWebSearch(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	rt := pigruntimetest.NewRuntime(t, sb)
 	pigruntimetest.RegisterLoginProvider(t, rt, loginProvider)
-	lh := &loginHarness{harness: buildHarness(t, rt, nil, sb, Config{ConfigFile: "/kopi/config.json"}), events: make(chan event.Event, 64)}
+	lh := &loginHarness{harness: buildHarness(t, rt, nil, sb, Config{}), events: make(chan event.Event, 64)}
 	lh.c.Subscribe(func(ev event.Event) { lh.events <- ev })
 	require.NoError(t, lh.c.Start(t.Context(), OpenRequest{}))
 	run := lh.loginRun()

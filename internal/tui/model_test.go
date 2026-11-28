@@ -1778,7 +1778,7 @@ func TestApprovalWithLongPreviewFitsTheTerminal(t *testing.T) {
 
 	s := screen(m)
 	assert.Len(t, s, 20)
-	assert.Equal(t, []string{"❭ 1. Yes", "  2. Yes, allow all edits this session", "  3. No  What should change?", "", "  pgup/pgdown to scroll · enter to", "  choose · esc to reject", strings.Repeat("─", 40)}, s[len(s)-7:])
+	assert.Equal(t, []string{"❭ 1. Yes", "  2. Yes, allow all edits this session", "  3. No  What should change?", "", "  pgup/pgdown to scroll", "  enter to choose · esc to reject", strings.Repeat("─", 40)}, s[len(s)-7:])
 	assert.Contains(t, s, "  … 47 more lines")
 	assert.Contains(t, strings.Join(s, "\n"), scrollHint(&m.keys))
 	assert.Contains(t, s, "  Edit a.go")
@@ -1931,10 +1931,10 @@ func TestPromptNoticeJoinsTheHintsAndLeavesWithTheFlash(t *testing.T) {
 	send(m, editApproval())
 	before := lastRows(m, len(m.prompt))
 
-	m.flash("Copied")
+	m.flash("copied")
 	m.arrange()
 	rows := lastRows(m, len(m.prompt))
-	assert.Equal(t, "  enter to choose · esc to reject · Copied", ansi.Strip(strings.TrimRight(rows[len(rows)-2], " ")))
+	assert.Equal(t, "  enter to choose · esc to reject · copied", ansi.Strip(strings.TrimRight(rows[len(rows)-2], " ")))
 
 	m.Update(flashMsg{m.flashSeq})
 	m.arrange()

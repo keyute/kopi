@@ -36,3 +36,18 @@ var (
 	ErrStructuredOutputDenied = errors.New("the StructuredOutput tool is denied by a rule")
 	ErrBadSchema              = errors.New("schema must be a JSON Schema of type object")
 )
+
+// argumentError reads as its message alone and matches both its sentinel and
+// whatever the message wraps.
+type argumentError struct {
+	sentinel error
+	err      error
+}
+
+func argError(sentinel error, format string, args ...any) error {
+	return &argumentError{sentinel: sentinel, err: fmt.Errorf(format, args...)}
+}
+
+func (e *argumentError) Error() string { return e.err.Error() }
+
+func (e *argumentError) Unwrap() []error { return []error{e.sentinel, e.err} }

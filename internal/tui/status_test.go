@@ -50,7 +50,7 @@ func TestStatusLine(t *testing.T) {
 		{"then context", full, defaultLayout, "", 24, "  claude-x" + strings.Repeat(" ", 8) + "plan  "},
 		{"right always shows", full, defaultLayout, "", 10, strings.Repeat(" ", 4) + "plan  "},
 		{"custom layout", full, custom, "", 30, "  main" + strings.Repeat(" ", 10) + "18.0% · plan  "},
-		{"notice before mode", full, defaultLayout, "Copied", 50, "  claude-x · 18.0% · main" + strings.Repeat(" ", 10) + "Copied · plan  "},
+		{"notice before mode", full, defaultLayout, "copied", 50, "  claude-x · 18.0% · main" + strings.Repeat(" ", 10) + "copied · plan  "},
 		{"layout without notice", full, custom, "hello", 30, "  main" + strings.Repeat(" ", 10) + "18.0% · plan  "},
 		{"notice on the left", full, noticeLeft, "hello", 30, "  hello · main" + strings.Repeat(" ", 10) + "plan  "},
 		{"long notice drops left", full, defaultLayout, "ctrl+c again to exit", 40, "  claude-x ctrl+c again to exit · plan  "},

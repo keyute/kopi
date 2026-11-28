@@ -21,7 +21,7 @@ func newPlanDialog(ev event.PlanRequested, km *keyMap, th theme) *planDialog {
 		{label: "No", field: newFeedbackField(km, th)},
 	}}
 	d.note = ev.Path
-	d.hints = []string{binding(km.submit, "choose"), binding(km.editPlan, "edit"), scrollHint(km), binding(km.dismiss, "dismiss")}
+	d.hints = []string{binding(km.submit, "choose"), binding(km.editPlan, "edit"), binding(km.dismiss, "dismiss")}
 	return &planDialog{token: ev.Token, d: d}
 }
 
