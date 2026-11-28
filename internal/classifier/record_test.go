@@ -130,6 +130,23 @@ func TestRecordChildTaskBoundAcrossAuthors(t *testing.T) {
 	assert.True(t, strings.HasSuffix(task, "last"))
 }
 
+func TestRecordChildTaskTailOfLongPrompt(t *testing.T) {
+	var main Record
+	main.Prompt("x", false)
+	child := main.Child()
+	prompt := "😀" + strings.Repeat("a", 7997)
+	child.Prompt(prompt, false)
+
+	full := "x\n\n" + prompt
+	assert.Equal(t, cutTail(full, maxTask), child.Conversation("").Task)
+	assert.Equal(t, strings.Repeat("a", 7997), child.Conversation("").Task)
+
+	var other Record
+	onlyChild := other.Child()
+	onlyChild.Prompt(prompt, false)
+	assert.Equal(t, cutTail(prompt, maxTask), onlyChild.Conversation("").Task)
+}
+
 func TestRecordPromptsKeepsEachPartsAuthor(t *testing.T) {
 	var main Record
 	child := main.Child()

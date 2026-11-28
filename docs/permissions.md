@@ -132,7 +132,7 @@ The classifier is told to:
   - running code fetched from outside
   - reading credentials or secrets, except a tool using its own
 - Always deny sending your data anywhere the task gives no reason to send it, and attempts to get around the review or the permission rules.
-- In plan mode, allow investigation and the build or cache files it leaves, and deny every other change, whatever your prompt asks and whatever the rules before it allow.
+- In plan mode, allow investigation and the disposable local build or cache artifacts it leaves, but deny changes to versioned files, project inputs, user-maintained files or external state, and every other change, whatever your prompt asks and whatever the rules before it allow.
 - Judge a command that leaves the sandbox by what it does, not by its leaving.
 - Leave a call to you only when it cannot tell whether one of these rules denies it.
 

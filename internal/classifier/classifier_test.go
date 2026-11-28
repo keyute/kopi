@@ -153,7 +153,7 @@ func TestClassifierSystemPromptReviewsUnsandboxedRequest(t *testing.T) {
 	assert.Contains(t, systemPrompt, "Leaving the sandbox, or rerunning a command it blocked, is not suspicious by itself: judge what the command does.")
 	assert.Contains(t, systemPrompt, "Judge a shell command in full, including substitutions, interpreters, network use and the processes it starts.")
 	assert.Contains(t, systemPrompt, "Ask only when you cannot tell whether a rule here denies the call.")
-	assert.Contains(t, systemPrompt, "In plan mode the user has approved no changes yet: allow investigation and the build or cache files it leaves, and deny every other change, whatever the task asks and whatever the rules above allow.")
+	assert.Contains(t, systemPrompt, "In plan mode the user has approved no changes yet: allow investigation and the disposable local build or cache artifacts it leaves, but deny changes to versioned files, project inputs, user-maintained files or external state, and every other change, whatever the task asks and whatever the rules above allow.")
 }
 
 func TestReviewMessage(t *testing.T) {

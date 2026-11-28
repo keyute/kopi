@@ -7,7 +7,7 @@
   - `Read`, `Glob`, `Grep`, `LS`, `Skill`, `ToolSearch`, `Agent`, `SendMessage`, `Workflow`, `TaskStop`, `WebFetch`, `WebSearch`, `AskUserQuestion`, `ExitPlanMode`, `StructuredOutput` (workflow agents with a `schema`)
   - read-only MCP tools
   - `Write` and `Edit` on the session's [plan file](#exitplanmode) only
-  - `Bash`: in the [sandbox](sandbox.md) it cannot write the workspace; [outside it](sandbox.md#outside-the-sandbox) it asks as in execute mode
+  - `Bash`: in the [sandbox](sandbox.md) it cannot write the workspace; [outside it](sandbox.md#outside-the-sandbox) the same [permission rules](permissions.md#precedence) apply as in execute mode
 - Other `Write` and `Edit` targets and other MCP tools need execute mode.
 - Every session, `/new` and `/resume` included, starts in the configured [`mode`](configuration.md#mode); `--mode` overrides it.
 - A hidden message tells the model the mode with a session's first prompt, the first prompt after a change and after a compaction; in plan mode it says to present a plan with [`ExitPlanMode`](#exitplanmode). Added [workspace](#file-tools) directories are announced the same way.
@@ -35,7 +35,7 @@
 - A command still running at its timeout, started with `run_in_background` or moved with the `background` key runs on as a [background task](#background-tasks); the result names the task and its [output file](#saved-output).
 - Interrupt kills a foreground command's whole process group (on Windows, only the shell).
 - Returns stdout and stderr combined, keeping the first and last 15,000 bytes; the rest is [saved to a file](#saved-output). A non-zero exit is an error reporting the code.
-- Runs in the [sandbox](sandbox.md) unless the call sets `unsandboxed` (offered only when sandboxed and `sandbox.allowUnsandboxed` is true), which asks like `Bash` without the sandbox, see [outside the sandbox](sandbox.md#outside-the-sandbox). With `sandbox.allowDomains` the output ends with the hosts the proxy refused, see [network](sandbox.md#network).
+- Runs in the [sandbox](sandbox.md) unless the call sets `unsandboxed` (offered only when sandboxed and `sandbox.allowUnsandboxed` is true), which follows the same [permission rules](permissions.md#precedence) as `Bash` without the sandbox, see [outside the sandbox](sandbox.md#outside-the-sandbox). With `sandbox.allowDomains` the output ends with the hosts the proxy refused, see [network](sandbox.md#network).
 
 ## Saved output
 

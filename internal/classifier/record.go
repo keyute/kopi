@@ -162,7 +162,8 @@ func (r *Record) Prompts(ps []Part) {
 			r.task += "\n\n"
 		}
 		r.task = cutTail(r.task+p.Text, maxTask)
-		r.parts = append(r.parts, taskPart{r.clock.next, cutTail(p.Text, maxTask)})
+		start := max(0, len(p.Text)-maxTask)
+		r.parts = append(r.parts, taskPart{r.clock.next, strings.Clone(p.Text[start:])})
 	}
 	size := 0
 	for i := len(r.parts) - 1; i >= 0; i-- {
@@ -207,10 +208,7 @@ func cutHead(s string, n int) string {
 
 // cutTail keeps the last n bytes of s, starting on a rune boundary.
 func cutTail(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	i := len(s) - n
+	i := max(0, len(s)-n)
 	for i < len(s) && !utf8.RuneStart(s[i]) {
 		i++
 	}
