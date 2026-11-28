@@ -23,7 +23,7 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 | `kopi.log` | Fullscreen log |
 | `images/` | Pasted images, removed after a day |
 | `installation_id` | Installation UUID, created when a sign-in first asks |
-| `agent/` | PiG's agent directory: `auth.json`, `sessions/`, `models-store.json` (see [models](providers.md#models)), an optional `models.json` and other PiG state |
+| `runtime/` | PiG's agent directory: `auth.json`, `sessions/`, `models-store.json` (see [models](providers.md#models)), an optional `models.json` and other PiG state |
 
 ## Top-level keys
 
@@ -39,7 +39,7 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 | `workflows` | `workflows.model`, `workflows.maxWorkflows` and `workflows.maxAgents`, see [workflows](workflows.md#configuration) |
 | `keys` | Key bindings for fullscreen actions, see [Keys](#keys) |
 | `statusline` | Status line entries, see [Status line](#status-line) |
-| `subagentline` | Subagent row entries, see [Subagent rows](#subagent-rows) |
+| `rows` | Entries of the rows under the status line, see [Rows](#rows) |
 | `theme` | Colour themes, see [Theme](#theme) |
 | `terminal` | What Kopi tells the terminal, see [Terminal](#terminal) |
 | `permissions` | Allow, ask and deny rules, see [permissions](permissions.md#rules) |
@@ -127,7 +127,7 @@ What each key does is in [usage](usage.md#keys); `interrupt`, `cancel` and `back
 
 ### Formats
 
-`statusline` and [`subagentline`](#subagent-rows) entries use a subset of starship's format syntax:
+`statusline` and [`rows`](#rows) entries use a subset of starship's format syntax:
 
 | Written | Meaning |
 | --- | --- |
@@ -203,13 +203,18 @@ A `segments` entry:
     "segments": { "load": { "command": "uptime | awk '{print $NF}'", "interval": "30s", "color": "muted" } } } }
 ```
 
-## Subagent rows
+## Rows
 
-`subagentline` sets the `left` and `right` entries of a subagent's row in the [agent rows](subagents.md#agent-rows), in the status line's [format syntax](#formats). The `main` row and a [workflow](workflows.md#footer-row)'s row are fixed.
+`rows` sets the `left` and `right` entries of the rows under the status line, one kind each: `rows.subagent` for a subagent's row in the [agent rows](subagents.md#agent-rows), `rows.workflow` for a [workflow](workflows.md#footer-row)'s. Entries use the status line's [format syntax](#formats). The `main` row is fixed.
 
-- Defaults: left `$agent`, `$model`, `$tokens`; right none. `separator` works as in the status line.
+- Each kind has its own `separator`, which works as in the status line.
+- The right side sits against the right edge. On a narrow terminal the left side drops whole entries from its right end and the right side stays; a row that still does not fit is cut.
 - At most five rows show, `main` and workflow rows included; fewer on a short terminal.
 - There are no user-defined segments; an unknown name stops Kopi at start.
+
+### `rows.subagent`
+
+Defaults: left `$agent`, `$model`; right `$tokens`, `$elapsed`.
 
 | Segment | Shows |
 | --- | --- |
@@ -228,10 +233,38 @@ A `segments` entry:
 ```json
 {
   "version": 1,
-  "subagentline": {
-    "left": ["$agent", "$activity"],
-    "right": ["$state( $elapsed)", "$id"],
-    "separator": " | "
+  "rows": {
+    "subagent": {
+      "left": ["$agent", "$activity"],
+      "right": ["$state( $elapsed)", "$id"],
+      "separator": " | "
+    }
+  }
+}
+```
+
+### `rows.workflow`
+
+Defaults: left `workflow › $description`, `$phase`; right `$bar  $progress`, `$failed`, `$elapsed`.
+
+| Segment | Shows |
+| --- | --- |
+| `description` | What the workflow was started for. Whole when the row fits; otherwise cut to the room the other entries leave, at least 12 columns, before an entry is dropped |
+| `bar` | Progress bar of the calls: completed, failed, running, then queued |
+| `progress` | Completed calls of all calls (`5/9`) |
+| `failed` | Calls that ended without completing (`1 failed`); absent at none |
+| `phase` | The latest running call's phase; absent when none |
+| `elapsed` | Time since the workflow started |
+| `id` | The task id (`t3`) |
+
+```json
+{
+  "version": 1,
+  "rows": {
+    "workflow": {
+      "left": ["$description"],
+      "right": ["$progress( · $failed)", "$elapsed"]
+    }
   }
 }
 ```

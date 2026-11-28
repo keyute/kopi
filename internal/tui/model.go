@@ -77,15 +77,16 @@ type model struct {
 	// a cancel; the signal goroutine reads it.
 	editing atomic.Bool
 
-	th            theme
-	themes        Themes
-	width, height int
-	keys          keyMap
-	composer      composer
-	spinner       spinner.Model
-	layout        statusLayout
-	subagentLine  subagentLayout
-	// usesActivity and usesElapsed report whether subagentLine shows those segments.
+	th             theme
+	themes         Themes
+	width, height  int
+	keys           keyMap
+	composer       composer
+	spinner        spinner.Model
+	layout         statusLayout
+	subagentLayout rowLayout
+	workflowLayout rowLayout
+	// usesActivity and usesElapsed report whether the subagent row shows those segments.
 	usesActivity, usesElapsed bool
 	home                      string
 	commands                  statusCommands
@@ -177,30 +178,31 @@ type model struct {
 
 func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model {
 	th, km := opts.Themes.dark, newKeyMap(opts.Keys)
-	subagentLine := newSubagentLayout(opts.SubagentLine)
+	subagentLayout := newRowLayout(opts.Rows.Subagent)
 	var agentNames []string
-	for _, f := range slices.Concat(subagentLine.left, subagentLine.right) {
+	for _, f := range slices.Concat(subagentLayout.left, subagentLayout.right) {
 		agentNames = append(agentNames, f.Segments()...)
 	}
 	m := &model{
 		ctx: ctx, c: c, bridge: b, version: opts.Version,
 		th: th, themes: opts.Themes, keys: km, composer: newComposer(th, km.newline), spinner: newSpinner(th),
-		layout:       newStatusLayout(opts.StatusLine),
-		subagentLine: subagentLine,
-		usesActivity: slices.Contains(agentNames, "activity"),
-		usesElapsed:  slices.Contains(agentNames, "elapsed"),
-		commandOut:   map[string]string{},
-		clip:         systemClipboard{},
-		imageDir:     opts.ImageDir,
-		views:        map[string]*view{app.Main: newView()},
-		shown:        app.Main,
-		geo:          geometry{working: -1},
-		status:       c.Status(),
-		agents:       c.Agents(),
-		workflows:    c.Workflows(),
-		workflowSel:  map[string]int{},
-		pickVerb:     randomVerb,
-		terminal:     opts.Terminal,
+		layout:         newStatusLayout(opts.StatusLine),
+		subagentLayout: subagentLayout,
+		workflowLayout: newRowLayout(opts.Rows.Workflow),
+		usesActivity:   slices.Contains(agentNames, "activity"),
+		usesElapsed:    slices.Contains(agentNames, "elapsed"),
+		commandOut:     map[string]string{},
+		clip:           systemClipboard{},
+		imageDir:       opts.ImageDir,
+		views:          map[string]*view{app.Main: newView()},
+		shown:          app.Main,
+		geo:            geometry{working: -1},
+		status:         c.Status(),
+		agents:         c.Agents(),
+		workflows:      c.Workflows(),
+		workflowSel:    map[string]int{},
+		pickVerb:       randomVerb,
+		terminal:       opts.Terminal,
 	}
 	m.composer.setHistory(c.History())
 	m.home, _ = os.UserHomeDir()

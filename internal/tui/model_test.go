@@ -287,7 +287,7 @@ func (f *fakeController) WorkflowHistory(id string, n int) ([]event.Event, error
 
 // testOptions are the options config's defaults resolve to.
 func testOptions() Options {
-	return Options{Version: "v1.2.3", Keys: config.DefaultKeys(), StatusLine: config.DefaultStatusLine(), SubagentLine: config.DefaultSubagentLine(), Themes: testThemes, Terminal: config.DefaultTerminal()}
+	return Options{Version: "v1.2.3", Keys: config.DefaultKeys(), StatusLine: config.DefaultStatusLine(), Rows: config.DefaultRows(), Themes: testThemes, Terminal: config.DefaultTerminal()}
 }
 
 var testThemes = Themes{dark: mocha(), light: latte()}
@@ -589,7 +589,7 @@ func TestStatusRefreshesOnModelChanged(t *testing.T) {
 func TestStatusLimitsFollowTheShownAgentsProvider(t *testing.T) {
 	opts := testOptions()
 	opts.StatusLine = config.StatusLine{Left: []string{"(wk $limit_wk)"}, Separator: " "}
-	opts.SubagentLine = config.DefaultSubagentLine()
+	opts.Rows = config.DefaultRows()
 	m, c := newTestModelWith(t, 40, 20, opts)
 	main := app.AgentStatus{ID: app.Main, Model: "openai-codex/gpt-5.2-codex"}
 	child := app.AgentStatus{ID: "t1", Agent: "explorer", Model: "xai/grok-4", State: "running"}
@@ -1902,9 +1902,9 @@ func TestPromptHidesTheFooterAndTheDialogEndsTheScreen(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, c := subagentLineModel(t, 60, config.DefaultSubagentLine(), explorer("t1"))
+			m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 			status := strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " ")
-			require.Contains(t, screen(m), "  ○ explorer › Find the config loader · gpt-5.6")
+			require.Contains(t, screen(m), "  ○ explorer › Find the config loader         22.1k tokens")
 			require.Equal(t, status, statusText(m))
 			tc.open(m, c)
 
@@ -1942,7 +1942,7 @@ func TestPromptNoticeJoinsTheHintsAndLeavesWithTheFlash(t *testing.T) {
 }
 
 func TestPromptKeepsEveryDialogRowWhenAgentRowsComeAndGo(t *testing.T) {
-	m, c := subagentLineModel(t, 60, config.DefaultSubagentLine())
+	m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent)
 	send(m, editApproval())
 	dialog := func() []string { return lastRows(m, len(m.prompt)) }
 	want := dialog()
@@ -1960,7 +1960,7 @@ func TestPromptKeepsEveryDialogRowWhenAgentRowsComeAndGo(t *testing.T) {
 }
 
 func TestClosingTheLastPromptBringsTheFooterBack(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, config.DefaultSubagentLine(), explorer("t1"))
+	m, _ := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 	send(m, editApproval())
 	require.Zero(t, m.geo.agents)
 
@@ -1968,6 +1968,6 @@ func TestClosingTheLastPromptBringsTheFooterBack(t *testing.T) {
 
 	require.Nil(t, m.front())
 	assert.Positive(t, m.geo.agents)
-	assert.Contains(t, screen(m), "  ○ explorer › Find the config loader · gpt-5.6")
+	assert.Contains(t, screen(m), "  ○ explorer › Find the config loader         22.1k tokens")
 	assert.Equal(t, strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " "), statusText(m))
 }
