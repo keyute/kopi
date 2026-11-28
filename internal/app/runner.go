@@ -585,6 +585,7 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 		}
 		if err == nil {
 			p := joined(parts)
+			p.Read = r.promptRead(parts)
 			p.Continuation = carry
 			res, err = sess.Send(ctx, p, notices, r.pull(ctx, emit))
 		}
@@ -732,6 +733,7 @@ func (r *runner) pull(ctx context.Context, emit func(event.Event)) func() []pigr
 				entries = append(entries, pigruntime.Entry{Notice: &n})
 				continue
 			}
+			told[0].Read = r.promptRead(told[:1])
 			entries = append(entries, pigruntime.Entry{Prompt: told[0]})
 			told = told[1:]
 		}
@@ -739,6 +741,18 @@ func (r *runner) pull(ctx context.Context, emit func(event.Event)) func() []pigr
 			entries = append(entries, pigruntime.Entry{Notice: &n})
 		}
 		return entries
+	}
+}
+
+func (r *runner) promptRead(ps []pigruntime.Prompt) func() {
+	rec := r.rec
+	if rec == nil {
+		return nil
+	}
+	return func() {
+		for _, p := range ps {
+			rec.Prompt(p.Text, p.FromAgent)
+		}
 	}
 }
 

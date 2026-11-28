@@ -2046,3 +2046,31 @@ func TestSubagentWithoutInstructionsIsToldTheAddedDirectoryButNotItsFiles(t *tes
 	assert.Contains(t, req.raw, inJSON(t, "The workspace also includes "+dir+"."))
 	assert.NotContains(t, req.raw, "use tabs")
 }
+
+func TestChildReviewUsesDeliveredPromptAuthorship(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	reviews := make(chan string, 2)
+	var ran atomic.Int32
+	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{AgentTools: []tool.Tool{releaseTool(started, release), probeTool(&ran)}, Classifier: reviewing(replyAllow, reviews)}, agentDef("explorer"))
+	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("ok"), pigruntimetest.Text("ack")})
+	w, err := a.c.Submit(t.Context(), Main, "human task")
+	require.NoError(t, err)
+	wait(t, w.Done())
+	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(call("Hold", "h")), pigruntimetest.ToolCalls(probeCall("p", 1)), pigruntimetest.Text("done")})
+	id := a.launch(t, "explorer", "find", "agent assignment")
+	wait(t, started)
+	_, err = a.c.Submit(t.Context(), id, "withdrawn")
+	require.NoError(t, err)
+	assert.Len(t, a.c.TakeQueued(id), 1)
+	_, err = a.c.Submit(t.Context(), id, "human correction")
+	require.NoError(t, err)
+	_, err = a.c.message(t.Context(), id, "agent followup")
+	require.NoError(t, err)
+	close(release)
+	var review struct{ Task, Assigned string }
+	require.NoError(t, json.Unmarshal([]byte(<-reviews), &review))
+	assert.Equal(t, "human task\n\nhuman correction", review.Task)
+	assert.Equal(t, "agent assignment\n\nagent followup", review.Assigned)
+	a.untilStatus(t, id, tool.TaskCompleted)
+	assert.Equal(t, "human task", a.c.main.rec.Conversation("").Task)
+}

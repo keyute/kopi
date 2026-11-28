@@ -1,6 +1,7 @@
 package classifier
 
 import (
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -34,14 +35,25 @@ type recorded struct {
 	Call
 }
 
+type taskPart struct {
+	seq  uint64
+	text string
+}
+type taskClock struct {
+	sync.Mutex
+	next uint64
+}
+
 // Record keeps a session's prompts and recent tool calls for its reviews.
 type Record struct {
 	mu sync.Mutex
-	// human is the main session's record when another agent prompts this
-	// session: its own prompts are then that agent's words, not the human's.
-	human *Record
-	task  string
-	calls []recorded
+	// human is the main session's record for a child session.
+	human    *Record
+	task     string
+	parts    []taskPart
+	assigned string
+	clock    *taskClock
+	calls    []recorded
 }
 
 // Child returns the record of a session that another agent prompts on behalf
@@ -50,7 +62,12 @@ func (r *Record) Child() *Record {
 	if r == nil {
 		return nil
 	}
-	return &Record{human: r}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.clock == nil {
+		r.clock = &taskClock{}
+	}
+	return &Record{human: r, clock: r.clock}
 }
 
 // Observe takes in the events a review needs; the rest are ignored.
@@ -59,12 +76,6 @@ func (r *Record) Observe(ev event.Event) {
 		return
 	}
 	switch e := ev.(type) {
-	case event.TurnStart:
-		if e.Prompt != "" {
-			r.addTask(e.Prompt)
-		}
-	case event.UserMessage:
-		r.addTask(e.Text)
 	case event.ToolStart:
 		r.addCall(recorded{id: e.CallID, Call: Call{Tool: e.Name, Args: cutHead(e.Args, maxArgs)}})
 	case event.ToolEnd:
@@ -80,11 +91,17 @@ func (r *Record) Conversation(exclude string) Conversation {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conv := Conversation{Task: r.task}
+	conv := Conversation{Task: r.task, Assigned: r.assigned}
 	if r.human != nil {
 		r.human.mu.Lock()
-		conv.Task, conv.Assigned = r.human.task, r.task
+		parts := append(append([]taskPart(nil), r.human.parts...), r.parts...)
 		r.human.mu.Unlock()
+		sort.Slice(parts, func(i, j int) bool { return parts[i].seq < parts[j].seq })
+		var texts []string
+		for _, p := range parts {
+			texts = append(texts, p.text)
+		}
+		conv.Task = cutTail(strings.Join(texts, "\n\n"), maxTask)
 	}
 	skip := -1
 	for i := len(r.calls) - 1; i >= 0; i-- {
@@ -104,13 +121,40 @@ func (r *Record) Conversation(exclude string) Conversation {
 	return conv
 }
 
-func (r *Record) addTask(text string) {
+// Prompt records one delivered prompt with its author.
+func (r *Record) Prompt(text string, fromAgent bool) {
+	if r == nil || text == "" {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if fromAgent {
+		if r.assigned != "" {
+			r.assigned += "\n\n"
+		}
+		r.assigned = cutTail(r.assigned+text, maxTask)
+		return
+	}
+	if r.clock == nil {
+		r.clock = &taskClock{}
+	}
+	r.clock.Lock()
+	r.clock.next++
+	seq := r.clock.next
+	r.clock.Unlock()
 	if r.task != "" {
 		r.task += "\n\n"
 	}
 	r.task = cutTail(r.task+text, maxTask)
+	r.parts = append(r.parts, taskPart{seq, cutTail(text, maxTask)})
+	size := 0
+	for i := len(r.parts) - 1; i >= 0; i-- {
+		size += len(r.parts[i].text) + 2
+		if size > maxTask {
+			r.parts = r.parts[i:]
+			break
+		}
+	}
 }
 
 func (r *Record) addCall(c recorded) {

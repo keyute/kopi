@@ -1431,6 +1431,12 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 	}
 	if changed.Resumed {
 		for _, ev := range sess.History() {
+			switch e := ev.(type) {
+			case event.TurnStart:
+				rec.Prompt(e.Prompt, false)
+			case event.UserMessage:
+				rec.Prompt(e.Text, false)
+			}
 			rec.Observe(ev)
 			changed.History = append(changed.History, d.apply(ev))
 		}

@@ -112,8 +112,8 @@ With `classifier.enabled`:
   - `sandbox.allowUnsandboxed` false keeps `unsandboxed` calls from being offered, reviewed or allowed.
 - From the third denial in a row, every denial goes to you instead, until the classifier allows a call or you approve one. The twentieth denial in a session goes to you and restarts that count.
 - The classifier is sent:
-  - your prompts in the main session (the last 8,000 bytes)
-  - for a [subagent](subagents.md) or workflow agent, the prompts another agent gave it, marked as not yours
+  - your delivered prompts in the main session and, for a subagent, your direct prompts to that subagent (the last 8,000 bytes combined)
+  - for a [subagent](subagents.md) or workflow agent, the delivered prompts another agent gave it, marked as not yours (the last 8,000 bytes)
   - its last 20 tool calls with their arguments (each cut to 2,000 bytes) and whether each failed
   - the call under review
   - the session's mode

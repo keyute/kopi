@@ -75,8 +75,10 @@ type Prompt struct {
 	// them as messages right after Text; the transcript does not draw them.
 	Skills []string
 	// FromAgent marks a prompt another agent sent rather than the human typed;
-	// it is carried only so input a run never read goes back to its sender.
+	// it also lets callers return unread input to its sender.
 	FromAgent bool
+	// Read is called when the prompt reaches the session.
+	Read func()
 	// Mode is the hidden line Kopi tells the model with a prompt: the session's
 	// mode and the directories added to the workspace. It is read after Text and
 	// Skills; the transcript does not draw it. Empty sends none.
@@ -631,9 +633,15 @@ func (s *Session) Send(ctx context.Context, p Prompt, notices []Notice, more fun
 			}
 			if !sent {
 				sent = true
+				if p.Read != nil {
+					p.Read()
+				}
 				return
 			}
 			if len(handed) > 0 {
+				if handed[0].Read != nil {
+					handed[0].Read()
+				}
 				handed = handed[1:]
 			}
 			s.notify(event.UserMessage{Text: userText(ev.Message.User.Content)})
