@@ -23,7 +23,7 @@ const (
 	// barCells is the width of a workflow's progress bar.
 	barCells = 16
 	// descriptionFloor is the columns of a workflow's description its footer row
-	// keeps before the bar goes.
+	// keeps before another entry goes.
 	descriptionFloor = 12
 )
 
@@ -64,47 +64,65 @@ func failedSuffix(failed int) string {
 	return fmt.Sprintf(" · %d failed", failed)
 }
 
+// progressText is "5/9", done of all calls.
+func progressText(s app.WorkflowStatus) string {
+	return fmt.Sprintf("%d/%d", s.Done, workflowCalls(s))
+}
+
 // workflowCounts is "5/9", done of all calls, and " · 1 failed" when any call
 // ended without completing.
 func workflowCounts(s app.WorkflowStatus) string {
-	return fmt.Sprintf("%d/%d", s.Done, workflowCalls(s)) + failedSuffix(s.Failed)
+	return progressText(s) + failedSuffix(s.Failed)
 }
 
-// workflowRow is a running workflow's agent row. The description shrinks to
-// descriptionFloor first, then the bar is dropped, then the row is truncated.
+// workflowSegment renders one part of a workflow row; false draws nothing.
+type workflowSegment func(app.WorkflowStatus, theme) (string, bool)
+
+// workflowSegments is keyed by the config's workflow segment names.
+var workflowSegments = map[string]workflowSegment{
+	"description": func(w app.WorkflowStatus, _ theme) (string, bool) { return oneLine(w.Description), true },
+	"bar":         func(w app.WorkflowStatus, th theme) (string, bool) { return progressBar(w, th), true },
+	"progress":    func(w app.WorkflowStatus, _ theme) (string, bool) { return progressText(w), true },
+	"failed": func(w app.WorkflowStatus, _ theme) (string, bool) {
+		return fmt.Sprintf("%d failed", w.Failed), w.Failed > 0
+	},
+	"phase": func(w app.WorkflowStatus, _ theme) (string, bool) { return oneLine(w.Phase), w.Phase != "" },
+	"elapsed": func(w app.WorkflowStatus, _ theme) (string, bool) {
+		return formatDuration(time.Since(w.Started)), true
+	},
+	"id": func(w app.WorkflowStatus, _ theme) (string, bool) { return w.ID, true },
+}
+
+// workflowRow is a running workflow's agent row. The description is whole when
+// the row fits. Otherwise it takes the room the other entries leave, at least
+// descriptionFloor, and only an entry that does not fit beside those columns is
+// dropped; the description then takes back the room that frees.
 func (m *model) workflowRow(w app.WorkflowStatus) string {
-	cursor := m.focus.on && w.ID == m.focus.id
-	gutter := "  "
-	if cursor {
-		gutter = cursorMark
+	draw := func(descWidth int) row {
+		return m.row(w.ID, "○", m.workflowLayout, func(name string) (string, bool) {
+			text, ok := workflowSegments[name](w, m.th)
+			if name == "description" {
+				text = cut(text, descWidth)
+			}
+			return text, ok
+		})
 	}
-	paint := func(s string) string {
-		if !cursor || s == "" {
-			return s
-		}
-		return fg(m.th.accent).Render(s)
-	}
-	rest := []string{workflowCounts(w)}
-	if w.Phase != "" {
-		rest = append(rest, oneLine(w.Phase))
-	}
-	rest = append(rest, formatDuration(time.Since(w.Started)))
-	head := paint(gutter + "○ workflow › ")
 	desc := oneLine(w.Description)
-	need := min(lipgloss.Width(desc), descriptionFloor)
-	var row string
-	for _, withBar := range []bool{true, false} {
-		tail := "  " + paint(strings.Join(rest, " · "))
-		if withBar {
-			tail = "  " + progressBar(w, m.th) + tail
-		}
-		room := m.width - lipgloss.Width(head) - lipgloss.Width(tail)
-		if room >= need || !withBar {
-			row = head + paint(cut(desc, max(room, need))) + tail
-			break
+	whole := draw(lipgloss.Width(desc))
+	if whole.used(len(whole.left)) <= m.width {
+		return whole.fit(m.width)
+	}
+	floored := draw(descriptionFloor)
+	n := floored.count(m.width)
+	if spare := m.width - floored.used(n); spare > 0 {
+		// A wide character can leave the floor cut short of descriptionFloor, so
+		// the room is added to the width it has. The wider row stands only if it
+		// keeps every entry the floored one does.
+		if wider := draw(lipgloss.Width(cut(desc, descriptionFloor)) + spare); wider.count(m.width) >= n {
+			return wider.fit(m.width)
 		}
 	}
-	return ansi.Truncate(row, m.width, "")
+	return floored.fit(m.width)
 }
 
 // workflowDialog is the progress dialog of one workflow run, drawn in the

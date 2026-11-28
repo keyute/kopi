@@ -60,7 +60,7 @@ The 1000-call and memory limits are fixed.
 
 ### Footer row
 
-- While a workflow runs, a row shows under the status line (hidden [while a dialog is open](configuration.md#status-line)) with the [agent rows](subagents.md#agent-rows): `○ workflow › <description>`, a progress bar, completed/total, `N failed` when any call ended without completing, the latest running call's phase and elapsed time. Its format is fixed: [`subagentline`](configuration.md#subagent-rows) and `statusline` do not configure it.
+- While a workflow runs, a row shows under the status line (hidden [while a dialog is open](configuration.md#status-line)) with the [agent rows](subagents.md#agent-rows). By default it reads `○ workflow › <description>` and the latest running call's phase, with a progress bar, completed/total, `N failed` when any call ended without completing and elapsed time against the right edge. [`rows.workflow`](configuration.md#rowsworkflow) sets the entries.
 - Down from the composer reaches it; Enter opens the progress dialog; `x` (`stop-agent`) stops the workflow.
 
 ### Progress dialog

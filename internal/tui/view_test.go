@@ -19,7 +19,12 @@ func sub(id string, ev event.Event) event.Event { return event.Session{ID: id, E
 // shown yet.
 func agentsModel(t *testing.T) (*model, *fakeController) {
 	t.Helper()
-	m, c := newTestModel(t, 40, 20)
+	return agentsModelWith(t, testOptions())
+}
+
+func agentsModelWith(t *testing.T, opts Options) (*model, *fakeController) {
+	t.Helper()
+	m, c := newTestModelWith(t, 40, 20, opts)
 	c.status.ContextTokens, c.status.ContextWindow = 10, 100
 	c.agents = []app.AgentStatus{
 		{ID: app.Main, Model: "mock/model-1", ContextTokens: 10, ContextWindow: 100},
