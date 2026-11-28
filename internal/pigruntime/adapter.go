@@ -44,7 +44,7 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 			path = &target
 		}
 		mode, err := a.gate.Admit(toolCallID, a.tool.Name, params, path)
-		if err == nil {
+		if err == nil && onUpdate != nil {
 			// PiG v0.8.0 emits a call's start event before its before-tool hook
 			// runs, so it cannot time the call; an update that carries the time
 			// marks admission instead. Updates are accepted only while Execute
@@ -59,7 +59,9 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 	var err error
 	if a.tool.Stream != nil {
 		res, err = a.tool.Stream(ctx, params, admit, func(text string) {
-			onUpdate(agent.AgentToolResult{Content: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}})
+			if onUpdate != nil {
+				onUpdate(agent.AgentToolResult{Content: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}})
+			}
 		})
 	} else {
 		res, err = a.tool.Run(ctx, params, admit)

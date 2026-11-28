@@ -164,6 +164,9 @@ func (t *taskDialog) openTask(m *model, id string) bool {
 	if id != t.open {
 		t.d.sel, t.d.scroll = 0, scroller{}
 	}
+	if id == t.open && t.stoppable() && info.Status == tool.TaskRunning && !t.d.scroll.atEnd() {
+		info.Output = t.info.Output
+	}
 	t.open = id
 	t.load(info)
 	t.setOptions()

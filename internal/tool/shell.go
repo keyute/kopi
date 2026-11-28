@@ -204,7 +204,7 @@ func (p *process) result() (string, error) {
 	text := p.out.String()
 	switch {
 	case errors.Is(p.reason, context.Canceled), errors.Is(p.reason, context.DeadlineExceeded):
-		if p.out.recent() == "" {
+		if p.out.total == 0 {
 			return "", p.reason
 		}
 		return "", fmt.Errorf("%s\n%w", text, p.reason)
@@ -395,15 +395,24 @@ func (b *outputBuffer) recent() string {
 		}
 		s = s[skip:]
 	}
-	for i := len(s) - 1; i >= max(0, len(s)-utf8.UTFMax); i-- {
-		if utf8.RuneStart(s[i]) {
-			if !utf8.FullRuneInString(s[i:]) {
-				s = s[:i]
+	if !b.closed {
+		for i := len(s) - 1; i >= max(0, len(s)-utf8.UTFMax); i-- {
+			if utf8.RuneStart(s[i]) {
+				if !utf8.FullRuneInString(s[i:]) {
+					s = s[:i]
+				}
+				break
 			}
-			break
 		}
 	}
-	return strings.ToValidUTF8(s, "�")
+	s = strings.ToValidUTF8(s, "�")
+	if len(s) > maxOutputPart {
+		s = s[len(s)-maxOutputPart:]
+		for len(s) > 0 && !utf8.RuneStart(s[0]) {
+			s = s[1:]
+		}
+	}
+	return s
 }
 
 // follow reports the newest output to output every outputEvery in which it

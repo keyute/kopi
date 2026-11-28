@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -718,6 +719,51 @@ func TestExecuteStreamsOutputAfterTheMark(t *testing.T) {
 	assert.IsType(t, time.Time{}, u.got[0].Details)
 	assert.Equal(t, "one", toolResultContentText(u.got[1].Content))
 	assert.Equal(t, "one\ntwo", toolResultContentText(u.got[2].Content))
+}
+
+func TestExecuteNilUpdate(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		for _, registered := range []bool{false, true} {
+			t.Run(fmt.Sprintf("streaming=%t/registered=%t", streaming, registered), func(t *testing.T) {
+				var ran atomic.Int32
+				probe := execTool(&ran)
+				if streaming {
+					probe.Stream = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (tool.Result, error) {
+						if _, err := admit(policy.Target{}); err != nil {
+							return tool.Result{}, err
+						}
+						ran.Add(1)
+						output("partial")
+						return tool.Result{Text: execOutput}, nil
+					}
+				}
+				authority := policy.NewAuthority()
+				authority.EnterExecute()
+				gate := policy.NewGate(authority, tool.Specs([]tool.Tool{probe}), nil, allowAll, nil)
+				args := json.RawMessage(`{}`)
+				run := func() (agent.AgentToolResult, error) {
+					if registered {
+						reg, err := registration(probe)
+						require.NoError(t, err)
+						ctx := context.WithValue(t.Context(), turnSessionKey{}, &Session{gate: gate})
+						return reg.Definition.Execute(ctx, "call", args, nil)
+					}
+					return (agentTool{tool: probe, gate: gate}).Execute(t.Context(), "call", args, nil)
+				}
+				require.NoError(t, gate.Before(t.Context(), "call", probe.Name, args))
+				res, err := run()
+				require.NoError(t, err)
+				require.False(t, res.IsError)
+				assert.Equal(t, execOutput, toolResultContentText(res.Content))
+				assert.Equal(t, int32(1), ran.Load())
+				res, err = run()
+				require.NoError(t, err)
+				assert.True(t, res.IsError)
+				assert.Contains(t, toolResultContentText(res.Content), policy.ErrNoGrant.Error())
+				assert.Equal(t, int32(1), ran.Load())
+			})
+		}
+	}
 }
 
 func TestSessionReportsBeganAfterApprovalAndBeforeOutput(t *testing.T) {

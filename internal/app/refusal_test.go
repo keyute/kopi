@@ -166,6 +166,13 @@ func TestClassifyCancelledCommandKeepsWhatItPrinted(t *testing.T) {
 	}
 }
 
+func TestClassifyNonBashMultilineCancellationIsFailure(t *testing.T) {
+	kind, summary, body := classify("Read", "failure details\n"+context.Canceled.Error())
+	assert.Equal(t, event.EndRan, kind)
+	assert.Empty(t, summary)
+	assert.Empty(t, body)
+}
+
 func TestClassifyLeavesFailuresAlone(t *testing.T) {
 	for _, text := range []string{
 		"exit status 1",

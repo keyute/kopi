@@ -935,9 +935,12 @@ func (m *model) maxOffset() int {
 	return max(0, len(m.view().lines)-m.transcriptHeight())
 }
 
-// top is the first visible transcript line. It is derived rather than stored
+// top is the first visible transcript line. Outside a drag it is derived
 // while following, so the composer growing keeps the bottom in view.
 func (m *model) top() int {
+	if m.drag.region == regionTranscript {
+		return m.drag.top
+	}
 	v := m.view()
 	if v.follow {
 		return m.maxOffset()
@@ -950,6 +953,9 @@ func (m *model) scroll(n int) {
 	v := m.view()
 	v.offset = min(max(0, m.top()+n), m.maxOffset())
 	v.follow = v.offset == m.maxOffset()
+	if m.drag.region == regionTranscript {
+		m.drag.top = v.offset
+	}
 }
 
 // selected is line i of space r with the part of it the selection covers

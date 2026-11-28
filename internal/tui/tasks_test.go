@@ -633,6 +633,32 @@ func TestTasksFollowTheOutputUntilScrolledUp(t *testing.T) {
 	})
 }
 
+func TestTasksChangedKeepsPausedOutputWhenAnotherTaskChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := tasksModel(t)
+		c.tasks[1].Status = tool.TaskRunning
+		c.outputs["t1"] = numberedOutput(25)
+		submitText(m, "/tasks")
+		press(m, enter)
+		press(m, pgUp)
+		held := dialogRows(t, m)
+		require.Positive(t, tasksOf(m).d.scroll.below)
+
+		c.outputs["t1"] = "new window\n" + numberedOutput(25)
+		c.tasks[1].Status, c.tasks[1].Ended = tool.TaskCompleted, time.Now()
+		send(m, event.TasksChanged{})
+		assert.Equal(t, held, dialogRows(t, m))
+
+		press(m, pgDown)
+		tick(m)
+		assert.Equal(t, c.outputs["t1"], tasksOf(m).info.Output)
+
+		c.tasks[0].Status, c.tasks[0].Ended = tool.TaskCompleted, time.Now()
+		send(m, event.TasksChanged{})
+		assert.Contains(t, dialogRows(t, m)[1], "completed")
+	})
+}
+
 func TestTasksWheelScrollsACutOutput(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := tasksModel(t)

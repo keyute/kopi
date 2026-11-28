@@ -37,7 +37,7 @@ func classify(name, text string) (kind event.EndKind, summary, body string) {
 		return event.EndInterrupted, interrupted, ""
 	}
 	// A cancelled command's error is what it printed, then the reason on a last line.
-	if printed, found := strings.CutSuffix(text, "\n"+canceled); found {
+	if printed, found := strings.CutSuffix(text, "\n"+canceled); name == "Bash" && found {
 		return event.EndInterrupted, interrupted, printed
 	}
 	return event.EndRan, "", ""

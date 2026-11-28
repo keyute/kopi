@@ -236,6 +236,50 @@ func TestOutputBufferRecentKeepsAnInvalidLeadingByteOfUncutOutput(t *testing.T) 
 	assert.Equal(t, "�abc", b.recent())
 }
 
+func TestOutputBufferRecentSettledIncompleteRune(t *testing.T) {
+	var b outputBuffer
+	_, _ = b.Write([]byte("\xe2"))
+	assert.Empty(t, b.recent())
+
+	b.close()
+	assert.Equal(t, "�", b.recent())
+}
+
+func TestOutputBufferRecentCapsRepairedOutput(t *testing.T) {
+	var b outputBuffer
+	_, _ = b.Write([]byte(strings.Repeat("a\xff", maxOutputPart/2)))
+
+	got := b.recent()
+	want := strings.Repeat("a�", maxOutputPart/2)
+	assert.True(t, utf8.ValidString(got))
+	assert.LessOrEqual(t, len(got), maxOutputPart)
+	assert.True(t, strings.HasSuffix(want, got))
+	assert.Greater(t, len(got), maxOutputPart-utf8.UTFMax)
+}
+
+func TestShellCanceledResultUsesReceivedBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		want string
+	}{
+		{"empty", "", "context canceled"},
+		{"incomplete rune", "\xe2", "�\ncontext canceled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b outputBuffer
+			_, _ = b.Write([]byte(tc.data))
+			b.close()
+			p := process{out: &b, reason: context.Canceled}
+
+			out, err := p.result()
+			assert.Empty(t, out)
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Equal(t, tc.want, err.Error())
+		})
+	}
+}
+
 func TestOutputBufferFollowReportsChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var b outputBuffer

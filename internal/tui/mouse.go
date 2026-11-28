@@ -43,6 +43,8 @@ type drag struct {
 	// x is the pointer's last column; edge is -1 or 1 while it is held at the
 	// transcript's top or bottom row, else 0.
 	x, edge int
+	// top holds the first visible transcript line until the drag ends.
+	top int
 }
 
 // clearSelection also discards the transcript or lower-row drag's
@@ -159,7 +161,7 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 	p := point{line: mo.Y - shift, col: mo.X}
 	unit := unitAt(lines, p, n)
 	m.sel, m.selIn = unit, r
-	m.drag = drag{region: r, at: mo, press: p, count: n, unit: unit, x: mo.X}
+	m.drag = drag{region: r, at: mo, press: p, count: n, unit: unit, x: mo.X, top: m.top()}
 	return nil
 }
 
@@ -250,7 +252,7 @@ func (m *model) release() tea.Cmd {
 	case regionTranscript:
 		if d.count == 1 && !d.moved {
 			m.clearSelection()
-			m.click(d.at)
+			m.click(d.at, d.press.line)
 			return nil
 		}
 		if m.sel.empty() {
@@ -296,12 +298,11 @@ func (m *model) copy(text string) tea.Cmd {
 
 // click toggles the fold a left click in the transcript lands on. Clicks
 // are inert while everything is shown.
-func (m *model) click(mo tea.Mouse) {
+func (m *model) click(mo tea.Mouse, i int) {
 	if mo.Button != tea.MouseLeft || mo.Y < 0 || mo.Y >= m.transcriptHeight() {
 		return
 	}
 	v := m.view()
-	i := m.top() + mo.Y
 	if i >= len(v.lines) {
 		return
 	}

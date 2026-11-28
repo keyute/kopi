@@ -183,6 +183,27 @@ func TestDragAfterMultiClickExtendsByWholeUnits(t *testing.T) {
 	}
 }
 
+func TestDragAnchorsViewportWhileDialogChangesGeometry(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	notices(m, 30)
+	row := 2
+	top, height := m.top(), m.transcriptHeight()
+	text := screen(m)[row]
+	require.True(t, m.view().follow)
+	pressAt(m, 2, row)
+	moveTo(m, 4, row)
+
+	send(m, editApproval())
+
+	require.Less(t, m.transcriptHeight(), height)
+	assert.Equal(t, top, m.top())
+	assert.Equal(t, text, screen(m)[row])
+	moveTo(m, 5, row)
+	assert.Equal(t, point{top + row, 5}, m.sel.head)
+	releaseAt(m, 5, row)
+	assert.Equal(t, m.maxOffset(), m.top(), "following resumes after release")
+}
+
 func TestDragAtTopEdgeAutoScrolls(t *testing.T) {
 	m, _ := newTestModel(t, 40, 20)
 	notices(m, 30)

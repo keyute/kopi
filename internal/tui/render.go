@@ -178,11 +178,11 @@ func (o *outline) under(text string, style lipgloss.Style, h hit) {
 }
 
 // bodyWidth is the width for drawing rows that body places.
-func (o *outline) bodyWidth() int { return o.width - o.col - step }
+func (o *outline) bodyWidth() int { return max(1, o.width-o.col-step) }
 
 // body appends rows drawn flush left, step past the text above.
 func (o *outline) body(rows []line) {
-	pad := strings.Repeat(" ", o.col+step)
+	pad := strings.Repeat(" ", max(0, o.width-o.bodyWidth()))
 	for _, r := range rows {
 		o.rows = append(o.rows, line{text: pad + r.text, hit: r.hit})
 	}
@@ -456,7 +456,7 @@ func bodyText(body string) string {
 		l = strings.TrimRight(l, "\r")
 		lines[i] = l[strings.LastIndex(l, "\r")+1:]
 	}
-	text := strings.TrimRight(strings.Join(lines, "\n"), "\n")
+	text := strings.TrimSuffix(strings.Join(lines, "\n"), "\n")
 	if strings.TrimSpace(text) == "" {
 		return ""
 	}

@@ -1255,3 +1255,37 @@ func TestCommandRowCutsItsOutputToRows(t *testing.T) {
 	rows = plainRows(lineTexts(commandRows(c, commandOptions{Lines: 2}, 40, th)))
 	assert.NotContains(t, strings.Join(rows, "\n"), "earlier", "a line that shows its last rows is not counted")
 }
+
+func TestCommandTailPreservesTrailingBlankLines(t *testing.T) {
+	for _, tc := range []struct {
+		output string
+		want   []string
+	}{
+		{"a\nb\nc\n", []string{"      … 1 earlier lines", "      b", "      c"}},
+		{"a\nb\nc\n\n", []string{"      … 2 earlier lines", "      c", ""}},
+		{"old\rnew\r\nx\r\n\r\n", []string{"      … 1 earlier lines", "      x", ""}},
+	} {
+		c := event.UserCommand{Command: "x", State: event.CommandExited, Exit: "exit 0", Output: tc.output}
+		rows := plainRows(lineTexts(commandRows(c, commandOptions{Lines: 2}, 40, mocha())))
+		assert.Equal(t, tc.want, rows[len(rows)-len(tc.want):], tc.output)
+	}
+}
+
+func TestNarrowLiveBodyKeepsOutput(t *testing.T) {
+	call := transcript.Call{ID: "a", State: transcript.Running, Title: "x", Began: t0, Live: "abc"}
+	for width := 1; width <= 7; width++ {
+		fold := blockFolds{expanded: []bool{false}}
+		for name, rows := range map[string][]line{
+			"row":   renderRow(call, fold, t0.Add(3*time.Second), width, mocha()).rows,
+			"group": renderGroup(transcript.Group{Calls: []transcript.Call{call}}, fold, t0.Add(3*time.Second), width, mocha(), callBody),
+		} {
+			var output strings.Builder
+			for _, row := range rows[len(rows)-len(wrap("abc", max(1, width-6))):] {
+				plain := ansi.Strip(row.text)
+				assert.LessOrEqual(t, ansi.StringWidth(plain), width, "%s width %d", name, width)
+				output.WriteString(strings.TrimSpace(plain))
+			}
+			assert.Equal(t, "abc", output.String(), "%s width %d", name, width)
+		}
+	}
+}
