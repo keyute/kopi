@@ -48,7 +48,7 @@ const proxyNetwork = `
 (allow network-outbound (remote ip (param "PROXY")))
 `
 
-// localNetwork follows networkPolicy when LocalBinding is set and Network is not.
+// localNetwork applies when LocalBinding is set and Network is not.
 // Seatbelt takes only * or localhost as a host, and localhost matches every
 // address of this machine and the any-address, so no rule confines this to
 // loopback. Addresses of other machines stay refused.
@@ -131,7 +131,9 @@ func seatbeltPrefix(p Policy, cache map[string][]string) []string {
 	case p.Network:
 		b.WriteString(networkPolicy + openNetwork)
 	case p.Proxy != nil || p.LocalBinding:
-		b.WriteString(networkPolicy)
+		if p.Proxy != nil {
+			b.WriteString(networkPolicy)
+		}
 		if p.LocalBinding {
 			b.WriteString(localNetwork)
 		}

@@ -423,7 +423,7 @@ func TestBashOffersUnsandboxedOnlyWhenSandboxed(t *testing.T) {
 				assert.Nil(t, tool.Unsandboxed)
 				return
 			}
-			assert.Equal(t, map[string]any{"type": "boolean", "description": "Run this command outside the OS sandbox, to rerun one it blocked."}, properties["unsandboxed"])
+			assert.Equal(t, map[string]any{"type": "boolean", "description": "Run this command outside the OS sandbox. If the sandbox blocks a command whose effects are appropriate to the current mode, retry it with this parameter; in plan mode, do not retry workspace changes outside the sandbox."}, properties["unsandboxed"])
 			assert.NotContains(t, tool.Description, "unsandboxed")
 			require.NotNil(t, tool.Unsandboxed)
 			_, err := json.Marshal(tool.Parameters)

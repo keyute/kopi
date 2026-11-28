@@ -154,6 +154,9 @@ func TestClassifierSystemPromptReviewsUnsandboxedRequest(t *testing.T) {
 	assert.Contains(t, systemPrompt, "Judge a shell command in full, including substitutions, interpreters, network use and the processes it starts.")
 	assert.Contains(t, systemPrompt, "Ask when the intent or the effects are uncertain.")
 	assert.Contains(t, systemPrompt, "mode is the session's mode: in plan mode")
+	assert.Contains(t, systemPrompt, "Deny changes to user files or external state even when the task needs them or they are part of a build.")
+	assert.Contains(t, systemPrompt, "Allow investigation and disposable local build or cache artifacts only if they do not modify user files.")
+	assert.Contains(t, systemPrompt, "Ask when their effects are uncertain.")
 }
 
 func TestReviewMessage(t *testing.T) {

@@ -224,7 +224,7 @@ func TestWorkflowAgentPreambleReplacesTheSubagentSentence(t *testing.T) {
 }
 
 func TestOnlyTheMainSessionWithAUserShellIsToldToHandOverCommands(t *testing.T) {
-	const line = "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you."
+	const line = "If a command appropriate to the current mode will not work when you run it, give the user `! command` in a code block; its output is sent to you. Do not use this to make workspace changes in plan mode."
 	sb := pigruntimetest.NewSandbox(t)
 
 	with := newHarness(t, sb, Config{UserShell: tool.NewShell(sb.Workspace, nil), Agents: []subagent.Definition{agentDef("worker")}})
@@ -239,12 +239,13 @@ func TestOnlyTheMainSessionWithAUserShellIsToldToHandOverCommands(t *testing.T) 
 	assert.NotContains(t, without.c.prompt[0].Text, line)
 }
 
-func TestHandOverSentenceNamesUnsandboxedWhereItIsOffered(t *testing.T) {
+func TestHandOverSentenceDoesNotRepeatUnsandboxedGuidance(t *testing.T) {
 	offered := tool.Tool{Name: "Probe", Capability: policy.Exec, Unsandboxed: func(json.RawMessage) bool { return false }}
 
 	text := buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, false, false, true, false)[0].Text
 
-	assert.True(t, strings.HasSuffix(text, "\nIf the sandbox blocks a command, retry it with `unsandboxed`; if the command still cannot run, give the user `! command` in a code block; its output is sent to you."))
+	assert.True(t, strings.HasSuffix(text, "\nIf a command appropriate to the current mode will not work when you run it, give the user `! command` in a code block; its output is sent to you. Do not use this to make workspace changes in plan mode."))
+	assert.NotContains(t, text, "unsandboxed")
 
 	withoutShell := buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, false, false, false, false)[0].Text
 	assert.NotContains(t, withoutShell, "unsandboxed")

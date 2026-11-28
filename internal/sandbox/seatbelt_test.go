@@ -142,7 +142,7 @@ func TestSeatbeltLocalBinding(t *testing.T) {
 		policy Policy
 		want   string
 	}{
-		{"local binding", Policy{LocalBinding: true}, networkPolicy + localNetwork},
+		{"local binding", Policy{LocalBinding: true}, localNetwork},
 		{"local binding with proxy", Policy{LocalBinding: true, Proxy: proxy}, networkPolicy + localNetwork + proxyNetwork},
 		{"network adds nothing", Policy{LocalBinding: true, Network: true}, networkPolicy + openNetwork},
 		{"off", Policy{}, ""},
@@ -152,10 +152,16 @@ func TestSeatbeltLocalBinding(t *testing.T) {
 			profile, _ := profileOf(t, freshPrefix(tc.policy))
 			if tc.want == "" {
 				assert.NotContains(t, profile, "(allow network")
-				return
+			} else {
+				assert.Contains(t, profile, tc.want)
 			}
-			assert.Contains(t, profile, tc.want)
-			assert.Equal(t, strings.Contains(tc.want, localNetwork), strings.Contains(profile, localNetwork))
+			for _, section := range []string{networkPolicy, localNetwork, proxyNetwork, openNetwork} {
+				assert.Equal(t, strings.Contains(tc.want, section), strings.Contains(profile, section), tc.name)
+			}
+			for _, service := range []string{`(allow system-socket`, `com.apple.SecurityServer`, `com.apple.trustd.agent`, `com.apple.system.opendirectoryd.membership`, `com.apple.SystemConfiguration.configd`, `(allow sysctl-read
+  (sysctl-name-regex #"^net.routetable")`} {
+				assert.Equal(t, strings.Contains(tc.want, service), strings.Contains(profile, service), service)
+			}
 		})
 	}
 }
