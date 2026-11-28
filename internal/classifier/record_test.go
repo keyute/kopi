@@ -43,7 +43,19 @@ func TestRecordTaskKeepsNewestOnRuneBoundary(t *testing.T) {
 	assert.Greater(t, len(task), maxTask-4)
 	assert.True(t, utf8.ValidString(task))
 	assert.True(t, strings.HasSuffix(task, "é"))
-	assert.LessOrEqual(t, len(r.task), maxTask)
+}
+
+func TestRecordTaskIsTheSameTailForMainAndChild(t *testing.T) {
+	for n := 7996; n <= 8001; n++ {
+		var main Record
+		main.Prompt("x", false)
+		prompt := strings.Repeat("a", n)
+		main.Prompt(prompt, false)
+		child := main.Child()
+		want := cutTail("x\n\n"+prompt, maxTask)
+		assert.Equal(t, want, main.Conversation("").Task, n)
+		assert.Equal(t, want, child.Conversation("").Task, n)
+	}
 }
 
 func TestRecordCallWindow(t *testing.T) {

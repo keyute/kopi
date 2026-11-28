@@ -49,7 +49,6 @@ type Record struct {
 	mu sync.Mutex
 	// human is the main session's record for a child session.
 	human    *Record
-	task     string
 	parts    []taskPart
 	assigned string
 	clock    *taskClock
@@ -91,18 +90,19 @@ func (r *Record) Conversation(exclude string) Conversation {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conv := Conversation{Task: r.task, Assigned: r.assigned}
+	conv := Conversation{Assigned: r.assigned}
+	parts := r.parts
 	if r.human != nil {
 		r.human.mu.Lock()
-		parts := append(append([]taskPart(nil), r.human.parts...), r.parts...)
+		parts = append(append([]taskPart(nil), r.human.parts...), r.parts...)
 		r.human.mu.Unlock()
 		sort.Slice(parts, func(i, j int) bool { return parts[i].seq < parts[j].seq })
-		var texts []string
-		for _, p := range parts {
-			texts = append(texts, p.text)
-		}
-		conv.Task = cutTail(strings.Join(texts, "\n\n"), maxTask)
 	}
+	var texts []string
+	for _, p := range parts {
+		texts = append(texts, p.text)
+	}
+	conv.Task = cutTail(strings.Join(texts, "\n\n"), maxTask)
 	skip := -1
 	for i := len(r.calls) - 1; i >= 0; i-- {
 		if r.calls[i].id == exclude {
@@ -158,17 +158,14 @@ func (r *Record) Prompts(ps []Part) {
 			continue
 		}
 		r.clock.next++
-		if r.task != "" {
-			r.task += "\n\n"
-		}
-		r.task = cutTail(r.task+p.Text, maxTask)
 		start := max(0, len(p.Text)-maxTask)
 		r.parts = append(r.parts, taskPart{r.clock.next, strings.Clone(p.Text[start:])})
 	}
+	// The kept prompts fill the window by themselves, so no review reads past them.
 	size := 0
 	for i := len(r.parts) - 1; i >= 0; i-- {
-		size += len(r.parts[i].text) + 2
-		if size > maxTask {
+		size += len(r.parts[i].text)
+		if size >= maxTask {
 			r.parts = r.parts[i:]
 			break
 		}
