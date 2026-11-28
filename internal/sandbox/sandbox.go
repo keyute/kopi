@@ -30,6 +30,10 @@ type Policy struct {
 	// enforces them.
 	DenyWriteNames []string
 	Network        bool
+	// LocalBinding lets commands listen on and connect to loopback while
+	// Network is off. Only macOS applies it: bwrap gives commands a private
+	// loopback already.
+	LocalBinding bool
 	// Proxy, when set, is the only way commands reach the network. It
 	// conflicts with Network.
 	Proxy *Proxy

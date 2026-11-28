@@ -558,6 +558,38 @@ func TestNetworkTCP(t *testing.T) {
 	}
 }
 
+func TestLocalBindingListen(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only Seatbelt needs the key")
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	// A connection completes in the listen backlog, so no accept is needed.
+	script := `exec perl -MIO::Socket::INET -e '
+		my $l = IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1:0") or exit 1;
+		IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $l->sockport) or exit 2;'`
+	with := newSandbox(t, Policy{Write: []string{root}, LocalBinding: true})
+	without := newSandbox(t, Policy{Write: []string{root}})
+	control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
+	out, err := control.CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	assert.NoError(t, bash(t, with, script))
+	assert.Error(t, bash(t, without, script))
+}
+
+func TestPtyOpens(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only Seatbelt needed the rules")
+	}
+	script := `/usr/bin/script -q /dev/null /usr/bin/true`
+	sb := newSandbox(t, Policy{Write: []string{filepath.Join(t.TempDir(), "root")}})
+	control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
+	out, err := control.CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	assert.NoError(t, bash(t, sb, script))
+}
+
 // listenHelperEnv gates TestListenHelper, the helper a filtered Linux command
 // runs in the sandbox in place of Kopi.
 const listenHelperEnv = "KOPI_TEST_LISTEN_HELPER"

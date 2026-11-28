@@ -46,6 +46,14 @@ const proxyNetwork = `
 (allow network-outbound (remote ip (param "PROXY")))
 `
 
+// localNetwork follows networkPolicy when LocalBinding is set and Network is not.
+const localNetwork = `
+; Kopi addition: loopback only, to listen and to connect.
+(allow network-bind (local ip "*:*"))
+(allow network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
+`
+
 // probe fails when sandbox-exec is missing or cannot apply a profile, as when
 // Kopi itself runs under Seatbelt: profiles do not nest.
 func probe(ctx context.Context) error {
@@ -117,8 +125,14 @@ func seatbeltPrefix(p Policy, cache map[string][]string) []string {
 	switch {
 	case p.Network:
 		b.WriteString(networkPolicy + openNetwork)
-	case p.Proxy != nil:
-		b.WriteString(networkPolicy + proxyNetwork)
+	case p.Proxy != nil || p.LocalBinding:
+		b.WriteString(networkPolicy)
+		if p.LocalBinding {
+			b.WriteString(localNetwork)
+		}
+		if p.Proxy != nil {
+			b.WriteString(proxyNetwork)
+		}
 	}
 	b.WriteString(denyPolicy)
 	// Renaming an ancestor would move a protected path out from under its

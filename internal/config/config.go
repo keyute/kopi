@@ -85,6 +85,9 @@ type Sandbox struct {
 	DenyDomains  []string `koanf:"denyDomains"`
 	// AllowUnsandboxed offers Bash's unsandboxed parameter.
 	AllowUnsandboxed bool `koanf:"allowUnsandboxed"`
+	// AllowLocalBinding lets a sandboxed command listen on and connect to
+	// loopback while Network is false. It applies on macOS only.
+	AllowLocalBinding bool `koanf:"allowLocalBinding"`
 }
 
 // Classifier configures the model that reviews calls that would otherwise ask;
@@ -147,7 +150,7 @@ func Defaults() Layer {
 	values["effort"] = "medium"
 	values["instructionFallbacks"] = []string{"CLAUDE.md"}
 	values["permissions"] = map[string]any{"allow": []string{}, "ask": []string{}, "deny": []string{}}
-	values["sandbox"] = map[string]any{"allowWrite": []string{}, "denyRead": []string{}, "network": false, "allowDomains": []string{}, "denyDomains": []string{}, "allowUnsandboxed": true}
+	values["sandbox"] = map[string]any{"allowWrite": []string{}, "denyRead": []string{}, "network": false, "allowDomains": []string{}, "denyDomains": []string{}, "allowUnsandboxed": true, "allowLocalBinding": false}
 	values["skills"] = map[string]any{"prefix": "skill"}
 	values["classifier"] = map[string]any{"enabled": false, "instructions": []string{}}
 	values["workflows"] = map[string]any{"maxWorkflows": 4, "maxAgents": 16}
@@ -471,40 +474,41 @@ type Entry struct{ Key, Value, Origin string }
 func (r *Resolved) Entries() []Entry {
 	c := r.Config
 	values := map[string]any{
-		"model":                    c.Model,
-		"smallModel":               c.SmallModel,
-		"mode":                     c.Mode,
-		"effort":                   c.Effort,
-		"instructionFallbacks":     c.InstructionFallbacks,
-		"version":                  c.Version,
-		"statusline.left":          c.StatusLine.Left,
-		"statusline.right":         c.StatusLine.Right,
-		"statusline.separator":     c.StatusLine.Separator,
-		"subagentline.left":        c.SubagentLine.Left,
-		"subagentline.right":       c.SubagentLine.Right,
-		"subagentline.separator":   c.SubagentLine.Separator,
-		"theme.dark":               c.Theme.Dark,
-		"theme.light":              c.Theme.Light,
-		"terminal.title":           c.Terminal.Title,
-		"terminal.progress":        c.Terminal.Progress,
-		"terminal.notifications":   c.Terminal.Notifications,
-		"permissions.allow":        c.Permissions.Allow,
-		"permissions.ask":          c.Permissions.Ask,
-		"permissions.deny":         c.Permissions.Deny,
-		"sandbox.enabled":          c.Sandbox.Enabled,
-		"sandbox.allowWrite":       c.Sandbox.AllowWrite,
-		"sandbox.denyRead":         c.Sandbox.DenyRead,
-		"sandbox.network":          c.Sandbox.Network,
-		"sandbox.allowDomains":     c.Sandbox.AllowDomains,
-		"sandbox.denyDomains":      c.Sandbox.DenyDomains,
-		"sandbox.allowUnsandboxed": c.Sandbox.AllowUnsandboxed,
-		"skills.prefix":            c.Skills.Prefix,
-		"classifier.enabled":       c.Classifier.Enabled,
-		"classifier.model":         c.Classifier.Model,
-		"classifier.instructions":  c.Classifier.Instructions,
-		"workflows.model":          c.Workflows.Model,
-		"workflows.maxWorkflows":   c.Workflows.MaxWorkflows,
-		"workflows.maxAgents":      c.Workflows.MaxAgents,
+		"model":                     c.Model,
+		"smallModel":                c.SmallModel,
+		"mode":                      c.Mode,
+		"effort":                    c.Effort,
+		"instructionFallbacks":      c.InstructionFallbacks,
+		"version":                   c.Version,
+		"statusline.left":           c.StatusLine.Left,
+		"statusline.right":          c.StatusLine.Right,
+		"statusline.separator":      c.StatusLine.Separator,
+		"subagentline.left":         c.SubagentLine.Left,
+		"subagentline.right":        c.SubagentLine.Right,
+		"subagentline.separator":    c.SubagentLine.Separator,
+		"theme.dark":                c.Theme.Dark,
+		"theme.light":               c.Theme.Light,
+		"terminal.title":            c.Terminal.Title,
+		"terminal.progress":         c.Terminal.Progress,
+		"terminal.notifications":    c.Terminal.Notifications,
+		"permissions.allow":         c.Permissions.Allow,
+		"permissions.ask":           c.Permissions.Ask,
+		"permissions.deny":          c.Permissions.Deny,
+		"sandbox.enabled":           c.Sandbox.Enabled,
+		"sandbox.allowWrite":        c.Sandbox.AllowWrite,
+		"sandbox.denyRead":          c.Sandbox.DenyRead,
+		"sandbox.network":           c.Sandbox.Network,
+		"sandbox.allowDomains":      c.Sandbox.AllowDomains,
+		"sandbox.denyDomains":       c.Sandbox.DenyDomains,
+		"sandbox.allowUnsandboxed":  c.Sandbox.AllowUnsandboxed,
+		"sandbox.allowLocalBinding": c.Sandbox.AllowLocalBinding,
+		"skills.prefix":             c.Skills.Prefix,
+		"classifier.enabled":        c.Classifier.Enabled,
+		"classifier.model":          c.Classifier.Model,
+		"classifier.instructions":   c.Classifier.Instructions,
+		"workflows.model":           c.Workflows.Model,
+		"workflows.maxWorkflows":    c.Workflows.MaxWorkflows,
+		"workflows.maxAgents":       c.Workflows.MaxAgents,
 	}
 	for _, action := range KeyActions {
 		values["keys."+action] = c.Keys[action]

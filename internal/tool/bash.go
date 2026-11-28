@@ -106,8 +106,8 @@ func backgroundTask(output string) (started, ok bool) {
 }
 
 // NewBash runs execute-mode calls in sh and plan-mode calls in plan, which
-// must keep commands from writing the workspace; with plan unsandboxed, plan
-// mode cannot run commands. Commands run through tasks, which keeps those
+// must keep commands from writing the workspace; with plan unsandboxed, a
+// plan-mode call the gate admitted runs in sh. Commands run through tasks, which keeps those
 // moved to the background; with nil tasks they run in the foreground only and
 // one still running at its timeout is stopped. The unsandboxed parameter is
 // offered only when sh is sandboxed and allowUnsandboxed is true. wakes says
@@ -155,7 +155,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		if allowUnsandboxed {
 			properties["unsandboxed"] = map[string]any{
 				"type":        "boolean",
-				"description": "Run this command outside the OS sandbox, which asks for approval unless a rule allows it; plan mode refuses such a call.",
+				"description": "Run this command outside the OS sandbox, to rerun one it blocked.",
 			}
 			open = NewShell(sh.dir, nil).WithOutputs(sh.outputs)
 			unsandboxedHook = bashUnsandboxed
@@ -181,6 +181,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		Capability:    policy.Exec,
 		Sandboxed:     sh.Sandboxed(),
 		PlanSandboxed: planSandboxed,
+		PlanAdmitted:  true,
 		Unsandboxed:   unsandboxedHook,
 		Run: func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
 			args, err := decodeBashArgs(raw)
@@ -203,15 +204,10 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			// The shell is chosen from the admitted mode only: a later read of
 			// the mode could run a plan-admitted call with a writable workspace.
 			run := sh
-			if args.Unsandboxed {
-				if mode != policy.Execute {
-					return Result{}, fmt.Errorf("failed to run command: an unsandboxed command runs only in execute mode: %w", policy.ErrDenied)
-				}
+			switch {
+			case args.Unsandboxed:
 				run = open
-			} else if mode != policy.Execute {
-				if !planSandboxed {
-					return Result{}, fmt.Errorf("failed to run command: plan mode runs commands only in the OS sandbox, which is off or unavailable: %w", policy.ErrDenied)
-				}
+			case mode != policy.Execute && planSandboxed:
 				run = plan
 			}
 			if args.RunInBackground {

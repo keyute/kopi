@@ -157,7 +157,7 @@ func TestBashRunsInTheShellOfTheAdmittedMode(t *testing.T) {
 	assert.Equal(t, []string{"execute"}, listDir(t, execDir))
 }
 
-func TestBashRefusesPlanModeWithoutPlanSandbox(t *testing.T) {
+func TestBashWithoutAPlanSandboxRunsAPlanCallInTheExecShell(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		sandboxed bool
@@ -177,9 +177,10 @@ func TestBashRefusesPlanModeWithoutPlanSandbox(t *testing.T) {
 				return policy.Plan, nil
 			})
 
-			require.ErrorIs(t, err, policy.ErrDenied)
+			require.NoError(t, err)
+			assert.True(t, tool.PlanAdmitted)
 			assert.False(t, tool.PlanSandboxed)
-			assert.NoFileExists(t, filepath.Join(execDir, "marker"))
+			assert.FileExists(t, filepath.Join(execDir, "marker"))
 			assert.NoFileExists(t, filepath.Join(planDir, "marker"))
 		})
 	}
@@ -422,7 +423,7 @@ func TestBashOffersUnsandboxedOnlyWhenSandboxed(t *testing.T) {
 				assert.Nil(t, tool.Unsandboxed)
 				return
 			}
-			assert.Equal(t, map[string]any{"type": "boolean", "description": "Run this command outside the OS sandbox, which asks for approval unless a rule allows it; plan mode refuses such a call."}, properties["unsandboxed"])
+			assert.Equal(t, map[string]any{"type": "boolean", "description": "Run this command outside the OS sandbox, to rerun one it blocked."}, properties["unsandboxed"])
 			assert.NotContains(t, tool.Description, "unsandboxed")
 			require.NotNil(t, tool.Unsandboxed)
 			_, err := json.Marshal(tool.Parameters)
@@ -460,39 +461,24 @@ func TestSpecsCarryTheUnsandboxedHook(t *testing.T) {
 }
 
 func TestBashUnsandboxedRunsInTheUnsandboxedShell(t *testing.T) {
-	dir, planDir := t.TempDir(), t.TempDir()
-	sh, plan := NewShell(dir, &sandbox.Sandbox{}), NewShell(planDir, &sandbox.Sandbox{})
-	// A command that starts in the sandboxed or the plan shell must fail differently from one that runs.
-	sh.shell = filepath.Join(dir, "missing-shell")
-	plan.shell = filepath.Join(planDir, "missing-shell")
-	tool := NewBash(sh, plan, NewTasks(), true, true)
-	execute := func(policy.Target) (policy.Mode, error) { return policy.Execute, nil }
+	for _, mode := range []policy.Mode{policy.Plan, policy.Execute} {
+		t.Run(mode.String(), func(t *testing.T) {
+			dir, planDir := t.TempDir(), t.TempDir()
+			sh, plan := NewShell(dir, &sandbox.Sandbox{}), NewShell(planDir, &sandbox.Sandbox{})
+			// A command that starts in the sandboxed or the plan shell must fail differently from one that runs.
+			sh.shell = filepath.Join(dir, "missing-shell")
+			plan.shell = filepath.Join(planDir, "missing-shell")
+			tool := NewBash(sh, plan, NewTasks(), true, true)
+			admit := func(policy.Target) (policy.Mode, error) { return mode, nil }
 
-	out, err := tool.Run(t.Context(), json.RawMessage(`{"command":"echo outside","unsandboxed":true}`), execute)
-	require.NoError(t, err)
-	assert.Equal(t, "outside\n", out.Text)
+			out, err := tool.Run(t.Context(), json.RawMessage(`{"command":"echo outside","unsandboxed":true}`), admit)
+			require.NoError(t, err)
+			assert.Equal(t, "outside\n", out.Text)
 
-	_, err = tool.Run(t.Context(), json.RawMessage(`{"command":"echo inside"}`), execute)
-	require.Error(t, err)
-	_, err = tool.Run(t.Context(), json.RawMessage(`{"command":"echo inside","unsandboxed":false}`), execute)
-	require.Error(t, err)
-}
-
-func TestBashUnsandboxedIsDeniedOutsideExecute(t *testing.T) {
-	for _, background := range []string{"false", "true"} {
-		t.Run("background "+background, func(t *testing.T) {
-			execDir, planDir := t.TempDir(), t.TempDir()
-			tasks := NewTasks()
-			tool := NewBash(NewShell(execDir, &sandbox.Sandbox{}), NewShell(planDir, &sandbox.Sandbox{}), tasks, true, true)
-
-			_, err := tool.Run(t.Context(), json.RawMessage(`{"command":"touch marker","unsandboxed":true,"run_in_background":`+background+`}`), func(policy.Target) (policy.Mode, error) {
-				return policy.Plan, nil
-			})
-
-			require.ErrorIs(t, err, policy.ErrDenied)
-			assert.Empty(t, tasks.List())
-			assert.NoFileExists(t, filepath.Join(execDir, "marker"))
-			assert.NoFileExists(t, filepath.Join(planDir, "marker"))
+			_, err = tool.Run(t.Context(), json.RawMessage(`{"command":"echo inside"}`), admit)
+			require.Error(t, err)
+			_, err = tool.Run(t.Context(), json.RawMessage(`{"command":"echo inside","unsandboxed":false}`), admit)
+			require.Error(t, err)
 		})
 	}
 }
@@ -526,21 +512,6 @@ func TestBashDisplayTitleMarksUnsandboxedOnlyWhenOffered(t *testing.T) {
 	assert.Equal(t, "Started make in background · unsandboxed", offered.Display.Done(json.RawMessage(`{"command":"make","run_in_background":true,"unsandboxed":true}`)))
 	assert.Equal(t, "Ran git config -l", offered.Display.Done(json.RawMessage(`{"command":"git config -l"}`)))
 	assert.Equal(t, "Ran git config -l", notOffered.Display.Done(json.RawMessage(`{"command":"git config -l","unsandboxed":true}`)))
-}
-
-func TestBashPlanRefusalsCarryTheTextTheAppMatches(t *testing.T) {
-	plan := func(policy.Target) (policy.Mode, error) { return policy.Plan, nil }
-	dir := t.TempDir()
-
-	_, err := NewBash(NewShell(dir, &sandbox.Sandbox{}), NewShell(dir, &sandbox.Sandbox{}), NewTasks(), true, true).
-		Run(t.Context(), json.RawMessage(`{"command":"true","unsandboxed":true}`), plan)
-	require.ErrorIs(t, err, policy.ErrDenied)
-	assert.Contains(t, err.Error(), "an unsandboxed command runs only in execute mode")
-
-	_, err = NewBash(NewShell(dir, nil), NewShell(dir, nil), NewTasks(), true, true).
-		Run(t.Context(), json.RawMessage(`{"command":"true"}`), plan)
-	require.ErrorIs(t, err, policy.ErrDenied)
-	assert.Contains(t, err.Error(), "which is off or unavailable")
 }
 
 func TestBashFailureOfRealCommands(t *testing.T) {

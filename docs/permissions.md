@@ -32,7 +32,7 @@ Permission rules in `config.json` allow, ask about or deny calls:
 
 - The session's [plan file](tools.md#exitplanmode) is the one Kopi-home file `Read`, `Write` and `Edit` reach, in both modes, without asking by default. Deny and ask rules apply to it first; plan mode's refusal of `Write` and `Edit` does not.
 - The session's [saved output](tools.md#saved-output) files are the other Kopi-home files `Read` and `Grep` reach, one at a time, in both modes, without asking by default. Rules apply as to any `Read`. `Write` and `Edit` refuse them.
-- Plan mode refuses `Write`, `Edit`, unsandboxed `Bash` (including a call that sets `unsandboxed`) and MCP tools not marked read-only, before any rule. Rules apply to `Bash` the same in both modes.
+- Plan mode refuses `Write`, `Edit` and MCP tools not marked read-only, before any rule. It never refuses `Bash`: rules and approval apply to it the same in both modes.
 - Deny beats ask, and ask beats allow.
 - With no rule matching:
   - Allowed: `Read`, `Glob`, `Grep`, `LS`, `Skill`, `ToolSearch`, `Agent`, `SendMessage`, `Workflow`, `StructuredOutput`, `TaskStop`, `AskUserQuestion`, `ExitPlanMode` and sandboxed `Bash` without `unsandboxed`.
@@ -115,6 +115,7 @@ With `classifier.enabled`:
   - the session's prompts (the last 8,000 bytes)
   - its last 20 tool calls with their arguments (each cut to 2,000 bytes) and whether each failed
   - the call under review
+  - the session's mode; it is told to refuse changes to your files and anything outside the machine in plan mode
 - It is not sent the model's text, tool output or the text of skills a prompt loads.
 - A review is up to two requests, each limited to 30 seconds: one at the lowest reasoning level the model supports and, unless that allows the call, one at medium whose answer stands.
 

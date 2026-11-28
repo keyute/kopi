@@ -7,7 +7,7 @@
   - `Read`, `Glob`, `Grep`, `LS`, `Skill`, `ToolSearch`, `Agent`, `SendMessage`, `Workflow`, `TaskStop`, `WebFetch`, `WebSearch`, `AskUserQuestion`, `ExitPlanMode`, `StructuredOutput` (workflow agents with a `schema`)
   - read-only MCP tools
   - `Write` and `Edit` on the session's [plan file](#exitplanmode) only
-  - `Bash` only in the [sandbox](sandbox.md), where it cannot write the workspace
+  - `Bash`: in the [sandbox](sandbox.md) it cannot write the workspace; [outside it](sandbox.md#outside-the-sandbox) it asks as in execute mode
 - Other `Write` and `Edit` targets and other MCP tools need execute mode.
 - Every session, `/new` and `/resume` included, starts in the configured [`mode`](configuration.md#mode); `--mode` overrides it.
 - A hidden message tells the model the mode with a session's first prompt, the first prompt after a change and after a compaction; in plan mode it says to present a plan with [`ExitPlanMode`](#exitplanmode). Added [workspace](#file-tools) directories are announced the same way.

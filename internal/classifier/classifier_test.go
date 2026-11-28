@@ -161,6 +161,7 @@ func TestReviewMessage(t *testing.T) {
 			Tool string          `json:"tool"`
 			Args json.RawMessage `json:"args"`
 		} `json:"action"`
+		Mode string `json:"mode"`
 	}
 	run := func(t *testing.T, conv Conversation, r policy.Request) (string, msg) {
 		t.Helper()
@@ -185,6 +186,12 @@ func TestReviewMessage(t *testing.T) {
 		assert.Equal(t, "Read", m.History[0].Tool)
 		assert.Equal(t, `{"a":1}`, m.History[0].Args)
 		assert.True(t, m.History[0].Failed)
+	})
+	t.Run("mode", func(t *testing.T) {
+		_, m := run(t, Conversation{}, bashCall)
+		assert.Equal(t, "plan", m.Mode)
+		_, m = run(t, Conversation{}, policy.Request{Tool: "Bash", Mode: policy.Execute})
+		assert.Equal(t, "execute", m.Mode)
 	})
 	t.Run("invalid args become a string", func(t *testing.T) {
 		_, m := run(t, Conversation{}, policy.Request{Tool: "Bash", Args: json.RawMessage(`not json`)})

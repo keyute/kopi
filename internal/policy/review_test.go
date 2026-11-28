@@ -16,6 +16,7 @@ var reviewSpecs = map[string]ToolSpec{
 	"Bash":  {Capability: Exec},
 	"Fetch": {Capability: Read, Ask: true},
 	"Shell": {Capability: Exec, Sandboxed: true, Unsandboxed: optOutSpec.Unsandboxed},
+	"Run":   {Capability: Exec, PlanAdmitted: true},
 }
 
 // reviewer returns the scripted reviews in order, then the last one forever,
@@ -320,6 +321,14 @@ func TestReviewInPlanMode(t *testing.T) {
 
 	require.NoError(t, g.Before(t.Context(), "c2", "Fetch", nil))
 	assert.Len(t, f.reqs, 1)
+	assert.Empty(t, h.reqs)
+
+	require.NoError(t, g.Before(t.Context(), "c3", "Run", nil))
+	a.EnterExecute()
+	require.NoError(t, g.Before(t.Context(), "c4", "Run", nil))
+	require.Len(t, f.reqs, 3)
+	assert.Equal(t, Plan, f.reqs[1].Mode)
+	assert.Equal(t, Execute, f.reqs[2].Mode)
 	assert.Empty(t, h.reqs)
 }
 

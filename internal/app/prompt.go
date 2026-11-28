@@ -67,16 +67,24 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 	lines = append(lines, modes)
 	if joining || slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Capability != policy.Read }) {
 		line := works + ", and any tool call may need the user's approval."
-		if i := slices.IndexFunc(tools, func(t tool.Tool) bool { return t.PlanSandboxed }); i >= 0 {
-			line = works + ", and any tool call may need the user's approval; in plan mode " + tools[i].Name + " runs too, but cannot write the workspace."
+		if i := slices.IndexFunc(tools, func(t tool.Tool) bool { return t.PlanAdmitted }); i >= 0 {
+			runs, pinned := " runs too", " runs"
+			if tools[i].PlanSandboxed {
+				runs, pinned = " runs too, but cannot write the workspace", " runs but cannot write the workspace"
+			}
+			line = works + ", and any tool call may need the user's approval; in plan mode " + tools[i].Name + runs + "."
 			if def != nil && def.Plan {
-				line = "Read-only tools work, and " + tools[i].Name + " runs but cannot write the workspace; the others do not, and any tool call may need the user's approval."
+				line = "Read-only tools work, and " + tools[i].Name + pinned + "; the others do not, and any tool call may need the user's approval."
 			}
 		}
 		lines = append(lines, line)
 	}
 	if userShell {
-		lines = append(lines, "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.")
+		fails := "will not work when you run it"
+		if slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Unsandboxed != nil }) {
+			fails = "fails even with `unsandboxed`"
+		}
+		lines = append(lines, "If a command "+fails+", give the user `! command` in a code block; its output is sent to you.")
 	}
 	parts := []pigruntime.PromptPart{{Name: "preamble", Text: strings.Join(lines, "\n")}}
 	if def != nil && strings.TrimSpace(def.Prompt) != "" {

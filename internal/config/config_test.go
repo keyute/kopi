@@ -497,6 +497,7 @@ func TestResolveRejectsInvalidUIValueNamingLayer(t *testing.T) {
 		{"string sandbox enabled", `{"sandbox": {"enabled": "true"}}`},
 		{"string sandbox network", `{"sandbox": {"network": "true"}}`},
 		{"string sandbox allowUnsandboxed", `{"sandbox": {"allowUnsandboxed": "false"}}`},
+		{"string sandbox allowLocalBinding", `{"sandbox": {"allowLocalBinding": "true"}}`},
 		{"null sandbox list", `{"sandbox": {"allowWrite": null}}`},
 		{"null sandbox", `{"sandbox": null}`},
 		{"instruction fallbacks not a list", `{"instructionFallbacks": "CLAUDE.md"}`},
@@ -762,6 +763,18 @@ func TestSandboxAllowUnsandboxed(t *testing.T) {
 	assert.Equal(t, global.Name, r.Origins["sandbox.allowUnsandboxed"])
 }
 
+func TestSandboxAllowLocalBinding(t *testing.T) {
+	r, err := Resolve(Defaults())
+	require.NoError(t, err)
+	assert.False(t, r.Config.Sandbox.AllowLocalBinding)
+
+	global := globalLayer(t, `{"sandbox": {"allowLocalBinding": true}}`)
+	r, err = Resolve(Defaults(), global)
+	require.NoError(t, err)
+	assert.True(t, r.Config.Sandbox.AllowLocalBinding)
+	assert.Equal(t, global.Name, r.Origins["sandbox.allowLocalBinding"])
+}
+
 func TestResolveClassifier(t *testing.T) {
 	global := globalLayer(t, `{"classifier": {"enabled": true, "model": "anthropic/claude-haiku", "instructions": ["deploys are fine", "no force push"]}}`)
 	r, err := Resolve(Defaults(), global)
@@ -930,7 +943,7 @@ func TestEntriesSortedWithUnsetKeysAndOrigins(t *testing.T) {
 	r, err := Resolve(Defaults())
 	require.NoError(t, err)
 	entries := r.Entries()
-	assert.Len(t, entries, 34+len(KeyActions))
+	assert.Len(t, entries, 35+len(KeyActions))
 	assert.IsIncreasing(t, entryKeys(entries))
 	assert.Contains(t, entries, Entry{Key: "model", Value: "", Origin: "unset"})
 	assert.Contains(t, entries, Entry{Key: "smallModel", Value: "", Origin: "unset"})
@@ -955,6 +968,7 @@ func TestEntriesSortedWithUnsetKeysAndOrigins(t *testing.T) {
 	assert.Contains(t, entries, Entry{Key: "sandbox.allowDomains", Value: "[]", Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "sandbox.denyDomains", Value: "[]", Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "sandbox.allowUnsandboxed", Value: "true", Origin: "default"})
+	assert.Contains(t, entries, Entry{Key: "sandbox.allowLocalBinding", Value: "false", Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "skills.prefix", Value: "skill", Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "classifier.enabled", Value: "false", Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "classifier.model", Value: "", Origin: "unset"})

@@ -295,7 +295,7 @@ func TestDeniedCallIsClassified(t *testing.T) {
 	require.Len(t, ends, 1)
 	assert.True(t, ends[0].IsError)
 	assert.Equal(t, event.EndDenied, ends[0].Kind)
-	assert.Equal(t, "denied · plan mode needs the sandbox, which is off or unavailable", ends[0].Summary)
+	assert.Equal(t, "denied · plan mode", ends[0].Summary)
 	assert.Zero(t, ran.Load())
 }
 

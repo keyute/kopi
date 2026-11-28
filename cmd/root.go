@@ -413,7 +413,7 @@ func run(cmd *cobra.Command, args []string, printOnly bool, flagRules []policy.S
 	}
 	// Logged only now so that in fullscreen it goes to the log file.
 	if unavailable != nil {
-		slog.Warn("sandbox is unavailable; Bash runs without it and needs approval or an allow rule, and plan mode refuses it", "err", unavailable)
+		slog.Warn("sandbox is unavailable; Bash runs without it and needs approval or an allow rule", "err", unavailable)
 	}
 	rt, err = openRuntime(ctx, paths, cwd)
 	if err != nil {
@@ -660,7 +660,7 @@ func openSandbox(ctx context.Context, cfg config.Sandbox, cwd, userHome, kopiHom
 			return nil, nil, nil, nil, nil, fmt.Errorf("failed to start the sandbox: %w", err)
 		}
 	}
-	w := sandbox.Workspace{CWD: cwd, UserHome: userHome, KopiHome: kopiHome, AllowWrite: cfg.AllowWrite, DenyRead: cfg.DenyRead, Network: cfg.Network, Proxy: proxy}
+	w := sandbox.Workspace{CWD: cwd, UserHome: userHome, KopiHome: kopiHome, AllowWrite: cfg.AllowWrite, DenyRead: cfg.DenyRead, Network: cfg.Network, LocalBinding: cfg.AllowLocalBinding, Proxy: proxy}
 	sb, plan, setDirs, validateDirs, err = sandbox.OpenWorkspace(ctx, w)
 	switch {
 	case cfg.Enabled == nil && errors.Is(err, sandbox.ErrUnavailable):

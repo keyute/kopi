@@ -120,6 +120,42 @@ func TestSeatbeltPreferences(t *testing.T) {
 	assert.True(t, strings.HasPrefix(unrestricted, basePolicy+preferencesPolicy))
 }
 
+func TestSeatbeltBasePolicyAllowsPtys(t *testing.T) {
+	profile, _ := profileOf(t, freshPrefix(Policy{}))
+	for _, rule := range []string{
+		"(allow pseudo-tty)",
+		`(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))`,
+		`(allow file-ioctl (regex #"^/dev/ttys[0-9]+"))`,
+	} {
+		assert.Contains(t, profile, rule)
+	}
+}
+
+func TestSeatbeltLocalBinding(t *testing.T) {
+	proxy := &Proxy{}
+	for _, tc := range []struct {
+		name   string
+		policy Policy
+		want   string
+	}{
+		{"local binding", Policy{LocalBinding: true}, networkPolicy + localNetwork},
+		{"local binding with proxy", Policy{LocalBinding: true, Proxy: proxy}, networkPolicy + localNetwork + proxyNetwork},
+		{"network adds nothing", Policy{LocalBinding: true, Network: true}, networkPolicy + openNetwork},
+		{"off", Policy{}, ""},
+		{"proxy only", Policy{Proxy: proxy}, networkPolicy + proxyNetwork},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile, _ := profileOf(t, freshPrefix(tc.policy))
+			if tc.want == "" {
+				assert.NotContains(t, profile, "(allow network")
+				return
+			}
+			assert.Contains(t, profile, tc.want)
+			assert.Equal(t, strings.Contains(tc.want, localNetwork), strings.Contains(profile, localNetwork))
+		})
+	}
+}
+
 func TestSeatbeltNetwork(t *testing.T) {
 	off, _ := profileOf(t, freshPrefix(Policy{}))
 	on, _ := profileOf(t, freshPrefix(Policy{Network: true}))

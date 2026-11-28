@@ -1553,7 +1553,7 @@ func TestRootSandboxUnavailableWarns(t *testing.T) {
 	_, stderr, err := execute(t, "", "--model", mockModel, "-p", "hi")
 
 	require.NoError(t, err)
-	assert.Contains(t, stderr, "sandbox is unavailable; Bash runs without it and needs approval or an allow rule, and plan mode refuses it")
+	assert.Contains(t, stderr, "sandbox is unavailable; Bash runs without it and needs approval or an allow rule")
 }
 
 func TestRootSandboxDisabledBashNeedsApproval(t *testing.T) {
@@ -1670,14 +1670,18 @@ func TestRootSandboxDisabledBashRunsWithAllowRule(t *testing.T) {
 	assert.NotContains(t, stderr, "sandbox is unavailable")
 }
 
-func TestRootSandboxDisabledPlanRefusesBash(t *testing.T) {
+func TestRootSandboxDisabledPlanBashNeedsApproval(t *testing.T) {
 	e := newTestEnv(t)
 	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"sandbox":{"enabled":false}}`)
 
-	result, _ := printBash(t, e, "echo hi", "--mode", "plan", "--allowed-tools", "Bash")
+	result, _ := printBash(t, e, "echo hi", "--mode", "plan")
 
-	assert.Contains(t, result, `tool "Bash" needs execute mode; the session is in plan mode, where it runs only in the OS sandbox`)
+	assert.Contains(t, result, `tool "Bash" needs approval and this run cannot ask for it`)
 	assert.NotEqual(t, "hi\n", result)
+
+	result, _ = printBash(t, e, "echo hi", "--mode", "plan", "--allowed-tools", "Bash")
+
+	assert.Equal(t, "hi\n", result)
 }
 
 func TestRootSandboxedBashRunsWithoutAllowRule(t *testing.T) {
@@ -1782,15 +1786,20 @@ func TestSubagentBashUnsandboxedIsRefusedWhenNotAllowed(t *testing.T) {
 	assert.Contains(t, results[0], "unsandboxed: unknown field")
 }
 
-func TestRootSandboxedBashUnsandboxedIsRefusedInPlan(t *testing.T) {
+func TestRootSandboxedBashUnsandboxedNeedsApprovalInPlan(t *testing.T) {
 	if !sandboxAvailable(t) {
 		t.Skip("the sandbox is unavailable here")
 	}
+	args := map[string]any{"command": "echo hi", "unsandboxed": true}
 
-	result, _ := printBashArgs(t, newSandboxedEnv(t), map[string]any{"command": "echo hi", "unsandboxed": true}, "--mode", "plan", "--allowed-tools", "Bash")
+	result, _ := printBashArgs(t, newSandboxedEnv(t), args, "--mode", "plan")
 
-	assert.Contains(t, result, `tool "Bash" needs execute mode; the session is in plan mode, where it never runs outside the OS sandbox`)
+	assert.Contains(t, result, `tool "Bash" needs approval and this run cannot ask for it`)
 	assert.NotEqual(t, "hi\n", result)
+
+	result, _ = printBashArgs(t, newSandboxedEnv(t), args, "--mode", "plan", "--allowed-tools", "Bash")
+
+	assert.Equal(t, "hi\n", result)
 }
 
 func TestRootSandboxedBashRefusesKopiHomeRead(t *testing.T) {
