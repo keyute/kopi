@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -412,6 +413,68 @@ func TestBashStreamStopsReportingWhenCommandLeavesTheForeground(t *testing.T) {
 			case <-time.After(waitLimit):
 				t.Fatal("timed out waiting for Bash to return")
 			}
+		})
+	}
+}
+
+func TestBashStreamHandoffStopsFollowerBeforeNotification(t *testing.T) {
+	for _, name := range []string{"detach", "timeout"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tool, tasks := newTaskBash(t, dir)
+			first, second := mkfifo(t, dir, "first"), mkfifo(t, dir, "second")
+			params := map[string]any{"command": "read x <'" + first + "'; echo during; read x <'" + second + "'; echo after"}
+			if name == "timeout" {
+				params["timeout"] = 100
+			}
+			args, err := json.Marshal(params)
+			require.NoError(t, err)
+			entered, release := make(chan TaskInfo, 1), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			ended := make(chan TaskInfo, 1)
+			tasks.OnChange(func(info TaskInfo) {
+				if info.Status == TaskRunning {
+					entered <- info
+					<-release
+				} else {
+					ended <- info
+				}
+			})
+			output, texts, returned := streamed(t)
+			done := make(chan error, 1)
+			go func() {
+				_, err := tool.Stream(t.Context(), args, allowTarget, output)
+				returned()
+				done <- err
+			}()
+			writer := openWriter(t, first)
+			if name == "detach" {
+				require.True(t, tasks.Detach())
+			}
+			running := waitChange(t, entered)
+			writeLine(t, writer, "go\n")
+			writer = openWriter(t, second)
+			require.Eventually(t, func() bool {
+				info, err := tasks.Output(running.ID)
+				return err == nil && info.Output == "during\n"
+			}, waitLimit, time.Millisecond)
+			select {
+			case text := <-texts:
+				t.Fatalf("foreground received output during handoff: %q", text)
+			case <-time.After(3 * outputEvery):
+			}
+			unblock()
+			select {
+			case err := <-done:
+				require.NoError(t, err)
+			case <-time.After(waitLimit):
+				t.Fatal("timed out waiting for Stream")
+			}
+			writeLine(t, writer, "go\n")
+			info := waitChange(t, ended)
+			assert.Equal(t, "during\nafter\n", info.Output)
+			assert.Empty(t, texts)
 		})
 	}
 }

@@ -236,6 +236,25 @@ func TestOutputBufferRecentKeepsAnInvalidLeadingByteOfUncutOutput(t *testing.T) 
 	assert.Equal(t, "�abc", b.recent())
 }
 
+func TestOutputBufferRecentCutBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, boundary, want string
+	}{
+		{"malformed", "a\x80\x80\x80", "�"},
+		{"valid", "😀", ""},
+		{"replacement rune", "�x", "x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b outputBuffer
+			_, _ = b.Write([]byte(strings.Repeat("x", 2*maxOutputPart)))
+			_, _ = b.Write([]byte(tc.boundary))
+			_, _ = b.Write([]byte(strings.Repeat("a", maxOutputPart-3)))
+
+			assert.Equal(t, tc.want+strings.Repeat("a", maxOutputPart-3), b.recent())
+		})
+	}
+}
+
 func TestOutputBufferRecentSettledIncompleteRune(t *testing.T) {
 	var b outputBuffer
 	_, _ = b.Write([]byte("\xe2"))

@@ -182,8 +182,8 @@ func (m *Tasks) Run(ctx context.Context, sh *Shell, command string, timeout time
 	if err != nil {
 		return "", Moved{}, err
 	}
-	defer l.t.p.out.follow(output)()
-	if moved := l.Wait(ctx, timeout); moved.ID != "" {
+	stop := l.t.p.out.follow(output)
+	if moved := l.wait(ctx, timeout, stop); moved.ID != "" {
 		return "", moved, nil
 	}
 	out, err := l.t.p.result()
@@ -227,6 +227,10 @@ func (m *Tasks) Begin(ctx context.Context, sh *Shell, command string) (*Live, er
 // command now runs as a background task; the zero Moved means it ended, and Info
 // describes it. A stopped command is never moved.
 func (l *Live) Wait(ctx context.Context, timeout time.Duration) Moved {
+	return l.wait(ctx, timeout, nil)
+}
+
+func (l *Live) wait(ctx context.Context, timeout time.Duration, stop func()) Moved {
 	m, t := l.m, l.t
 	p := t.p
 	var timeoutC <-chan time.Time
@@ -243,6 +247,9 @@ func (l *Live) Wait(ctx context.Context, timeout time.Duration) Moved {
 		timedOut = true
 	case <-ctx.Done():
 		canceled = true
+	}
+	if stop != nil {
+		stop()
 	}
 	m.mu.Lock()
 	detach, stopped := t.detached, t.stopped

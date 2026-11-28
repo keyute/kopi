@@ -230,12 +230,13 @@ func exitReason(e *exec.ExitError) string {
 }
 
 // outputBuffer keeps the first maxOutputPart bytes written and a sliding
-// window of the last maxOutputPart, so memory stays bounded however much a
-// command prints. With a dir, the output is also saved to a file from the first
+// window of the last maxOutputPart, plus boundary context for live output, so
+// memory stays bounded however much a command prints. With a dir, output is saved from the first
 // write that would cut it, or from keep. The zero value saves nothing.
 type outputBuffer struct {
 	mu         sync.Mutex
 	head, tail []byte
+	window     []byte
 	total      int
 
 	// dir is where the file is created, "" once there is nothing left to try.
@@ -262,6 +263,15 @@ func (b *outputBuffer) Write(p []byte) (int, error) {
 	}
 	b.save(p)
 	b.total += len(p)
+	const windowSize = maxOutputPart + utf8.UTFMax - 1
+	if len(p) >= windowSize {
+		b.window = append(b.window[:0], p[len(p)-windowSize:]...)
+	} else {
+		if drop := len(b.window) + len(p) - windowSize; drop > 0 {
+			b.window = append(b.window[:0], b.window[drop:]...)
+		}
+		b.window = append(b.window, p...)
+	}
 	n := min(len(p), maxOutputPart-len(b.head))
 	b.head = append(b.head, p[:n]...)
 	rest := p[n:]
@@ -379,22 +389,17 @@ func (b *outputBuffer) saved() bool {
 func (b *outputBuffer) recent() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var s string
-	if len(b.tail) == maxOutputPart {
-		s = string(b.tail)
-	} else {
-		s = string(b.head) + string(b.tail)
-		s = s[max(0, len(s)-maxOutputPart):]
-	}
-	// The window's edge, or a read between two writes, may split a rune: drop
-	// the pieces instead of replacing them.
-	if b.total > maxOutputPart {
-		skip := 0
-		for skip < min(len(s), utf8.UTFMax-1) && !utf8.RuneStart(s[skip]) {
-			skip++
+	start := max(0, len(b.window)-maxOutputPart)
+	// Drop a split rune only when the bytes before the window prove it is valid.
+	for i := max(0, start-(utf8.UTFMax-1)); i < start; i++ {
+		r, size := utf8.DecodeRune(b.window[i:])
+		if (r != utf8.RuneError || size > 1) && i+size > start {
+			start = i + size
+			break
 		}
-		s = s[skip:]
 	}
+	s := string(b.window[start:])
+	// A read between two writes may split a rune at the end.
 	if !b.closed {
 		for i := len(s) - 1; i >= max(0, len(s)-utf8.UTFMax); i-- {
 			if utf8.RuneStart(s[i]) {

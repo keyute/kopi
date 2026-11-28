@@ -748,6 +748,18 @@ func TestBashTailDropsTrailingWhitespaceOnlyLines(t *testing.T) {
 	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
 }
 
+func TestBashTailDropsTrailingANSIOnlyLines(t *testing.T) {
+	output := "first\n\x1b[0m\nold\rlast diagnostic\n" + strings.Repeat("\x1b[0m\n", 5)
+	tr, c, f := liveTranscript(goTest("a"), event.ToolBegan{CallID: "a", At: t0}, event.ToolOutput{CallID: "a", Text: output})
+	want := []string{"      first", "", "      last diagnostic"}
+	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+
+	tr.Apply(event.ToolEnd{CallID: "a", Name: "Bash", IsError: true, Summary: "failed", Body: output})
+	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+	f.expanded["a"] = true
+	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+}
+
 func TestCarriageReturnsKeepWhatFollowsTheLast(t *testing.T) {
 	m, _ := newTestModel(t, 40, 20)
 	send(m, start("a"), okOut("a", "3 lines", "10%\r50%\r100%\r\nline\r\nx\ry\r"))

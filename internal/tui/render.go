@@ -457,7 +457,7 @@ func bodyText(body string) string {
 		l = strings.TrimRight(l, "\r")
 		lines[i] = l[strings.LastIndex(l, "\r")+1:]
 	}
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+	for len(lines) > 0 && strings.TrimSpace(clean(lines[len(lines)-1])) == "" {
 		lines = lines[:len(lines)-1]
 	}
 	return strings.Join(lines, "\n")
