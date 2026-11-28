@@ -122,7 +122,7 @@ func (c *Controller) AnswerLogin(token uint64, answer string) bool {
 
 func (c *Controller) loginCommand(ctx context.Context, provider string) error {
 	if provider == "" {
-		return fmt.Errorf("%w: /login needs a provider", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/login needs a provider")
 	}
 	run, ctx, err := c.beginLogin(ctx, provider)
 	if err != nil {
@@ -305,7 +305,7 @@ func (c *Controller) isClosed() bool {
 
 func (c *Controller) logoutCommand(ctx context.Context, provider string) error {
 	if provider == "" {
-		return fmt.Errorf("%w: /logout needs a provider", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/logout needs a provider")
 	}
 	// Checked before life, which a switch holds while it joins old work: the TUI
 	// submits on its event loop.

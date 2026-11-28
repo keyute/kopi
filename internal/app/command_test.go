@@ -186,7 +186,7 @@ func TestEffortCommandSetsTheLevelForAReasoningModel(t *testing.T) {
 	rt := pigruntimetest.NewRuntime(t, sb)
 	thinker := ai.NewFauxProvider(ai.FauxConfig{ProviderID: fauxProvider, Models: []ai.FauxModelDefinition{{ID: "thinker", Reasoning: true}}})
 	require.NoError(t, rt.RegisterProvider(thinker.Provider()))
-	h := buildHarness(t, rt, thinker, sb, Config{Model: fauxProvider + "/thinker", ConfigFile: "/kopi/config.json"})
+	h := buildHarness(t, rt, thinker, sb, Config{Model: fauxProvider + "/thinker"})
 	_, err := h.c.Submit(t.Context(), Main, "/effort high")
 	require.ErrorIs(t, err, ErrNoSession)
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
@@ -201,13 +201,13 @@ func TestEffortCommandSetsTheLevelForAReasoningModel(t *testing.T) {
 	_, err = h.c.Submit(t.Context(), Main, "/effort max")
 	require.NoError(t, err)
 	receiveEvent(t, changed)
-	assert.Equal(t, event.Notice{Text: "Effort set to max until kopi exits. Set \"effort\" in /kopi/config.json to keep it. This model uses high."}, receiveEvent(t, notices))
+	assert.Equal(t, event.Notice{Text: "Effort set to max until kopi exits. This model uses high."}, receiveEvent(t, notices))
 
 	_, err = h.c.Submit(t.Context(), Main, "/effort low")
 	require.NoError(t, err)
 	assert.Equal(t, "low", h.c.Agents()[0].Effort)
 	receiveEvent(t, changed)
-	assert.Equal(t, event.Notice{Text: "Effort set to low until kopi exits. Set \"effort\" in /kopi/config.json to keep it."}, receiveEvent(t, notices))
+	assert.Equal(t, event.Notice{Text: "Effort set to low until kopi exits."}, receiveEvent(t, notices))
 	cs, err := h.c.Arguments("effort", "")
 	require.NoError(t, err)
 	var current []string
@@ -223,7 +223,7 @@ func TestEffortCommandSetsTheLevelForAReasoningModel(t *testing.T) {
 		_, err = h.c.Submit(t.Context(), Main, "/effort "+level)
 		require.NoError(t, err)
 		receiveEvent(t, changed)
-		assert.Equal(t, event.Notice{Text: "Effort set to " + level + " until kopi exits. Set \"effort\" in /kopi/config.json to keep it."}, receiveEvent(t, notices))
+		assert.Equal(t, event.Notice{Text: "Effort set to " + level + " until kopi exits."}, receiveEvent(t, notices))
 	}
 
 	// A switch holds the old session until it finishes.
@@ -327,7 +327,7 @@ func TestEffortCommandRefusesAModelThatDoesNotReason(t *testing.T) {
 
 func TestModelCommandSwitchesModelAndKeepsItAcrossNew(t *testing.T) {
 	pigruntimetest.ClearEnv(t)
-	h, _ := openHarness(t, Config{ConfigFile: "/kopi/config.json"})
+	h, _ := openHarness(t, Config{})
 	other, otherRef := pigruntimetest.RegisterFaux(t, h.c.rt, "kopi-other")
 	changed := subscribeTo[event.ModelChanged](h.c)
 	notices := subscribeTo[event.Notice](h.c)
@@ -338,7 +338,7 @@ func TestModelCommandSwitchesModelAndKeepsItAcrossNew(t *testing.T) {
 
 	assert.Equal(t, event.ModelChanged{Model: otherRef}, receiveEvent(t, changed))
 	assert.Equal(t, otherRef, h.c.Model())
-	assert.Equal(t, event.Notice{Text: "Using " + otherRef + " until kopi exits. Set \"model\" in /kopi/config.json to keep it."}, receiveEvent(t, notices))
+	assert.Equal(t, event.Notice{Text: "Using " + otherRef + " until kopi exits."}, receiveEvent(t, notices))
 	assertModelChangeDone(t, h)
 
 	_, err = h.c.Submit(t.Context(), Main, "/new")

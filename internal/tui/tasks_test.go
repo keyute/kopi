@@ -134,7 +134,7 @@ func TestTasksOpenAgentWithoutASessionShowsItsOutputAndOptions(t *testing.T) {
 		press(m, enter)
 
 		rule := strings.Repeat("─", 60)
-		want := []string{rule, "  running · 1m 2s · explore › look around", "    one", "    two", "", "❭ 1. Stop", "  2. Back", "", "  esc to go back", rule}
+		want := []string{rule, "  running · 1m 2s · explore › look around", "    one", "    two", "", "❭ 1. Stop", "  2. Back", "", "  enter to choose · esc to go back", rule}
 		assert.Equal(t, want, dialogRows(t, m))
 	})
 }
@@ -260,7 +260,7 @@ func TestTasksOpenShowsTheOutputTail(t *testing.T) {
 		for i := 17; i <= 25; i++ {
 			want = append(want, fmt.Sprintf("    line %d", i))
 		}
-		want = append(want, "", "❭ 1. Stop", "  2. Back", "", "  "+scrollHint(&m.keys)+" · esc to go back", rule)
+		want = append(want, "", "❭ 1. Stop", "  2. Back", "", "  "+scrollHint(&m.keys)+" · enter to choose · esc to go back", rule)
 		assert.Equal(t, want, dialogRows(t, m))
 		assert.Len(t, screen(m), 30)
 	})
@@ -275,7 +275,7 @@ func TestTasksOpenFitsWholeOutput(t *testing.T) {
 		press(m, enter)
 
 		rule := strings.Repeat("─", 60)
-		assert.Equal(t, []string{rule, "  completed · 5s · make build", "    built", "", "❭ 1. Back", "", "  esc to go back", rule}, dialogRows(t, m), "an ended task has no Stop")
+		assert.Equal(t, []string{rule, "  completed · 5s · make build", "    built", "", "❭ 1. Back", "", "  enter to choose · esc to go back", rule}, dialogRows(t, m), "an ended task has no Stop")
 	})
 }
 
@@ -290,7 +290,7 @@ func TestTasksStopStaysOnTheStoppedTask(t *testing.T) {
 		assert.Equal(t, []string{"t1"}, c.stops)
 		rows := dialogRows(t, m)
 		assert.Equal(t, "  stopped · 1m 2s · sleep 30", rows[1])
-		assert.Equal(t, []string{"❭ 1. Back", "", "  esc to go back", strings.Repeat("─", 60)}, rows[len(rows)-4:])
+		assert.Equal(t, []string{"❭ 1. Back", "", "  enter to choose · esc to go back", strings.Repeat("─", 60)}, rows[len(rows)-4:])
 	})
 }
 
@@ -594,7 +594,7 @@ func TestTasksPageKeysScrollACutOutput(t *testing.T) {
 		c.outputs["t1"] = numberedOutput(25)
 		submitText(m, "/tasks")
 		press(m, enter)
-		foot := "  " + scrollHint(&m.keys) + " · esc to go back"
+		foot := "  " + scrollHint(&m.keys) + " · enter to choose · esc to go back"
 
 		press(m, pgUp)
 		rows := dialogRows(t, m)

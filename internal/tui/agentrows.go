@@ -36,15 +36,15 @@ type entry struct {
 	activity string
 }
 
-// subagentLayout holds the parsed entries on each side of a subagent row and the
-// separator between them.
-type subagentLayout struct {
+// rowLayout holds the parsed entries on each side of a row and the separator
+// between them.
+type rowLayout struct {
 	left, right []config.Format
 	separator   string
 }
 
-func newSubagentLayout(line config.SubagentLine) subagentLayout {
-	return subagentLayout{left: parseFormats(line.Left), right: parseFormats(line.Right), separator: line.Separator}
+func newRowLayout(line config.Line) rowLayout {
+	return rowLayout{left: parseFormats(line.Left), right: parseFormats(line.Right), separator: line.Separator}
 }
 
 // agentTitle is a subagent's or workflow's name and, cut to a width, what it was
@@ -242,52 +242,92 @@ func (m *model) agentRows(limit int) []string {
 	return nil
 }
 
-// agentRow sits two in from the left edge. Left segments that do not fit are
-// dropped from their right end, then the row is truncated.
+// agentRow is a subagent's or main's row.
 func (m *model) agentRow(e entry) string {
 	glyph := "○"
 	if e.ID == m.shown {
 		glyph = "●"
 	}
-	cursor := m.focus.on && e.ID == m.focus.id
-	gutter := "  "
-	if cursor {
-		gutter = cursorMark
+	if e.ID == app.Main {
+		gutter, paint := m.cursorStyle(e.ID)
+		return ansi.Truncate(paint(gutter+glyph+" main"), m.width, "")
 	}
-	// paint colours plain text in the accent on the cursor row; a part that
-	// carries its own colour keeps it.
-	paint := func(s string) string {
-		if !cursor || s == "" || strings.Contains(s, "\x1b") {
+	return m.row(e.ID, glyph, m.subagentLayout, func(name string) (string, bool) {
+		return subagentSegments[name](e, m.th)
+	}).fit(m.width)
+}
+
+// cursorStyle is the gutter of the row id and the painter of its text: plain,
+// or in the accent on the cursor row. A part that carries its own colour keeps
+// it.
+func (m *model) cursorStyle(id string) (string, func(string) string) {
+	if !m.focus.on || id != m.focus.id {
+		return "  ", func(s string) string { return s }
+	}
+	return cursorMark, func(s string) string {
+		if s == "" || strings.Contains(s, "\x1b") {
 			return s
 		}
 		return fg(m.th.accent).Render(s)
 	}
-	if e.ID == app.Main {
-		return ansi.Truncate(paint(gutter+glyph+" main"), m.width, "")
-	}
-	lookup := func(name string) (string, bool) {
-		text, ok := subagentSegments[name](e, m.th)
+}
+
+// row is a row's entries drawn under a layout, before they are fitted to a
+// width.
+type row struct {
+	head  string
+	left  []string
+	sep   string
+	right string
+}
+
+// row draws the entries of layout for the row id, indented two from the left
+// edge, with lookup giving each segment's text.
+func (m *model) row(id, glyph string, layout rowLayout, lookup func(string) (string, bool)) row {
+	gutter, paint := m.cursorStyle(id)
+	paintedLookup := func(name string) (string, bool) {
+		text, ok := lookup(name)
 		return paint(text), ok
 	}
-	render := func(fs []config.Format) []string { return renderEntries(fs, lookup, paint) }
-	sep := paint(m.subagentLine.separator)
-	var right string
-	if parts := render(m.subagentLine.right); len(parts) > 0 {
-		right = strings.Join(parts, sep) + "  "
+	render := func(fs []config.Format) []string { return renderEntries(fs, paintedLookup, paint) }
+	r := row{head: paint(gutter + glyph + " "), left: render(layout.left), sep: paint(layout.separator)}
+	if parts := render(layout.right); len(parts) > 0 {
+		r.right = strings.Join(parts, r.sep) + "  "
 	}
-	var left string
-	parts := render(m.subagentLine.left)
-	for n := len(parts); n >= 0; n-- {
-		left = paint(gutter+glyph+" ") + strings.Join(parts[:n], sep)
-		if lipgloss.Width(left)+1+lipgloss.Width(right) <= m.width {
-			break
-		}
+	return r
+}
+
+// leftOf is the head and the first n left entries.
+func (r row) leftOf(n int) string { return r.head + strings.Join(r.left[:n], r.sep) }
+
+// used is the columns the row takes with its first n left entries and, when it
+// has a right side, the gap before it.
+func (r row) used(n int) int {
+	w := lipgloss.Width(r.leftOf(n)) + lipgloss.Width(r.right)
+	if r.right != "" {
+		w++
 	}
-	gap := max(1, m.width-lipgloss.Width(left)-lipgloss.Width(right))
-	if right == "" {
+	return w
+}
+
+// count is how many left entries fit width, which is none when not even the
+// first does.
+func (r row) count(width int) int {
+	n := len(r.left)
+	for ; n > 0 && r.used(n) > width; n-- {
+	}
+	return n
+}
+
+// fit draws the row in width columns: left entries that do not fit are dropped
+// from their right end, then the row is truncated.
+func (r row) fit(width int) string {
+	left := r.leftOf(r.count(width))
+	gap := max(1, width-lipgloss.Width(left)-lipgloss.Width(r.right))
+	if r.right == "" {
 		gap = 0
 	}
-	return ansi.Truncate(left+strings.Repeat(" ", gap)+right, m.width, "")
+	return ansi.Truncate(left+strings.Repeat(" ", gap)+r.right, width, "")
 }
 
 // syncFocus drops the focus while a dialog is open or no rows show, and moves a

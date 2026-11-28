@@ -31,7 +31,7 @@ func withDefaults(c Config) Config {
 	c.Keys = DefaultKeys()
 	c.StatusLine = DefaultStatusLine()
 	c.StatusLine.Segments = map[string]StatusSegment{}
-	c.SubagentLine = DefaultSubagentLine()
+	c.Rows = DefaultRows()
 	c.Theme = DefaultTheme()
 	c.Terminal = DefaultTerminal()
 	c.Permissions = Permissions{Allow: []string{}, Ask: []string{}, Deny: []string{}}
@@ -51,7 +51,9 @@ func TestResolveDefaultsOnly(t *testing.T) {
 	assert.Equal(t, "default", r.Origins["keys.submit"])
 	assert.Equal(t, "default", r.Origins["statusline.left"])
 	assert.Equal(t, "default", r.Origins["mode"])
-	assert.Equal(t, DefaultSubagentLine(), r.Config.SubagentLine)
+	assert.Equal(t, DefaultRows(), r.Config.Rows)
+	assert.Equal(t, "default", r.Origins["rows.subagent.right"])
+	assert.Equal(t, "default", r.Origins["rows.workflow.separator"])
 	assert.NotContains(t, r.Origins, "model")
 }
 
@@ -307,25 +309,39 @@ func TestResolveOverridesOneStatusLineSide(t *testing.T) {
 	assert.Equal(t, "default", r.Origins["statusline.right"])
 }
 
-func TestResolveOverridesOneSubagentLineSide(t *testing.T) {
-	global := globalLayer(t, `{"subagentline": {"left": ["$state"]}}`)
+func TestResolveOverridesOneRowSide(t *testing.T) {
+	global := globalLayer(t, `{"rows": {"subagent": {"left": ["$state"]}}}`)
 	r, err := Resolve(Defaults(), global)
 	require.NoError(t, err)
-	want := DefaultSubagentLine()
-	want.Left = []string{"$state"}
-	assert.Equal(t, want, r.Config.SubagentLine)
-	assert.Equal(t, global.Name, r.Origins["subagentline.left"])
-	assert.Equal(t, "default", r.Origins["subagentline.right"])
+	want := DefaultRows()
+	want.Subagent.Left = []string{"$state"}
+	assert.Equal(t, want, r.Config.Rows)
+	assert.Equal(t, global.Name, r.Origins["rows.subagent.left"])
+	assert.Equal(t, "default", r.Origins["rows.subagent.right"])
+	assert.Equal(t, "default", r.Origins["rows.workflow.left"])
 }
 
-func TestResolveRejectsUnknownSubagentSegmentNamingLayer(t *testing.T) {
-	for _, side := range []string{"left", "right"} {
-		global := globalLayer(t, `{"subagentline": {"`+side+`": ["$agent", "$weather"]}}`)
-		_, err := Resolve(Defaults(), global)
-		require.ErrorIs(t, err, ErrInvalidValue)
-		assert.Contains(t, err.Error(), global.Name)
-		assert.Contains(t, err.Error(), `subagentline.`+side+`: unknown segment "weather"`)
+func TestResolveRejectsUnknownRowSegmentNamingLayer(t *testing.T) {
+	for _, kind := range []string{"subagent", "workflow"} {
+		for _, side := range []string{"left", "right"} {
+			global := globalLayer(t, `{"rows": {"`+kind+`": {"`+side+`": ["$weather"]}}}`)
+			_, err := Resolve(Defaults(), global)
+			require.ErrorIs(t, err, ErrInvalidValue)
+			assert.Contains(t, err.Error(), global.Name)
+			assert.Contains(t, err.Error(), `rows.`+kind+`.`+side+`: unknown segment "weather"`)
+		}
 	}
+}
+
+func TestResolveRejectsTheRemovedSubagentLineKey(t *testing.T) {
+	_, err := Resolve(Defaults(), globalLayer(t, `{"subagentline": {"left": ["$agent"]}}`))
+	require.ErrorIs(t, err, ErrUnknownKey)
+}
+
+func TestResolveRejectsAWorkflowSegmentOnASubagentRow(t *testing.T) {
+	_, err := Resolve(Defaults(), globalLayer(t, `{"rows": {"subagent": {"left": ["$bar"]}}}`))
+	require.ErrorIs(t, err, ErrInvalidValue)
+	assert.Contains(t, err.Error(), `rows.subagent.left: unknown segment "bar"`)
 }
 
 func TestResolveAcceptsTheCountTokensAndChangesSegments(t *testing.T) {
@@ -356,9 +372,9 @@ func TestResolveAcceptsTheLimitSegmentsOnlyInTheStatusLine(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, entries, r.Config.StatusLine.Left)
 
-	_, err = Resolve(Defaults(), globalLayer(t, `{"subagentline": {"left": ["$limit_5h"]}}`))
+	_, err = Resolve(Defaults(), globalLayer(t, `{"rows": {"subagent": {"left": ["$limit_5h"]}}}`))
 	require.ErrorIs(t, err, ErrInvalidValue)
-	assert.Contains(t, err.Error(), `subagentline.left: unknown segment "limit_5h"`)
+	assert.Contains(t, err.Error(), `rows.subagent.left: unknown segment "limit_5h"`)
 }
 
 func TestResolveRejectsInvalidEntries(t *testing.T) {
@@ -381,14 +397,19 @@ func TestResolveRejectsInvalidEntries(t *testing.T) {
 		{"nested group without a segment", `($model(at home))`, `"($model(at home))": a group names no segment`},
 		{"control character", `$model\u001b[0m`, `"$model\x1b[0m": control character`},
 	} {
-		for _, bar := range []string{"statusline", "subagentline"} {
+		for _, bar := range []struct{ key, json, segment string }{
+			{"statusline", `{"statusline": %s}`, "model"},
+			{"rows.subagent", `{"rows": {"subagent": %s}}`, "model"},
+			{"rows.workflow", `{"rows": {"workflow": %s}}`, "phase"},
+		} {
 			for _, side := range []string{"left", "right"} {
-				t.Run(tc.name+" "+bar+" "+side, func(t *testing.T) {
-					global := globalLayer(t, `{"`+bar+`": {"`+side+`": ["$model", "`+tc.entry+`"]}}`)
+				t.Run(tc.name+" "+bar.key+" "+side, func(t *testing.T) {
+					entry, want := strings.ReplaceAll(tc.entry, "model", bar.segment), strings.ReplaceAll(tc.want, "model", bar.segment)
+					global := globalLayer(t, fmt.Sprintf(bar.json, `{"`+side+`": ["$`+bar.segment+`", "`+entry+`"]}`))
 					_, err := Resolve(Defaults(), global)
 					require.ErrorIs(t, err, ErrInvalidValue)
 					assert.Contains(t, err.Error(), global.Name)
-					assert.Contains(t, err.Error(), bar+"."+side+": "+tc.want)
+					assert.Contains(t, err.Error(), bar.key+"."+side+": "+want)
 				})
 			}
 		}
@@ -404,11 +425,11 @@ func TestResolveRejectsAUserSegmentNameThatCannotBeReferenced(t *testing.T) {
 }
 
 func TestResolveAcceptsTheEffortContextToolsAndCostSegments(t *testing.T) {
-	global := globalLayer(t, `{"statusline": {"right": ["$effort", "$tools", "$cost"]}, "subagentline": {"right": ["$effort", "$context", "$tools", "$cost"]}}`)
+	global := globalLayer(t, `{"statusline": {"right": ["$effort", "$tools", "$cost"]}, "rows": {"subagent": {"right": ["$effort", "$context", "$tools", "$cost"]}}}`)
 	r, err := Resolve(Defaults(), global)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"$effort", "$tools", "$cost"}, r.Config.StatusLine.Right)
-	assert.Equal(t, []string{"$effort", "$context", "$tools", "$cost"}, r.Config.SubagentLine.Right)
+	assert.Equal(t, []string{"$effort", "$context", "$tools", "$cost"}, r.Config.Rows.Subagent.Right)
 }
 
 func TestResolveAcceptsNoticeOnEitherSide(t *testing.T) {
@@ -604,13 +625,17 @@ func TestResolveRejectsInvalidStatusSegment(t *testing.T) {
 }
 
 func TestResolveRejectsControlCharacterInSeparator(t *testing.T) {
-	for _, line := range []string{"statusline", "subagentline"} {
+	for _, line := range []struct{ key, json string }{
+		{"statusline", `{"statusline": %s}`},
+		{"rows.subagent", `{"rows": {"subagent": %s}}`},
+		{"rows.workflow", `{"rows": {"workflow": %s}}`},
+	} {
 		for _, sep := range []string{`\n`, `\t`, ` \u001b[0m `} {
-			global := globalLayer(t, `{"`+line+`": {"separator": "`+sep+`"}}`)
+			global := globalLayer(t, fmt.Sprintf(line.json, `{"separator": "`+sep+`"}`))
 			_, err := Resolve(Defaults(), global)
 			require.ErrorIs(t, err, ErrInvalidValue)
 			assert.Contains(t, err.Error(), global.Name)
-			assert.Contains(t, err.Error(), line+".separator")
+			assert.Contains(t, err.Error(), line.key+".separator")
 		}
 	}
 }
@@ -930,7 +955,7 @@ func TestEntriesSortedWithUnsetKeysAndOrigins(t *testing.T) {
 	r, err := Resolve(Defaults())
 	require.NoError(t, err)
 	entries := r.Entries()
-	assert.Len(t, entries, 34+len(KeyActions))
+	assert.Len(t, entries, 37+len(KeyActions))
 	assert.IsIncreasing(t, entryKeys(entries))
 	assert.Contains(t, entries, Entry{Key: "model", Value: "", Origin: "unset"})
 	assert.Contains(t, entries, Entry{Key: "smallModel", Value: "", Origin: "unset"})

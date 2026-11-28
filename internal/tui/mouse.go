@@ -293,7 +293,7 @@ func (m *model) copy(text string) tea.Cmd {
 		}
 		return nil
 	}
-	return tea.Batch(tea.Batch(tea.SetClipboard(text), write), m.flash("Copied"))
+	return tea.Batch(tea.Batch(tea.SetClipboard(text), write), m.flash("copied"))
 }
 
 // click toggles the fold a left click in the transcript lands on. Clicks

@@ -48,7 +48,7 @@ type pendingDir struct {
 // directory cannot join.
 func (c *Controller) AddDir(arg string) error {
 	if arg == "" {
-		return fmt.Errorf("%w: /add-dir needs a directory", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/add-dir needs a directory")
 	}
 	c.mu.Lock()
 	closed := c.closed
@@ -273,7 +273,7 @@ func (c *Controller) applyDir(p *pendingDir, trusted bool) error {
 // the reason the sandbox refused the change.
 func (c *Controller) RemoveDir(arg string) error {
 	if arg == "" {
-		return fmt.Errorf("%w: /remove-dir needs a directory", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/remove-dir needs a directory")
 	}
 	c.mu.Lock()
 	closed := c.closed

@@ -179,7 +179,7 @@ func TestAddDirRefusals(t *testing.T) {
 		arg, want string
 		is        error
 	}{
-		{"", "missing argument: /add-dir needs a directory", ErrMissingArgument},
+		{"", "/add-dir needs a directory", ErrMissingArgument},
 		{"nope", "failed to add nope: file does not exist", fs.ErrNotExist},
 		{"a.txt", "failed to add a.txt: path is not a directory", tool.ErrNotDirectory},
 		{".", "failed to add .: directory is already in the workspace", tool.ErrInWorkspace},
@@ -597,7 +597,7 @@ func TestRemoveDirRefusals(t *testing.T) {
 	d.addTrusted(t, dir)
 
 	assert.ErrorIs(t, d.c.RemoveDir(""), ErrMissingArgument)
-	assert.EqualError(t, d.c.RemoveDir(""), "missing argument: /remove-dir needs a directory")
+	assert.EqualError(t, d.c.RemoveDir(""), "/remove-dir needs a directory")
 	assert.EqualError(t, d.c.RemoveDir(d.sb.Workspace), "failed to remove "+d.sb.Workspace+": directory was not added to the workspace")
 	assert.ErrorIs(t, d.c.RemoveDir(canonicalTemp(t)), ErrNotAdded)
 	assert.Len(t, liveDirs(d.c.dirs), 1)

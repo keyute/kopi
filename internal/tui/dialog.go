@@ -315,10 +315,11 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 	return rows, cut
 }
 
-// hintRows wraps text, the key hints after it and the notice last for width,
-// two columns in. All of it is dim but the key of each hint, written
-// "<key> to <verb>" as binding writes it, which is muted. A hint holding " · "
-// is still one hint; the notice is dim whole.
+// hintRows packs text, the key hints after it and the notice last into rows
+// for width, two columns in, breaking between parts and never inside one; a
+// part wider than a row is wrapped on words. All of it is dim but the key of
+// each hint, written "<key> to <verb>" as binding writes it, which is muted. A
+// hint holding " · " is still one hint; the notice is dim whole.
 func hintRows(text string, hints []string, notice string, width int, th theme) []string {
 	dim, muted := fg(th.dim), fg(th.muted)
 	var parts []string
@@ -336,11 +337,28 @@ func hintRows(text string, hints []string, notice string, width int, th theme) [
 	if notice = clean(notice); notice != "" {
 		parts = append(parts, dim.Render(notice))
 	}
-	rows := strings.Split(lipgloss.Wrap(strings.Join(parts, dim.Render(" · ")), max(1, width-2), ""), "\n")
-	for i := range rows {
-		rows[i] = "  " + rows[i]
+	sep, w := dim.Render(" · "), max(1, width-2)
+	var rows []string
+	row := ""
+	for _, p := range parts {
+		switch {
+		case row == "":
+			row = p
+		case lipgloss.Width(row)+lipgloss.Width(sep)+lipgloss.Width(p) <= w:
+			row += sep + p
+		default:
+			rows = append(rows, row)
+			row = p
+		}
 	}
-	return rows
+	rows = append(rows, row)
+	var out []string
+	for _, r := range rows {
+		for _, line := range strings.Split(lipgloss.Wrap(r, w, ""), "\n") {
+			out = append(out, "  "+line)
+		}
+	}
+	return out
 }
 
 // binding is "<first key> to <verb>", empty when the binding has no keys.

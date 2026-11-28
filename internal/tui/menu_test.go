@@ -874,7 +874,7 @@ func TestResizeCancelsComposerDrag(t *testing.T) {
 	assert.Nil(t, releaseAt(m, 3, m.composerTop()))
 	assert.False(t, m.composer.ta.HasSelection())
 	assert.Empty(t, m.clip.(*fakeClipboard).written)
-	assert.NotContains(t, statusText(m), "Copied")
+	assert.NotContains(t, statusText(m), "copied")
 }
 
 func TestLoadedMenuShrinksExhaustedPendingBudget(t *testing.T) {

@@ -50,7 +50,7 @@ func TestStatusLine(t *testing.T) {
 		{"then context", full, defaultLayout, "", 24, "  claude-x" + strings.Repeat(" ", 8) + "plan  "},
 		{"right always shows", full, defaultLayout, "", 10, strings.Repeat(" ", 4) + "plan  "},
 		{"custom layout", full, custom, "", 30, "  main" + strings.Repeat(" ", 10) + "18.0% · plan  "},
-		{"notice before mode", full, defaultLayout, "Copied", 50, "  claude-x · 18.0% · main" + strings.Repeat(" ", 10) + "Copied · plan  "},
+		{"notice before mode", full, defaultLayout, "copied", 50, "  claude-x · 18.0% · main" + strings.Repeat(" ", 10) + "copied · plan  "},
 		{"layout without notice", full, custom, "hello", 30, "  main" + strings.Repeat(" ", 10) + "18.0% · plan  "},
 		{"notice on the left", full, noticeLeft, "hello", 30, "  hello · main" + strings.Repeat(" ", 10) + "plan  "},
 		{"long notice drops left", full, defaultLayout, "ctrl+c again to exit", 40, "  claude-x ctrl+c again to exit · plan  "},
@@ -187,7 +187,7 @@ func TestResetText(t *testing.T) {
 }
 
 func TestStatusInputKeepsTheTotalWithASubagentOpen(t *testing.T) {
-	m, c := subagentLineModel(t, 60, config.DefaultSubagentLine(), explorer("t1"))
+	m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 	c.status.TotalCost = 3
 	send(m, event.TasksChanged{})
 	assert.Equal(t, 3.0, m.statusInput().TotalCost)
@@ -199,7 +199,7 @@ func TestStatusInputKeepsTheTotalWithASubagentOpen(t *testing.T) {
 func TestStatusInputTakesTheOpenSubagentsEffortToolsAndCost(t *testing.T) {
 	sub := explorer("t1")
 	sub.Effort, sub.ToolCalls, sub.Cost = "low", 3, 0.5
-	m, c := subagentLineModel(t, 60, config.DefaultSubagentLine(), sub)
+	m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent, sub)
 	c.agents[0].Effort, c.agents[0].ToolCalls, c.agents[0].Cost = "high", 12, 2
 	send(m, event.TasksChanged{})
 

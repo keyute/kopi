@@ -30,8 +30,6 @@ type Config struct {
 	Model string
 	// SmallModel is "provider/id"; empty means the session model.
 	SmallModel string
-	// ConfigFile is the path the notices about a chosen model or effort name.
-	ConfigFile string
 	Workspace  string
 	// Tools are the built-in tools; the MCP servers' tools come from Servers.
 	Tools []tool.Tool
@@ -581,7 +579,7 @@ func (c *Controller) resolveModel(ctx context.Context) ([]event.Event, error) {
 		c.model = ref
 		c.mu.Unlock()
 	}
-	return []event.Event{event.Notice{Text: fmt.Sprintf("Using %s. Set \"model\" in %s to choose another.", ref, c.cfg.ConfigFile)}}, nil
+	return []event.Event{event.Notice{Text: fmt.Sprintf("Using %s.", ref)}}, nil
 }
 
 // Open checks that req can be opened, waits for the MCP servers as long as a
