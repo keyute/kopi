@@ -128,8 +128,8 @@ func TestDisplayFailedCall(t *testing.T) {
 		},
 		{
 			"a cancelled command keeps its output as the body",
-			event.ToolEnd{Name: "Fail", Output: "out\ncontext canceled", IsError: true},
-			event.ToolEnd{Name: "Fail", Output: "out\ncontext canceled", IsError: true, Kind: event.EndInterrupted, Summary: "interrupted", Body: "out"},
+			event.ToolEnd{Name: "Bash", Output: "out\ncontext canceled", IsError: true},
+			event.ToolEnd{Name: "Bash", Output: "out\ncontext canceled", IsError: true, Kind: event.EndInterrupted, Summary: "interrupted", Body: "out"},
 		},
 		{
 			"a kind set upstream is kept",
