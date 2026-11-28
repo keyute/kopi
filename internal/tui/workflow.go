@@ -98,16 +98,15 @@ var workflowSegments = map[string]workflowSegment{
 // descriptionFloor, and only an entry that does not fit beside those columns is
 // dropped; the description then takes back the room that frees.
 func (m *model) workflowRow(w app.WorkflowStatus) string {
+	desc := oneLine(w.Description)
 	draw := func(descWidth int) row {
 		return m.row(w.ID, "○", m.workflowLayout, func(name string) (string, bool) {
-			text, ok := workflowSegments[name](w, m.th)
 			if name == "description" {
-				text = cut(text, descWidth)
+				return cut(desc, descWidth), true
 			}
-			return text, ok
+			return workflowSegments[name](w, m.th)
 		})
 	}
-	desc := oneLine(w.Description)
 	whole := draw(lipgloss.Width(desc))
 	if whole.used(len(whole.left)) <= m.width {
 		return whole.fit(m.width)
@@ -117,16 +116,35 @@ func (m *model) workflowRow(w app.WorkflowStatus) string {
 	if floored.used(n) > m.width {
 		return floored.fit(m.width)
 	}
-	lo, hi := descriptionFloor, lipgloss.Width(desc)
+	// A cut ends in "…" unless it is the whole description. Nothing before "…"
+	// joins it and what follows joins it the same way at every width, so among
+	// those cuts a wider one never makes a narrower row and they are searched.
+	// The whole description can join the literal after it into one grapheme
+	// cluster and make a narrower row than a cut does, so it is measured on its
+	// own; a cut that comes back whole draws this same row.
+	if whole.used(n) <= m.width {
+		return whole.fit(m.width)
+	}
+	// No cut wider than the terminal fits a row, so the search runs over the
+	// description cut two columns past the terminal: that cut stands in for the
+	// one a character shorter, itself too wide for the row, and a draw then
+	// costs the terminal's width, not the description's. When that cut is no
+	// wider than the terminal, because the description is short or
+	// ansi.Truncate counted it wider than lipgloss.Width measures it, the
+	// description stays whole.
+	lo, hi, best := descriptionFloor, lipgloss.Width(desc)-1, floored
+	if short := cut(desc, m.width+2); lipgloss.Width(short) > m.width {
+		desc, hi = short, min(hi, m.width+2)
+	}
 	for lo < hi {
 		mid := lo + (hi-lo+1)/2
-		if draw(mid).used(n) <= m.width {
-			lo = mid
+		if r := draw(mid); r.used(n) <= m.width {
+			lo, best = mid, r
 		} else {
 			hi = mid - 1
 		}
 	}
-	return draw(lo).fit(m.width)
+	return best.fit(m.width)
 }
 
 // workflowDialog is the progress dialog of one workflow run, drawn in the

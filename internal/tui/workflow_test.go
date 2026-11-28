@@ -191,6 +191,10 @@ func TestWorkflowRowDescriptionEdgeCases(t *testing.T) {
 		assert.Equal(t, "  ○  audit route… · audit route…", set(long, lineOf(nil, "$description", "$description"), 34))
 		assert.Equal(t, "  ○ 監査ルート… · 監査ルート…", set("監査ルートハンドラーを確認する", lineOf([]string{"$description", "$description"}), 30))
 		assert.Equal(t, "  ○  audit", set(long, lineOf(nil, "$description"), 10))
+		assert.Equal(t, "  ○ 123456789012345678👩\u200d💻/123456789012345678👩\u200d💻",
+			set("123456789012345678👩", lineOf([]string{"$description\u200d💻/$description\u200d💻", "$bar"}), 45))
+		assert.Equal(t, "  ○ "+strings.Repeat("a\U0001F3FB", 9)+"a…",
+			set(strings.Repeat("a\U0001F3FB", 30), lineOf([]string{"$description"}), 20))
 
 		got := set(long, lineOf(nil, "$description", "$elapsed"), 30)
 		assert.Equal(t, "  ○  audit route h… · 2m 10s", got)
