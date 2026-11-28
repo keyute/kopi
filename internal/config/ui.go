@@ -58,6 +58,9 @@ var StatusSegments = slices.Concat([]string{"model", "effort", "context", "tools
 // SubagentSegments lists every segment a subagent row can show.
 var SubagentSegments = []string{"agent", "tokens", "model", "effort", "context", "tools", "cost", "elapsed", "state", "activity", "id"}
 
+// WorkflowSegments lists every segment a workflow row can show.
+var WorkflowSegments = []string{"description", "bar", "progress", "failed", "phase", "elapsed", "id"}
+
 // ThemeRoles lists every colour role a theme defines.
 var ThemeRoles = []string{"accent", "success", "error", "warning", "muted", "dim", "text", "userMessageBg", "userCommandBg", "heading", "link", "code", "frame"}
 
@@ -69,11 +72,34 @@ type StatusLine struct {
 	Segments  map[string]StatusSegment `koanf:"segments"`
 }
 
-type SubagentLine struct {
+// Line is one side-by-side layout of a row under the status line.
+type Line struct {
 	Left  []string `koanf:"left"`
 	Right []string `koanf:"right"`
 	// Separator is drawn between segments; "" is a valid choice.
 	Separator string `koanf:"separator"`
+}
+
+// Rows holds the layout of each kind of row under the status line.
+type Rows struct {
+	Subagent Line `koanf:"subagent"`
+	Workflow Line `koanf:"workflow"`
+}
+
+// rowKind is one kind of row: its key under rows, its layout and the segments
+// it can show.
+type rowKind struct {
+	key      string
+	line     Line
+	segments []string
+}
+
+// kinds lists every kind of row; a new kind is one entry here.
+func (r Rows) kinds() []rowKind {
+	return []rowKind{
+		{"rows.subagent", r.Subagent, SubagentSegments},
+		{"rows.workflow", r.Workflow, WorkflowSegments},
+	}
 }
 
 // StatusSegment is a user-defined segment with either static Text or the
@@ -141,8 +167,11 @@ func DefaultStatusLine() StatusLine {
 	return StatusLine{Left: []string{"$model", "$context", "$branch( $changes)"}, Right: []string{"$notice", "$shells", "$ultracode", "$sandbox", "$mode"}, Separator: " · "}
 }
 
-func DefaultSubagentLine() SubagentLine {
-	return SubagentLine{Left: []string{"$agent", "$model", "$tokens"}, Right: []string{}, Separator: " · "}
+func DefaultRows() Rows {
+	return Rows{
+		Subagent: Line{Left: []string{"$agent", "$model"}, Right: []string{"$tokens", "$elapsed"}, Separator: " · "},
+		Workflow: Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar  $progress", "$failed", "$elapsed"}, Separator: " · "},
+	}
 }
 
 // uiDefaults is the default layer's share of the UI blocks. Nested values must
@@ -154,15 +183,18 @@ func uiDefaults() map[string]any {
 		keys[action] = ks
 	}
 	s := DefaultStatusLine()
-	a := DefaultSubagentLine()
+	rows := map[string]any{}
+	for _, k := range DefaultRows().kinds() {
+		rows[strings.TrimPrefix(k.key, "rows.")] = map[string]any{"left": k.line.Left, "right": k.line.Right, "separator": k.line.Separator}
+	}
 	t := DefaultTheme()
 	term := DefaultTerminal()
 	return map[string]any{
-		"keys":         keys,
-		"statusline":   map[string]any{"left": s.Left, "right": s.Right, "separator": s.Separator, "segments": map[string]any{}},
-		"subagentline": map[string]any{"left": a.Left, "right": a.Right, "separator": a.Separator},
-		"theme":        map[string]any{"dark": t.Dark, "light": t.Light},
-		"terminal":     map[string]any{"title": term.Title, "progress": term.Progress, "notifications": term.Notifications},
+		"keys":       keys,
+		"statusline": map[string]any{"left": s.Left, "right": s.Right, "separator": s.Separator, "segments": map[string]any{}},
+		"rows":       rows,
+		"theme":      map[string]any{"dark": t.Dark, "light": t.Light},
+		"terminal":   map[string]any{"title": term.Title, "progress": term.Progress, "notifications": term.Notifications},
 	}
 }
 
@@ -185,8 +217,10 @@ func validateUI(c Config) error {
 	if strings.ContainsFunc(c.StatusLine.Separator, unicode.IsControl) {
 		return fmt.Errorf("%w: statusline.separator: control character", ErrInvalidValue)
 	}
-	if strings.ContainsFunc(c.SubagentLine.Separator, unicode.IsControl) {
-		return fmt.Errorf("%w: subagentline.separator: control character", ErrInvalidValue)
+	for _, k := range c.Rows.kinds() {
+		if strings.ContainsFunc(k.line.Separator, unicode.IsControl) {
+			return fmt.Errorf("%w: %s.separator: control character", ErrInvalidValue, k.key)
+		}
 	}
 	return validateSegments(c.StatusLine.Segments)
 }
@@ -290,7 +324,7 @@ type Part struct {
 	Parts []Part
 }
 
-// Format is a parsed status line or subagent row entry.
+// Format is a parsed status line or row entry.
 type Format []Part
 
 // SegmentNames lists the segments named by every entry of sides, which must
