@@ -55,8 +55,7 @@ func (s *Shell) WithOutputs(o *Outputs) *Shell {
 
 func (s *Shell) Sandboxed() bool { return s.sb != nil }
 
-// FiltersNetwork reports whether the shell's commands reach the network only
-// through a filtering proxy.
+// FiltersNetwork reports whether the shell's commands have a filtering proxy.
 func (s *Shell) FiltersNetwork() bool { return s.sb != nil && s.sb.FiltersNetwork() }
 
 // process is a started command. Its supervisor alone kills and reaps it; the

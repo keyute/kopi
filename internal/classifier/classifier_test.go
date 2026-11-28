@@ -149,6 +149,13 @@ func TestNewSystemPrompt(t *testing.T) {
 	assert.Equal(t, systemPrompt+"\n\nRules from the user:\n- a\n- b", New(nil, nil, []string{"a", "b"}).system)
 }
 
+func TestClassifierSystemPromptReviewsUnsandboxedRequest(t *testing.T) {
+	assert.Contains(t, systemPrompt, "A call that sets unsandboxed requests execution outside the sandbox; it does not mean the sandbox previously blocked the command.")
+	assert.Contains(t, systemPrompt, "Judge a shell command in full, including substitutions, interpreters, network use and the processes it starts.")
+	assert.Contains(t, systemPrompt, "Ask when the intent or the effects are uncertain.")
+	assert.Contains(t, systemPrompt, "mode is the session's mode: in plan mode")
+}
+
 func TestReviewMessage(t *testing.T) {
 	type msg struct {
 		Task    string `json:"task"`

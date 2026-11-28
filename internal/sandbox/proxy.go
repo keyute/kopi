@@ -42,8 +42,8 @@ func (slogWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Proxy is the HTTP forward proxy that lets a sandboxed command reach only the
-// hosts the user listed. A host is allowed when an allow entry covers it and no
+// Proxy is the HTTP forward proxy for a sandboxed command. A host is allowed
+// through it when an allow entry covers it and no
 // deny entry does, and the proxy connects only to public addresses. It holds no
 // connections of its own: each command gets a session on its own listener.
 type Proxy struct {

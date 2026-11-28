@@ -40,11 +40,11 @@ const openNetwork = `
 `
 
 // proxyNetwork follows networkPolicy when Proxy is set. Command defines PROXY
-// as localhost:<port> of that command's proxy listener, the only port allowed.
+// as localhost:<port> of that command's proxy listener.
 // Seatbelt's localhost is every address of this machine (see localNetwork), so
 // the port is allowed on addresses the proxy does not hold.
 const proxyNetwork = `
-; Kopi addition: outbound only to the filtering proxy's port.
+; Kopi addition: outbound to the filtering proxy's port.
 (allow network-outbound (remote ip (param "PROXY")))
 `
 

@@ -149,8 +149,8 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			"A blocked operation fails, typically with \"Operation not permitted\" or \"Read-only file system\", " +
 			"and a directory it blocks reading may appear empty."
 		if sh.FiltersNetwork() {
-			description += " The network is reachable only through the HTTP proxy named in HTTP_PROXY and HTTPS_PROXY, " +
-				"and only for hosts the user listed; the command's output then ends with the hosts the proxy refused."
+			description += " An HTTP proxy for hosts the user listed is named in HTTP_PROXY and HTTPS_PROXY; " +
+				"the command's output ends with the hosts the proxy refused."
 		}
 		if allowUnsandboxed {
 			properties["unsandboxed"] = map[string]any{

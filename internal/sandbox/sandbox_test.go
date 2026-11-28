@@ -102,6 +102,7 @@ func TestFiltersNetwork(t *testing.T) {
 	assert.False(t, (&Sandbox{}).FiltersNetwork())
 	assert.False(t, (&Sandbox{prefix: freshPrefix(Policy{Network: true})}).FiltersNetwork())
 	assert.True(t, (&Sandbox{prefix: freshPrefix(Policy{Proxy: proxy}), proxy: proxy}).FiltersNetwork())
+	assert.True(t, (&Sandbox{prefix: freshPrefix(Policy{Proxy: proxy, LocalBinding: true}), proxy: proxy}).FiltersNetwork())
 }
 
 func TestCommandWithProxy(t *testing.T) {

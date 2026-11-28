@@ -45,7 +45,10 @@ func TestPromptMentionsExecuteModeOnlyWhenNonReadToolAvailable(t *testing.T) {
 	assert.Contains(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, edit}, nil, nil, nil, false, false, false, false)), sentence)
 	assert.Contains(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, {Name: "Probe", Capability: policy.Exec}}, nil, nil, nil, false, false, false, false)), sentence)
 	assert.Contains(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, {Name: "Probe", Capability: policy.Exec, PlanSandboxed: true, PlanAdmitted: true}}, nil, nil, nil, false, false, false, false)),
-		"Read-only tools work in both modes, the others only in execute mode, and any tool call may need the user's approval; in plan mode Probe runs too, but cannot write the workspace.")
+		"Read-only tools work in both modes, the others only in execute mode, and any tool call may need the user's approval; in plan mode Probe runs too, but sandboxed calls cannot write the workspace.")
+	withOptOut := tool.Tool{Name: "Probe", Capability: policy.Exec, PlanSandboxed: true, PlanAdmitted: true, Unsandboxed: func(json.RawMessage) bool { return false }}
+	assert.Contains(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, withOptOut}, nil, nil, nil, false, false, false, false)),
+		"in plan mode Probe runs too, but sandboxed calls cannot write the workspace.")
 	assert.Contains(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, {Name: "Probe", Capability: policy.Exec, PlanAdmitted: true}}, nil, nil, nil, false, false, false, false)),
 		"Read-only tools work in both modes, the others only in execute mode, and any tool call may need the user's approval; in plan mode Probe runs too.")
 	assert.Contains(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read}, nil, nil, nil, false, true, false, false)), sentence, "servers may add tools that are not read-only")
@@ -132,7 +135,7 @@ func TestPreambleHasNoToolListAndNoRefusalOrClassifierSentence(t *testing.T) {
 	text := buildPrompt("/w", []tool.Tool{{Name: "Read", Capability: policy.Read}, {Name: "Probe", Capability: policy.Exec, PlanSandboxed: true, PlanAdmitted: true}}, nil, nil, nil, false, false, false, false)[0].Text
 	assert.Equal(t, "You are Kopi, a coding agent working in /w.\n"+
 		"The session has a plan mode and an execute mode; only the user can switch between them.\n"+
-		"Read-only tools work in both modes, the others only in execute mode, and any tool call may need the user's approval; in plan mode Probe runs too, but cannot write the workspace.", text)
+		"Read-only tools work in both modes, the others only in execute mode, and any tool call may need the user's approval; in plan mode Probe runs too, but sandboxed calls cannot write the workspace.", text)
 }
 
 func TestSubagentPromptStatesItsRoleThenBodyInstructionsAndItsServers(t *testing.T) {
@@ -190,7 +193,11 @@ func TestPlanPinnedSubagentPreambleSaysItStaysInPlanMode(t *testing.T) {
 
 	sandboxed := tool.Tool{Name: "Probe", Capability: policy.Exec, PlanSandboxed: true, PlanAdmitted: true}
 	assert.Contains(t, buildPrompt("/w", []tool.Tool{read, sandboxed}, nil, nil, pinned, false, false, false, false)[0].Text,
-		"\nRead-only tools work, and Probe runs but cannot write the workspace; the others do not, and any tool call may need the user's approval.")
+		"\nRead-only tools work, and Probe runs but sandboxed calls cannot write the workspace; the others do not, and any tool call may need the user's approval.")
+
+	sandboxed.Unsandboxed = func(json.RawMessage) bool { return false }
+	assert.Contains(t, buildPrompt("/w", []tool.Tool{read, sandboxed}, nil, nil, pinned, false, false, false, false)[0].Text,
+		"\nRead-only tools work, and Probe runs but sandboxed calls cannot write the workspace; the others do not, and any tool call may need the user's approval.")
 
 	assert.Contains(t, buildPrompt("/w", []tool.Tool{read, {Name: "Probe", Capability: policy.Exec, PlanAdmitted: true}}, nil, nil, pinned, false, false, false, false)[0].Text,
 		"\nRead-only tools work, and Probe runs; the others do not, and any tool call may need the user's approval.")

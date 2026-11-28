@@ -34,8 +34,7 @@ type Policy struct {
 	// addresses, loopback or not, while Network is off. Only macOS applies it:
 	// bwrap gives commands a private loopback already.
 	LocalBinding bool
-	// Proxy, when set, is the only way commands reach the network. It
-	// conflicts with Network.
+	// Proxy provides filtered network access and conflicts with Network.
 	Proxy *Proxy
 }
 
@@ -137,8 +136,7 @@ func checkHelper(policies []Policy) error {
 	return nil
 }
 
-// FiltersNetwork reports whether commands reach the network only through the
-// policy's proxy.
+// FiltersNetwork reports whether commands have a filtering proxy.
 func (s *Sandbox) FiltersNetwork() bool { return s.proxy != nil }
 
 // Command returns the command that runs argv inside the sandbox. When err is

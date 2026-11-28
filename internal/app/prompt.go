@@ -70,7 +70,7 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 		if i := slices.IndexFunc(tools, func(t tool.Tool) bool { return t.PlanAdmitted }); i >= 0 {
 			runs, pinned := " runs too", " runs"
 			if tools[i].PlanSandboxed {
-				runs, pinned = " runs too, but cannot write the workspace", " runs but cannot write the workspace"
+				runs, pinned = " runs too, but sandboxed calls cannot write the workspace", " runs but sandboxed calls cannot write the workspace"
 			}
 			line = works + ", and any tool call may need the user's approval; in plan mode " + tools[i].Name + runs + "."
 			if def != nil && def.Plan {

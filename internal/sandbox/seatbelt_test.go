@@ -125,10 +125,14 @@ func TestSeatbeltBasePolicyAllowsPtys(t *testing.T) {
 	for _, rule := range []string{
 		"(allow pseudo-tty)",
 		`(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))`,
-		`(allow file-ioctl (regex #"^/dev/ttys[0-9]+"))`,
+		`(allow file-read* file-write* file-ioctl
+  (require-all
+    (regex #"^/dev/ttys[0-9]+")
+    (extension "com.apple.sandbox.pty")))`,
 	} {
 		assert.Contains(t, profile, rule)
 	}
+	assert.NotContains(t, profile, `(allow file-ioctl (regex #"^/dev/ttys[0-9]+"))`)
 }
 
 func TestSeatbeltLocalBinding(t *testing.T) {
