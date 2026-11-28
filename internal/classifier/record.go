@@ -17,8 +17,10 @@ const (
 
 // Conversation is what a review is told about the session.
 type Conversation struct {
-	Task    string
-	History []Call
+	// Task is what the human asked for. Assigned is what another agent told the
+	// session to do; "" for the main session.
+	Task, Assigned string
+	History        []Call
 }
 
 // Call is a tool call as the review sees it.
@@ -34,9 +36,21 @@ type recorded struct {
 
 // Record keeps a session's prompts and recent tool calls for its reviews.
 type Record struct {
-	mu    sync.Mutex
+	mu sync.Mutex
+	// human is the main session's record when another agent prompts this
+	// session: its own prompts are then that agent's words, not the human's.
+	human *Record
 	task  string
 	calls []recorded
+}
+
+// Child returns the record of a session that another agent prompts on behalf
+// of r's session.
+func (r *Record) Child() *Record {
+	if r == nil {
+		return nil
+	}
+	return &Record{human: r}
 }
 
 // Observe takes in the events a review needs; the rest are ignored.
@@ -67,6 +81,11 @@ func (r *Record) Conversation(exclude string) Conversation {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	conv := Conversation{Task: r.task}
+	if r.human != nil {
+		r.human.mu.Lock()
+		conv.Task, conv.Assigned = r.human.task, r.task
+		r.human.mu.Unlock()
+	}
 	skip := -1
 	for i := len(r.calls) - 1; i >= 0; i-- {
 		if r.calls[i].id == exclude {

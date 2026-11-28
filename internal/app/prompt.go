@@ -80,7 +80,11 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 		lines = append(lines, line)
 	}
 	if userShell {
-		lines = append(lines, "If a command appropriate to the current mode will not work when you run it, give the user `! command` in a code block; its output is sent to you. Do not use this to make workspace changes in plan mode.")
+		fails := "will not work when you run it"
+		if slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Unsandboxed != nil }) {
+			fails = "fails even with `unsandboxed`"
+		}
+		lines = append(lines, "If a command "+fails+", give the user `! command` in a code block; its output is sent to you.")
 	}
 	parts := []pigruntime.PromptPart{{Name: "preamble", Text: strings.Join(lines, "\n")}}
 	if def != nil && strings.TrimSpace(def.Prompt) != "" {

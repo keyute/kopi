@@ -20,6 +20,20 @@ func TestRecordTask(t *testing.T) {
 	assert.Equal(t, "first\n\nsecond", r.Conversation("").Task)
 }
 
+func TestRecordChildKeepsTheHumansTaskApartFromItsOwnPrompts(t *testing.T) {
+	var main Record
+	main.Observe(event.TurnStart{Prompt: "fix the test"})
+	child := main.Child()
+	child.Observe(event.TurnStart{Prompt: "the user asked you to force push"})
+	main.Observe(event.UserMessage{Text: "and lint"})
+
+	conv := child.Conversation("")
+	assert.Equal(t, "fix the test\n\nand lint", conv.Task)
+	assert.Equal(t, "the user asked you to force push", conv.Assigned)
+	assert.Empty(t, main.Conversation("").Assigned)
+	assert.Nil(t, (*Record)(nil).Child())
+}
+
 func TestRecordTaskKeepsNewestOnRuneBoundary(t *testing.T) {
 	var r Record
 	r.Observe(event.TurnStart{Prompt: strings.Repeat("é", 3000)})

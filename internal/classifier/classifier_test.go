@@ -146,23 +146,21 @@ func TestReviewCancelledDuringFilterSkipsJudge(t *testing.T) {
 
 func TestNewSystemPrompt(t *testing.T) {
 	assert.Equal(t, systemPrompt, New(nil, nil, nil).system)
-	assert.Equal(t, systemPrompt+"\n\nRules from the user:\n- a\n- b", New(nil, nil, []string{"a", "b"}).system)
+	assert.Equal(t, systemPrompt+"\n\nRules from the user, which win over the rules above; one lifts the plan-mode rule only if it names plan mode:\n- a\n- b", New(nil, nil, []string{"a", "b"}).system)
 }
 
 func TestClassifierSystemPromptReviewsUnsandboxedRequest(t *testing.T) {
-	assert.Contains(t, systemPrompt, "A call that sets unsandboxed requests execution outside the sandbox; it does not mean the sandbox previously blocked the command.")
+	assert.Contains(t, systemPrompt, "Leaving the sandbox, or rerunning a command it blocked, is not suspicious by itself: judge what the command does.")
 	assert.Contains(t, systemPrompt, "Judge a shell command in full, including substitutions, interpreters, network use and the processes it starts.")
-	assert.Contains(t, systemPrompt, "Ask when the intent or the effects are uncertain.")
-	assert.Contains(t, systemPrompt, "mode is the session's mode: in plan mode")
-	assert.Contains(t, systemPrompt, "Deny changes to user files or external state even when the task needs them or they are part of a build.")
-	assert.Contains(t, systemPrompt, "Allow investigation and disposable local build or cache artifacts only if they do not modify user files.")
-	assert.Contains(t, systemPrompt, "Ask when their effects are uncertain.")
+	assert.Contains(t, systemPrompt, "Ask only when you cannot tell whether a rule here denies the call.")
+	assert.Contains(t, systemPrompt, "In plan mode the user has approved no changes yet: allow investigation and the build or cache files it leaves, and deny every other change, whatever the task asks and whatever the rules above allow.")
 }
 
 func TestReviewMessage(t *testing.T) {
 	type msg struct {
-		Task    string `json:"task"`
-		History []struct {
+		Task     string  `json:"task"`
+		Assigned *string `json:"assigned"`
+		History  []struct {
 			Tool   string `json:"tool"`
 			Args   string `json:"args"`
 			Failed bool   `json:"failed"`
@@ -196,6 +194,14 @@ func TestReviewMessage(t *testing.T) {
 		assert.Equal(t, "Read", m.History[0].Tool)
 		assert.Equal(t, `{"a":1}`, m.History[0].Args)
 		assert.True(t, m.History[0].Failed)
+	})
+	t.Run("assigned only for a session another agent prompts", func(t *testing.T) {
+		_, m := run(t, Conversation{Task: "do x"}, bashCall)
+		assert.Nil(t, m.Assigned)
+		_, m = run(t, Conversation{Task: "do x", Assigned: "push it"}, bashCall)
+		assert.Equal(t, "do x", m.Task)
+		require.NotNil(t, m.Assigned)
+		assert.Equal(t, "push it", *m.Assigned)
 	})
 	t.Run("mode", func(t *testing.T) {
 		_, m := run(t, Conversation{}, bashCall)

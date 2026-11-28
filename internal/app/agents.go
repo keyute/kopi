@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/keyute/kopi/internal/classifier"
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/pigruntime"
 	"github.com/keyute/kopi/internal/policy"
@@ -232,9 +231,9 @@ func (c *Controller) admitLocked() error {
 // classifier record when a classifier is configured, and run.sess the session.
 // A definition that pins plan mode gets an authority of its own.
 func (c *Controller) openChild(ctx context.Context, spec agentSpec, tools []tool.Tool, parent *pigruntime.Session, run *runner) error {
-	if c.cfg.Classifier != nil {
-		run.rec = &classifier.Record{}
-	}
+	c.mu.Lock()
+	run.rec = c.main.rec.Child()
+	c.mu.Unlock()
 	authority := c.authority
 	if spec.def.Plan {
 		authority = policy.NewAuthority()

@@ -884,7 +884,7 @@ func TestChildClassifierRecordHoldsTheChildsTask(t *testing.T) {
 	id := a.launch(t, "explorer", "find it", "find the config loader")
 	a.untilStatus(t, id, tool.TaskCompleted)
 
-	assert.Equal(t, classifier.Conversation{Task: "find the config loader"}, a.childOf(id).rec.Conversation(""))
+	assert.Equal(t, classifier.Conversation{Assigned: "find the config loader"}, a.childOf(id).rec.Conversation(""))
 }
 
 func TestTaskOutputHasPromptToolAndTextLines(t *testing.T) {

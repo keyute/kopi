@@ -20,7 +20,8 @@ type runner struct {
 	// id and name are a subagent's task id and definition name; "" for the main
 	// session.
 	id, name string
-	// d, rec and model are a subagent's display, classifier record and model.
+	// d and model are a subagent's display and model; rec is the session's
+	// classifier record, nil without a classifier.
 	d     *display
 	rec   *classifier.Record
 	model string

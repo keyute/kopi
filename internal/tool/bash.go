@@ -155,7 +155,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		if allowUnsandboxed {
 			properties["unsandboxed"] = map[string]any{
 				"type":        "boolean",
-				"description": "Run this command outside the OS sandbox. If the sandbox blocks a command whose effects are appropriate to the current mode, retry it with this parameter; in plan mode, do not retry workspace changes outside the sandbox.",
+				"description": "Run this command outside the OS sandbox, to rerun one it blocked.",
 			}
 			open = NewShell(sh.dir, nil).WithOutputs(sh.outputs)
 			unsandboxedHook = bashUnsandboxed

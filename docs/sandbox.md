@@ -122,7 +122,7 @@
 - The files a `.mcp.json` server runs, such as `./server.sh`, stay writable.
 - In execute mode, commands can write anything else in the start directory or an added one, so starting Kopi in a directory holding files other programs run, such as the home directory, lets commands change them.
 - Plan mode makes only the workspace read-only, and only for sandboxed commands:
-  - A command that runs outside the sandbox after approval, an allow rule or the classifier's review can write anywhere you can. The classifier is told the mode and to refuse changes while planning.
+  - A command that runs outside the sandbox after approval, an allow rule or the classifier's review can write anywhere you can. The classifier is told the mode and its [plan-mode rule](permissions.md#classifier-rules).
   - Commands can still write `/tmp`, the temp directory and `sandbox.allowWrite` paths outside it, and use the network where allowed.
   - `kopi -p` runs sandboxed `Bash` without asking in plan mode.
   - Commands started in execute mode, background tasks and processes they leave running included, keep their access after a switch to plan mode.
