@@ -293,3 +293,16 @@ func TestDisplayTaskResultEnvelopes(t *testing.T) {
 		assert.Equal(t, "shell", end.Action.One)
 	}
 }
+
+func TestDisplayBashCancellationAndRejectionLookalikes(t *testing.T) {
+	d := newDisplay(nil)
+	printed := "tool \"Bash\": " + policy.ErrRejected.Error() + ", with this feedback:\nkeep this\n"
+	output := printed + "\ncontext canceled"
+	end := d.apply(event.ToolEnd{Name: "Bash", Output: output, IsError: true, Kind: event.EndInterrupted}).(event.ToolEnd)
+	assert.Equal(t, event.EndInterrupted, end.Kind)
+	assert.Equal(t, "interrupted", end.Summary)
+	assert.Equal(t, printed, end.Body)
+	rejected := d.apply(event.ToolEnd{Name: "Bash", Output: output, IsError: true}).(event.ToolEnd)
+	assert.Equal(t, event.EndRejected, rejected.Kind)
+	assert.Equal(t, "keep this\n\ncontext canceled", rejected.Body)
+}

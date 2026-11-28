@@ -845,3 +845,23 @@ func TestOpenReportsWaitsToTheObserver(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []policy.Wait{policy.WaitApproval, policy.NotWaiting}, waits)
 }
+
+func TestBashCancellationDetailsLiveAndRestored(t *testing.T) {
+	printed := "tool \"Bash\": " + policy.ErrRejected.Error() + ", with this feedback:\nkeep this\n"
+	bash := tool.Tool{Name: "Bash", Run: func(context.Context, json.RawMessage, func(policy.Target) (policy.Mode, error)) (tool.Result, error) {
+		return tool.Result{}, fmt.Errorf("%s\n%w", printed, context.Canceled)
+	}}
+	gate := policy.NewGate(policy.NewAuthority(), nil, nil, nil, nil)
+	result := (agentTool{tool: bash, gate: gate}).run(t.Context(), "c1", nil, nil)
+	require.True(t, result.IsError)
+	assert.Equal(t, printed+"\ncontext canceled", toolResultContentText(result.Content))
+	live, ok := translate(agent.ToolExecutionEndEvent{ToolCallID: "c1", ToolName: "Bash", Result: result, IsError: true})
+	require.True(t, ok)
+	assert.Equal(t, event.EndInterrupted, live.(event.ToolEnd).Kind)
+	message := agent.AgentMessage{ToolResult: &agent.ToolResultMessage{ToolCallID: "c1", ToolName: "Bash", Content: result.Content, Details: result.Details, IsError: true}}
+	encoded, err := json.Marshal(message)
+	require.NoError(t, err)
+	var restored agent.AgentMessage
+	require.NoError(t, json.Unmarshal(encoded, &restored))
+	assert.Equal(t, []event.Event{live}, history([]agent.AgentMessage{restored}))
+}

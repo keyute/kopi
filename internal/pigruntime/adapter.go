@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -67,7 +68,11 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 		res, err = a.tool.Run(ctx, params, admit)
 	}
 	if err != nil {
-		return errorResult(err)
+		result := errorResult(err)
+		if a.tool.Name == "Bash" && errors.Is(err, context.Canceled) {
+			result.Details = map[string]any{"kopiInterrupted": true}
+		}
+		return result
 	}
 	// PiG sends an image it fails to process unchanged, which the provider
 	// rejects, so one that does not decode here is left out. The original is

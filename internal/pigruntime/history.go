@@ -218,7 +218,7 @@ func history(msgs []agent.AgentMessage) []event.Event {
 			}
 		case m.ToolResult != nil:
 			r := m.ToolResult
-			end := toolEnd(r.ToolCallID, r.ToolName, r.Content, r.IsError)
+			end := toolEnd(r.ToolCallID, r.ToolName, r.Content, r.IsError, r.Details)
 			end.Args = callArgs[r.ToolCallID]
 			out = append(out, end)
 			afterText = false

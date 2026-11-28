@@ -37,6 +37,7 @@ type drag struct {
 	at    tea.Mouse
 	press point
 	count int
+	hit   hit
 	// unit is what the press selected; a drag extends from it.
 	unit  selection
 	moved bool
@@ -127,6 +128,7 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 // pointer and a triple click its line; in a field that is the logical line
 // across soft wraps.
 func (m *model) press(mo tea.Mouse) tea.Cmd {
+	displayed := m.foldHit(mo)
 	m.deselect()
 	m.drag = drag{}
 	if m.stale {
@@ -161,7 +163,11 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 	p := point{line: mo.Y - shift, col: mo.X}
 	unit := unitAt(lines, p, n)
 	m.sel, m.selIn = unit, r
-	m.drag = drag{region: r, at: mo, press: p, count: n, unit: unit, x: mo.X, top: m.top()}
+	h := m.foldHit(mo)
+	if h != displayed {
+		h = hit{}
+	}
+	m.drag = drag{region: r, at: mo, press: p, count: n, hit: h, unit: unit, x: mo.X, top: m.top()}
 	return nil
 }
 
@@ -247,12 +253,16 @@ func (m *model) autoScroll() tea.Cmd {
 // what it selected, a field's only while the field is on screen.
 func (m *model) release() tea.Cmd {
 	d := m.drag
+	if d.region == regionTranscript && d.count == 1 && !d.moved && d.at.Y < m.transcriptHeight() && d.hit.kind != hitNone && !m.view().folds.all {
+		v := m.view()
+		m.holdTop(func() { v.folds.click(d.hit) })
+		return nil
+	}
 	m.drag = drag{}
 	switch d.region {
 	case regionTranscript:
 		if d.count == 1 && !d.moved {
 			m.clearSelection()
-			m.click(d.at, d.press.line)
 			return nil
 		}
 		if m.sel.empty() {
@@ -296,19 +306,14 @@ func (m *model) copy(text string) tea.Cmd {
 	return tea.Batch(tea.Batch(tea.SetClipboard(text), write), m.flash("copied"))
 }
 
-// click toggles the fold a left click in the transcript lands on. Clicks
-// are inert while everything is shown.
-func (m *model) click(mo tea.Mouse, i int) {
+// foldHit identifies the fold displayed at the pointer.
+func (m *model) foldHit(mo tea.Mouse) hit {
 	if mo.Button != tea.MouseLeft || mo.Y < 0 || mo.Y >= m.transcriptHeight() {
-		return
+		return hit{}
 	}
-	v := m.view()
-	if i >= len(v.lines) {
-		return
+	i := m.top() + mo.Y
+	if i >= len(m.view().lines) {
+		return hit{}
 	}
-	h := v.lines[i].hit
-	if h.kind == hitNone || v.folds.all {
-		return
-	}
-	m.holdTop(func() { v.folds.click(h) })
+	return m.view().lines[i].hit
 }

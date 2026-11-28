@@ -970,3 +970,55 @@ func TestWheelAndAutoScrollStayOnTheHeldLines(t *testing.T) {
 		assert.False(t, m.stale)
 	})
 }
+
+func TestReplacementPressDoesNotToggleUnseenFold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 14)
+		live, _ := newTestModel(t, 40, 14)
+		for _, v := range []*model{m, live} {
+			send(v, start("a"), okOut("a", "one", "output a"), event.Notice{Text: "between"}, start("b"), okOut("b", "two", "output b"))
+		}
+		row := rowOf(t, m, "• a.go")
+		old := m.foldHit(tea.Mouse{X: 4, Y: row, Button: tea.MouseLeft})
+		require.NotEqual(t, hitNone, old.kind)
+		pressAt(m, 0, 0)
+		moveTo(m, 2, 0)
+		var next hit
+		for i := 0; i < 20; i++ {
+			ev := event.Notice{Text: fmt.Sprintf("new %d", i)}
+			send(m, ev)
+			send(live, ev)
+			next = live.foldHit(tea.Mouse{X: 4, Y: row, Button: tea.MouseLeft})
+			if next.kind != hitNone && next != old {
+				break
+			}
+		}
+		require.NotEqual(t, hitNone, next.kind)
+		require.NotEqual(t, old, next)
+		require.True(t, m.stale)
+		time.Sleep(time.Second)
+		pressAt(m, 4, row)
+		require.Equal(t, next, m.foldHit(tea.Mouse{X: 4, Y: row, Button: tea.MouseLeft}))
+		require.Equal(t, regionTranscript, m.drag.region)
+		releaseAt(m, 4, row)
+		assert.False(t, m.view().folds.expanded[next.id])
+		assert.False(t, m.view().folds.open[next.id])
+	})
+}
+
+func TestFoldClickKeepsHeldTopWhenDialogChangesGeometry(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	notices(m, 30)
+	send(m, sealedGroup()...)
+	notices(m, 5)
+	row := rowOf(t, m, "▸ Read 2 files")
+	top, height := m.top(), m.transcriptHeight()
+	require.True(t, m.view().follow)
+	pressAt(m, 4, row)
+	send(m, editApproval())
+	require.Less(t, m.transcriptHeight(), height)
+	require.Less(t, row, m.transcriptHeight())
+	releaseAt(m, 4, row)
+	assert.Equal(t, top, m.top())
+	assert.Contains(t, screen(m), "▾ Read 2 files")
+}

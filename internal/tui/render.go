@@ -457,11 +457,10 @@ func bodyText(body string) string {
 		l = strings.TrimRight(l, "\r")
 		lines[i] = l[strings.LastIndex(l, "\r")+1:]
 	}
-	text := strings.TrimRight(strings.Join(lines, "\n"), "\n")
-	if strings.TrimSpace(text) == "" {
-		return ""
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
 	}
-	return text
+	return strings.Join(lines, "\n")
 }
 
 func renderTurn(t transcript.Turn, v verb, width int, th theme) []line {

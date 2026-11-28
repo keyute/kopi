@@ -725,6 +725,29 @@ func TestEditRowOpensToAllItsChangedLines(t *testing.T) {
 	})
 }
 
+func TestBodyTextDropsTrailingWhitespaceOnlyLines(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"", ""},
+		{" \t\n\t \n", ""},
+		{"first\n \t\nlast  \t\n \n\t\n", "first\n \t\nlast  \t"},
+		{"old\rnew  \r\n \t\r\n\t", "new  "},
+	} {
+		assert.Equal(t, tc.want, bodyText(tc.input), tc.input)
+	}
+}
+
+func TestBashTailDropsTrailingWhitespaceOnlyLines(t *testing.T) {
+	output := "first\n\nlast diagnostic\n" + strings.Repeat(" \t\n", 6)
+	tr, c, f := liveTranscript(goTest("a"), event.ToolBegan{CallID: "a", At: t0}, event.ToolOutput{CallID: "a", Text: output})
+	want := []string{"      first", "", "      last diagnostic"}
+	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+
+	tr.Apply(event.ToolEnd{CallID: "a", Name: "Bash", IsError: true, Summary: "failed", Body: output})
+	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+	f.expanded["a"] = true
+	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+}
+
 func TestCarriageReturnsKeepWhatFollowsTheLast(t *testing.T) {
 	m, _ := newTestModel(t, 40, 20)
 	send(m, start("a"), okOut("a", "3 lines", "10%\r50%\r100%\r\nline\r\nx\ry\r"))
