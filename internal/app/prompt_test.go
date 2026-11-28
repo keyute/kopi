@@ -244,7 +244,11 @@ func TestHandOverSentenceNamesUnsandboxedWhereItIsOffered(t *testing.T) {
 
 	text := buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, false, false, true, false)[0].Text
 
-	assert.True(t, strings.HasSuffix(text, "\nIf a command fails even with `unsandboxed`, give the user `! command` in a code block; its output is sent to you."))
+	assert.True(t, strings.HasSuffix(text, "\nIf the sandbox blocks a command, retry it with `unsandboxed`; if the command still cannot run, give the user `! command` in a code block; its output is sent to you."))
+
+	withoutShell := buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, false, false, false, false)[0].Text
+	assert.NotContains(t, withoutShell, "unsandboxed")
+	assert.NotContains(t, withoutShell, "! command")
 }
 
 func TestContextOfSortsPartsAndToolsIntoCategories(t *testing.T) {

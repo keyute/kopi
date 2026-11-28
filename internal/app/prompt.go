@@ -80,11 +80,11 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 		lines = append(lines, line)
 	}
 	if userShell {
-		fails := "will not work when you run it"
 		if slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Unsandboxed != nil }) {
-			fails = "fails even with `unsandboxed`"
+			lines = append(lines, "If the sandbox blocks a command, retry it with `unsandboxed`; if the command still cannot run, give the user `! command` in a code block; its output is sent to you.")
+		} else {
+			lines = append(lines, "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.")
 		}
-		lines = append(lines, "If a command "+fails+", give the user `! command` in a code block; its output is sent to you.")
 	}
 	parts := []pigruntime.PromptPart{{Name: "preamble", Text: strings.Join(lines, "\n")}}
 	if def != nil && strings.TrimSpace(def.Prompt) != "" {
