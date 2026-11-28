@@ -185,7 +185,12 @@ func TestWorkflowRowDescriptionEdgeCases(t *testing.T) {
 		assert.Equal(t, "  ○ workflow › audit route handlers · w1", set("audit route handlers", lineOf([]string{"workflow › $description", "$id"}), 40))
 
 		const long = "audit route handlers and the payment module"
-		assert.Equal(t, "  ○ audit route… · audit route…", set(long, lineOf([]string{"$description", "$description"}), 40))
+		assert.Equal(t, "  ○ audit route han… · audit route han…", set(long, lineOf([]string{"$description", "$description"}), 40))
+		assert.Equal(t, "  ○ audit route hand…/audit route hand…", set(long, lineOf([]string{"$description/$description"}), 40))
+		assert.Equal(t, "  ○ audit route h… audit route h…", set(long, lineOf([]string{"$description"}, "$description"), 35))
+		assert.Equal(t, "  ○  audit route… · audit route…", set(long, lineOf(nil, "$description", "$description"), 34))
+		assert.Equal(t, "  ○ 監査ルート… · 監査ルート…", set("監査ルートハンドラーを確認する", lineOf([]string{"$description", "$description"}), 30))
+		assert.Equal(t, "  ○  audit", set(long, lineOf(nil, "$description"), 10))
 
 		got := set(long, lineOf(nil, "$description", "$elapsed"), 30)
 		assert.Equal(t, "  ○  audit route h… · 2m 10s", got)

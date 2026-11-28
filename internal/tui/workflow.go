@@ -114,15 +114,19 @@ func (m *model) workflowRow(w app.WorkflowStatus) string {
 	}
 	floored := draw(descriptionFloor)
 	n := floored.count(m.width)
-	if spare := m.width - floored.used(n); spare > 0 {
-		// A wide character can leave the floor cut short of descriptionFloor, so
-		// the room is added to the width it has. The wider row stands only if it
-		// keeps every entry the floored one does.
-		if wider := draw(lipgloss.Width(cut(desc, descriptionFloor)) + spare); wider.count(m.width) >= n {
-			return wider.fit(m.width)
+	if floored.used(n) > m.width {
+		return floored.fit(m.width)
+	}
+	lo, hi := descriptionFloor, lipgloss.Width(desc)
+	for lo < hi {
+		mid := lo + (hi-lo+1)/2
+		if draw(mid).used(n) <= m.width {
+			lo = mid
+		} else {
+			hi = mid - 1
 		}
 	}
-	return floored.fit(m.width)
+	return draw(lo).fit(m.width)
 }
 
 // workflowDialog is the progress dialog of one workflow run, drawn in the
