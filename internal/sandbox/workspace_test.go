@@ -130,11 +130,12 @@ func TestSandboxPolicyProtectsHEADWithConcurrentLinuxPlaceholder(t *testing.T) {
 func TestSandboxPolicy(t *testing.T) {
 	home, kopiHome, absolute := t.TempDir(), t.TempDir(), t.TempDir()
 	cfg := Workspace{
-		UserHome:   home,
-		KopiHome:   kopiHome,
-		AllowWrite: []string{absolute, "~/x", "~", "rel"},
-		DenyRead:   []string{absolute, "~/x", "~", "rel"},
-		Network:    true,
+		UserHome:     home,
+		KopiHome:     kopiHome,
+		AllowWrite:   []string{absolute, "~/x", "~", "rel"},
+		DenyRead:     []string{absolute, "~/x", "~", "rel"},
+		Network:      true,
+		LocalBinding: true,
 	}
 	gitFiles := func(cwd string) []string {
 		var out []string
@@ -167,6 +168,7 @@ func TestSandboxPolicy(t *testing.T) {
 		assert.Equal(t, slices.Concat(gitFiles(cwd), linuxGit(cwd), []string{filepath.Join(cwd, ".mcp.json")}), p.DenyWrite)
 		assert.Equal(t, []string{".mcp.json"}, p.DenyWriteNames)
 		assert.True(t, p.Network)
+		assert.True(t, p.LocalBinding)
 	})
 
 	t.Run("git file", func(t *testing.T) {
@@ -218,6 +220,7 @@ func TestSandboxPolicy(t *testing.T) {
 		assert.Equal(t, p.Write, plan.Write)
 		assert.Equal(t, p.DenyRead, plan.DenyRead)
 		assert.Equal(t, p.Network, plan.Network)
+		assert.Equal(t, p.LocalBinding, plan.LocalBinding)
 		plan.DenyWrite[0] = "changed"
 		assert.Equal(t, slices.Concat(gitFiles(cwd), linuxGit(cwd), []string{filepath.Join(cwd, ".mcp.json")}), p.DenyWrite)
 	})

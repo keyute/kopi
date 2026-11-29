@@ -16,6 +16,7 @@ var reviewSpecs = map[string]ToolSpec{
 	"Bash":  {Capability: Exec},
 	"Fetch": {Capability: Read, Ask: true},
 	"Shell": {Capability: Exec, Sandboxed: true, Unsandboxed: optOutSpec.Unsandboxed},
+	"Run":   {Capability: Exec, PlanAdmitted: true},
 }
 
 // reviewer returns the scripted reviews in order, then the last one forever,
@@ -321,6 +322,14 @@ func TestReviewInPlanMode(t *testing.T) {
 	require.NoError(t, g.Before(t.Context(), "c2", "Fetch", nil))
 	assert.Len(t, f.reqs, 1)
 	assert.Empty(t, h.reqs)
+
+	require.NoError(t, g.Before(t.Context(), "c3", "Run", nil))
+	a.EnterExecute()
+	require.NoError(t, g.Before(t.Context(), "c4", "Run", nil))
+	require.Len(t, f.reqs, 3)
+	assert.Equal(t, Plan, f.reqs[1].Mode)
+	assert.Equal(t, Execute, f.reqs[2].Mode)
+	assert.Empty(t, h.reqs)
 }
 
 func TestReviewNeverSeesBuiltInMCPConfigAsk(t *testing.T) {
@@ -360,6 +369,41 @@ func TestModeChangeDuringReviewRevokes(t *testing.T) {
 	close(release)
 	require.NoError(t, <-done)
 	assert.ErrorIs(t, admitApproved(g, "c1", "Bash"), ErrRevoked)
+}
+
+func TestModeChangeDuringReviewedRead(t *testing.T) {
+	for _, back := range []bool{false, true} {
+		name := "execute to plan"
+		if back {
+			name = "execute to plan and back"
+		}
+		t.Run(name, func(t *testing.T) {
+			started, release := make(chan Request, 1), make(chan struct{})
+			f := func(_ context.Context, r Request) (Review, error) {
+				started <- r
+				<-release
+				return Review{Verdict: VerdictAllow}, nil
+			}
+			a := NewAuthority()
+			a.EnterExecute()
+			g := NewGate(a, map[string]ToolSpec{
+				"Fetch": {Capability: Read, Ask: true},
+				"Read":  {Capability: Read},
+			}, nil, nil, f)
+			require.NoError(t, g.Before(t.Context(), "read", "Read", nil))
+			done := make(chan error, 1)
+			go func() { done <- g.Before(t.Context(), "fetch", "Fetch", nil) }()
+			assert.Equal(t, Execute, (<-started).Mode)
+			a.EnterPlan()
+			if back {
+				a.EnterExecute()
+			}
+			close(release)
+			require.NoError(t, <-done)
+			assert.ErrorIs(t, admitApproved(g, "fetch", "Fetch"), ErrRevoked)
+			assert.NoError(t, admitApproved(g, "read", "Read"))
+		})
+	}
 }
 
 func TestReviewSeesUnsandboxedCallsOnly(t *testing.T) {

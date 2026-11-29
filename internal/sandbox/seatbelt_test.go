@@ -120,6 +120,52 @@ func TestSeatbeltPreferences(t *testing.T) {
 	assert.True(t, strings.HasPrefix(unrestricted, basePolicy+preferencesPolicy))
 }
 
+func TestSeatbeltBasePolicyAllowsPtys(t *testing.T) {
+	profile, _ := profileOf(t, freshPrefix(Policy{}))
+	for _, rule := range []string{
+		"(allow pseudo-tty)",
+		`(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))`,
+		`(allow file-read* file-write* file-ioctl
+  (require-all
+    (regex #"^/dev/ttys[0-9]+")
+    (extension "com.apple.sandbox.pty")))`,
+	} {
+		assert.Contains(t, profile, rule)
+	}
+	assert.NotContains(t, profile, `(allow file-ioctl (regex #"^/dev/ttys[0-9]+"))`)
+}
+
+func TestSeatbeltLocalBinding(t *testing.T) {
+	proxy := &Proxy{}
+	for _, tc := range []struct {
+		name   string
+		policy Policy
+		want   string
+	}{
+		{"local binding", Policy{LocalBinding: true}, localNetwork},
+		{"local binding with proxy", Policy{LocalBinding: true, Proxy: proxy}, networkPolicy + localNetwork + proxyNetwork},
+		{"network adds nothing", Policy{LocalBinding: true, Network: true}, networkPolicy + openNetwork},
+		{"off", Policy{}, ""},
+		{"proxy only", Policy{Proxy: proxy}, networkPolicy + proxyNetwork},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile, _ := profileOf(t, freshPrefix(tc.policy))
+			if tc.want == "" {
+				assert.NotContains(t, profile, "(allow network")
+			} else {
+				assert.Contains(t, profile, tc.want)
+			}
+			for _, section := range []string{networkPolicy, localNetwork, proxyNetwork, openNetwork} {
+				assert.Equal(t, strings.Contains(tc.want, section), strings.Contains(profile, section), tc.name)
+			}
+			for _, service := range []string{`(allow system-socket`, `com.apple.SecurityServer`, `com.apple.trustd.agent`, `com.apple.system.opendirectoryd.membership`, `com.apple.SystemConfiguration.configd`, `(allow sysctl-read
+  (sysctl-name-regex #"^net.routetable")`} {
+				assert.Equal(t, strings.Contains(tc.want, service), strings.Contains(profile, service), service)
+			}
+		})
+	}
+}
+
 func TestSeatbeltNetwork(t *testing.T) {
 	off, _ := profileOf(t, freshPrefix(Policy{}))
 	on, _ := profileOf(t, freshPrefix(Policy{Network: true}))

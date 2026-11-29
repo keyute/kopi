@@ -1411,7 +1411,7 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 		cleared = len(c.main.queued) > 0
 		stopCommand = c.main.clearQueueLocked()
 	}
-	c.main.sess, c.sessID, c.main.emit, c.main.bound, c.main.unsubscribe = sess, id, emit, bound, unsubscribe
+	c.main.sess, c.main.rec, c.sessID, c.main.emit, c.main.bound, c.main.unsubscribe = sess, rec, id, emit, bound, unsubscribe
 	c.main.told, c.main.dirsTold = "", c.dirsToldBy[id]
 	c.titled = sess.Name() != ""
 	c.spent = pigruntime.Usage{}
@@ -1430,6 +1430,12 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 	}
 	if changed.Resumed {
 		for _, ev := range sess.History() {
+			switch e := ev.(type) {
+			case event.TurnStart:
+				rec.Prompt(e.Prompt, false)
+			case event.UserMessage:
+				rec.Prompt(e.Text, false)
+			}
 			rec.Observe(ev)
 			changed.History = append(changed.History, d.apply(ev))
 		}

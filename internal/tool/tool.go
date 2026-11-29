@@ -23,6 +23,9 @@ type Tool struct {
 	// PlanSandboxed reports that in plan mode the OS keeps the tool's calls
 	// from writing the workspace.
 	PlanSandboxed bool
+	// PlanAdmitted reports that plan mode admits the tool's calls; one the OS
+	// does not keep from writing the workspace then asks as in execute mode.
+	PlanAdmitted bool
 	// Unsandboxed reports that a call opts out of the OS sandbox; nil for a tool
 	// with no such opt-out.
 	Unsandboxed func(args json.RawMessage) bool
@@ -58,7 +61,7 @@ type Image struct {
 func Specs(tools []Tool) map[string]policy.ToolSpec {
 	specs := make(map[string]policy.ToolSpec, len(tools))
 	for _, t := range tools {
-		specs[t.Name] = policy.ToolSpec{Capability: t.Capability, Target: t.Target, Sandboxed: t.Sandboxed, Ask: t.Ask, PlanSandboxed: t.PlanSandboxed, Unsandboxed: t.Unsandboxed}
+		specs[t.Name] = policy.ToolSpec{Capability: t.Capability, Target: t.Target, Sandboxed: t.Sandboxed, Ask: t.Ask, PlanSandboxed: t.PlanSandboxed, PlanAdmitted: t.PlanAdmitted, Unsandboxed: t.Unsandboxed}
 	}
 	return specs
 }

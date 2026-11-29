@@ -102,6 +102,7 @@ func TestFiltersNetwork(t *testing.T) {
 	assert.False(t, (&Sandbox{}).FiltersNetwork())
 	assert.False(t, (&Sandbox{prefix: freshPrefix(Policy{Network: true})}).FiltersNetwork())
 	assert.True(t, (&Sandbox{prefix: freshPrefix(Policy{Proxy: proxy}), proxy: proxy}).FiltersNetwork())
+	assert.True(t, (&Sandbox{prefix: freshPrefix(Policy{Proxy: proxy, LocalBinding: true}), proxy: proxy}).FiltersNetwork())
 }
 
 func TestCommandWithProxy(t *testing.T) {
@@ -556,6 +557,74 @@ func TestNetworkTCP(t *testing.T) {
 			assert.False(t, ok)
 		}
 	}
+}
+
+func TestLocalBindingListen(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only Seatbelt needs the key")
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	with := newSandbox(t, Policy{Write: []string{root}, LocalBinding: true})
+	without := newSandbox(t, Policy{Write: []string{root}})
+	// A connection completes in the listen backlog, so no accept is needed.
+	// Listening fails with status 1, connecting with status 2.
+	listenAndConnect := func(listenOn, connectTo string) string {
+		return `exec perl -MIO::Socket::IP -e '
+			my $l = IO::Socket::IP->new(Listen => 1, LocalAddr => "` + listenOn + `", LocalPort => 0) or exit 1;
+			IO::Socket::IP->new(PeerAddr => "` + connectTo + `", PeerPort => $l->sockport) or exit 2;'`
+	}
+	for name, script := range map[string]string{
+		"ipv4 loopback":    listenAndConnect("127.0.0.1", "127.0.0.1"),
+		"ipv6 loopback":    listenAndConnect("::1", "::1"),
+		"wildcard to ipv4": listenAndConnect("0.0.0.0", "127.0.0.1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
+			out, err := control.CombinedOutput()
+			require.NoError(t, err, string(out))
+
+			assert.NoError(t, bash(t, with, script))
+			assert.Error(t, bash(t, without, script))
+		})
+	}
+}
+
+func TestLocalBindingRefusesOtherMachines(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only Seatbelt needs the key")
+	}
+	// 192.0.2.1 is TEST-NET-1 and connecting a UDP socket sends nothing. Status
+	// 0 is connected, 2 is EPERM (the sandbox), 3 is any other failure.
+	script := `exec perl -MSocket -e '
+		socket(my $s, PF_INET, SOCK_DGRAM, 0) or exit 3;
+		connect($s, pack_sockaddr_in(9, inet_aton("192.0.2.1"))) and exit 0;
+		exit($!{EPERM} ? 2 : 3);'`
+	sb := newSandbox(t, Policy{Write: []string{filepath.Join(t.TempDir(), "root")}, LocalBinding: true})
+	control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
+	err := control.Run()
+	var controlExit *exec.ExitError
+	if errors.As(err, &controlExit) {
+		require.NotEqual(t, 2, controlExit.ExitCode())
+	}
+
+	err = bash(t, sb, script)
+
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	assert.Equal(t, 2, exit.ExitCode())
+}
+
+func TestPtyOpens(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only Seatbelt needed the rules")
+	}
+	script := `/usr/bin/script -q /dev/null /usr/bin/true`
+	sb := newSandbox(t, Policy{Write: []string{filepath.Join(t.TempDir(), "root")}})
+	control := exec.CommandContext(t.Context(), "/bin/bash", "-c", script)
+	out, err := control.CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	assert.NoError(t, bash(t, sb, script))
 }
 
 // listenHelperEnv gates TestListenHelper, the helper a filtered Linux command

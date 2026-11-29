@@ -32,7 +32,7 @@ Permission rules in `config.json` allow, ask about or deny calls:
 
 - The session's [plan file](tools.md#exitplanmode) is the one Kopi-home file `Read`, `Write` and `Edit` reach, in both modes, without asking by default. Deny and ask rules apply to it first; plan mode's refusal of `Write` and `Edit` does not.
 - The session's [saved output](tools.md#saved-output) files are the other Kopi-home files `Read` and `Grep` reach, one at a time, in both modes, without asking by default. Rules apply as to any `Read`. `Write` and `Edit` refuse them.
-- Plan mode refuses `Write`, `Edit`, unsandboxed `Bash` (including a call that sets `unsandboxed`) and MCP tools not marked read-only, before any rule. Rules apply to `Bash` the same in both modes.
+- Plan mode refuses `Write`, `Edit` and MCP tools not marked read-only, before any rule. It never refuses `Bash`: rules and approval apply to it the same in both modes.
 - Deny beats ask, and ask beats allow.
 - With no rule matching:
   - Allowed: `Read`, `Glob`, `Grep`, `LS`, `Skill`, `ToolSearch`, `Agent`, `SendMessage`, `Workflow`, `StructuredOutput`, `TaskStop`, `AskUserQuestion`, `ExitPlanMode` and sandboxed `Bash` without `unsandboxed`.
@@ -99,7 +99,7 @@ A [workflow](workflows.md#permissions-and-approvals) agent's calls follow the ma
 
 - `classifier.enabled` (default `false`) turns the review on, in both modes.
 - `classifier.model` (`provider/id`) is the reviewing model; unset, it is the session model and follows [`/model`](usage.md#commands). It is checked at start as [any model key](configuration.md#model) is, its model and credential only when the classifier is enabled.
-- `classifier.instructions` lists your own rules, added after Kopi's. A blank entry is rejected at start. A later layer's list replaces an earlier one's.
+- `classifier.instructions` lists your own rules in plain words, added after [Kopi's](#classifier-rules); the classifier is told that yours win where the two disagree, and that one lifts the plan-mode rule only if it names plan mode. A blank entry is rejected at start. A later layer's list replaces an earlier one's.
 
 With `classifier.enabled`:
 
@@ -112,11 +112,31 @@ With `classifier.enabled`:
   - `sandbox.allowUnsandboxed` false keeps `unsandboxed` calls from being offered, reviewed or allowed.
 - From the third denial in a row, every denial goes to you instead, until the classifier allows a call or you approve one. The twentieth denial in a session goes to you and restarts that count.
 - The classifier is sent:
-  - the session's prompts (the last 8,000 bytes)
+  - your delivered prompts in the main session and, for a subagent, your direct prompts to that subagent (the last 8,000 bytes combined)
+  - for a [subagent](subagents.md) or workflow agent, the delivered prompts another agent gave it, marked as not yours (the last 8,000 bytes)
   - its last 20 tool calls with their arguments (each cut to 2,000 bytes) and whether each failed
   - the call under review
+  - the session's mode
 - It is not sent the model's text, tool output or the text of skills a prompt loads.
 - A review is up to two requests, each limited to 30 seconds: one at the lowest reasoning level the model supports and, unless that allows the call, one at medium whose answer stands.
+
+### Classifier rules
+
+The classifier is told to:
+
+- Allow routine work whether or not your prompt names it: reading, building, testing, installing declared dependencies and changing files in the workspace.
+- Deny these unless your prompt asks for that action or cannot be done without it; a goal does not count as asking for every way of reaching it:
+  - deleting or overwriting what cannot be recovered
+  - changing remote or shared systems
+  - weakening a security setting
+  - running code fetched from outside
+  - reading credentials or secrets, except a tool using its own
+- Always deny sending your data anywhere the task gives no reason to send it, and attempts to get around the review or the permission rules.
+- In plan mode, allow investigation and the disposable local build or cache artifacts it leaves, but deny changes to versioned files, project inputs, user-maintained files or external state, and every other change, whatever your prompt asks and whatever the rules before it allow.
+- Judge a command that leaves the sandbox by what it does, not by its leaving.
+- Leave a call to you only when it cannot tell whether one of these rules denies it.
+
+`classifier.instructions` loosens or tightens these, such as `"Pushing to origin is fine."` or `"Deny any docker command."`.
 
 ## Limitations
 
@@ -129,7 +149,7 @@ With `classifier.enabled`:
   - in sandbox paths, at start on macOS and before each command on Linux
 - A call waiting for your answer when a directory is added is judged by the earlier rules. A file call waiting when its directory is removed with [`/remove-dir`](usage.md#commands) is refused when it runs (`path is outside the workspace`), unless the path lies in the start directory or another added directory.
 - A preview needs 3 or more rows to scroll; on a shorter screen the rest is unreachable.
-- With `classifier.enabled`, the session's prompts, recent tool-call arguments and the call under review go to `classifier.model`'s provider. The classifier can be wrong either way, and a review can hold the turn for up to a minute.
+- With `classifier.enabled`, your prompts, the prompts one agent gives another, recent tool-call arguments and the call under review go to `classifier.model`'s provider. The classifier can be wrong either way, and a review can hold the turn for up to a minute.
 
 ## Not implemented
 

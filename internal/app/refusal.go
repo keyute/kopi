@@ -52,10 +52,6 @@ func denial(rest string) string {
 	case strings.HasPrefix(rest, "was denied by the approval classifier"):
 		reason := strings.TrimPrefix(rest, "was denied by the approval classifier")
 		return "denied by the classifier" + reason
-	case strings.HasSuffix(rest, "never runs outside the OS sandbox"), strings.HasSuffix(rest, "an unsandboxed command runs only in execute mode"):
-		return "denied · plan mode never runs a command outside the sandbox"
-	case strings.HasSuffix(rest, "which is off or unavailable"):
-		return "denied · plan mode needs the sandbox, which is off or unavailable"
 	case strings.HasPrefix(rest, "needs execute mode"):
 		return "denied · plan mode"
 	case strings.HasPrefix(rest, "rule "):

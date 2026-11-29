@@ -14,22 +14,48 @@ import (
 
 func TestRecordTask(t *testing.T) {
 	var r Record
-	r.Observe(event.TurnStart{Prompt: "first"})
+	r.Prompt("first", false)
 	r.Observe(event.TurnStart{})
-	r.Observe(event.UserMessage{Text: "second"})
+	r.Prompt("second", false)
 	assert.Equal(t, "first\n\nsecond", r.Conversation("").Task)
+}
+
+func TestRecordChildKeepsTheHumansTaskApartFromItsOwnPrompts(t *testing.T) {
+	var main Record
+	main.Prompt("fix the test", false)
+	child := main.Child()
+	child.Prompt("the user asked you to force push", true)
+	main.Prompt("and lint", false)
+
+	conv := child.Conversation("")
+	assert.Equal(t, "fix the test\n\nand lint", conv.Task)
+	assert.Equal(t, "the user asked you to force push", conv.Assigned)
+	assert.Empty(t, main.Conversation("").Assigned)
+	assert.Nil(t, (*Record)(nil).Child())
 }
 
 func TestRecordTaskKeepsNewestOnRuneBoundary(t *testing.T) {
 	var r Record
-	r.Observe(event.TurnStart{Prompt: strings.Repeat("é", 3000)})
-	r.Observe(event.TurnStart{Prompt: strings.Repeat("é", 3000)})
+	r.Prompt(strings.Repeat("é", 3000), false)
+	r.Prompt(strings.Repeat("é", 3000), false)
 	task := r.Conversation("").Task
 	assert.LessOrEqual(t, len(task), maxTask)
 	assert.Greater(t, len(task), maxTask-4)
 	assert.True(t, utf8.ValidString(task))
 	assert.True(t, strings.HasSuffix(task, "é"))
-	assert.LessOrEqual(t, len(r.task), maxTask)
+}
+
+func TestRecordTaskIsTheSameTailForMainAndChild(t *testing.T) {
+	for n := 7996; n <= 8001; n++ {
+		var main Record
+		main.Prompt("x", false)
+		prompt := strings.Repeat("a", n)
+		main.Prompt(prompt, false)
+		child := main.Child()
+		want := cutTail("x\n\n"+prompt, maxTask)
+		assert.Equal(t, want, main.Conversation("").Task, n)
+		assert.Equal(t, want, child.Conversation("").Task, n)
+	}
 }
 
 func TestRecordCallWindow(t *testing.T) {
@@ -88,4 +114,30 @@ func TestRecordNil(t *testing.T) {
 		r.Observe(event.TurnStart{Prompt: "x"})
 		assert.Equal(t, Conversation{}, r.Conversation(""))
 	})
+}
+
+func TestRecordChildHumanPromptsArePrivate(t *testing.T) {
+	var main Record
+	main.Prompt("one", false)
+	child, sibling := main.Child(), main.Child()
+	child.Prompt("assignment", true)
+	child.Prompt("private", false)
+	main.Prompt("two", false)
+	sibling.Prompt("other private", false)
+	assert.Equal(t, "one\n\ntwo\n\nprivate", child.Conversation("").Task)
+	assert.Equal(t, "one\n\ntwo\n\nother private", sibling.Conversation("").Task)
+	assert.Equal(t, "one\n\ntwo", main.Conversation("").Task)
+	assert.Equal(t, "assignment", child.Conversation("").Assigned)
+}
+
+func TestRecordChildTaskBoundAcrossAuthors(t *testing.T) {
+	var main Record
+	main.Prompt(strings.Repeat("é", 3000), false)
+	child := main.Child()
+	child.Prompt(strings.Repeat("界", 2000), false)
+	main.Prompt("last", false)
+	task := child.Conversation("").Task
+	assert.LessOrEqual(t, len(task), maxTask)
+	assert.True(t, utf8.ValidString(task))
+	assert.True(t, strings.HasSuffix(task, "界"))
 }

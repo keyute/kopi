@@ -17,8 +17,10 @@ const (
 
 // Conversation is what a review is told about the session.
 type Conversation struct {
-	Task    string
-	History []Call
+	// Task is what the human asked for. Assigned is what another agent told the
+	// session to do; "" for the main session.
+	Task, Assigned string
+	History        []Call
 }
 
 // Call is a tool call as the review sees it.
@@ -34,9 +36,20 @@ type recorded struct {
 
 // Record keeps a session's prompts and recent tool calls for its reviews.
 type Record struct {
-	mu    sync.Mutex
-	task  string
-	calls []recorded
+	mu sync.Mutex
+	// human is the main session's record for a child session.
+	human          *Record
+	task, assigned string
+	calls          []recorded
+}
+
+// Child returns the record of a session that another agent prompts on behalf
+// of r's session.
+func (r *Record) Child() *Record {
+	if r == nil {
+		return nil
+	}
+	return &Record{human: r}
 }
 
 // Observe takes in the events a review needs; the rest are ignored.
@@ -45,12 +58,6 @@ func (r *Record) Observe(ev event.Event) {
 		return
 	}
 	switch e := ev.(type) {
-	case event.TurnStart:
-		if e.Prompt != "" {
-			r.addTask(e.Prompt)
-		}
-	case event.UserMessage:
-		r.addTask(e.Text)
 	case event.ToolStart:
 		r.addCall(recorded{id: e.CallID, Call: Call{Tool: e.Name, Args: cutHead(e.Args, maxArgs)}})
 	case event.ToolEnd:
@@ -66,7 +73,15 @@ func (r *Record) Conversation(exclude string) Conversation {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conv := Conversation{Task: r.task}
+	conv := Conversation{Task: r.task, Assigned: r.assigned}
+	if r.human != nil {
+		r.human.mu.Lock()
+		conv.Task = r.human.task
+		r.human.mu.Unlock()
+		if r.task != "" {
+			conv.Task = appendTail(conv.Task, r.task)
+		}
+	}
 	skip := -1
 	for i := len(r.calls) - 1; i >= 0; i-- {
 		if r.calls[i].id == exclude {
@@ -85,13 +100,25 @@ func (r *Record) Conversation(exclude string) Conversation {
 	return conv
 }
 
-func (r *Record) addTask(text string) {
+// Prompt records one delivered prompt with its author.
+func (r *Record) Prompt(text string, fromAgent bool) {
+	if r == nil || text == "" {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.task != "" {
-		r.task += "\n\n"
+	if fromAgent {
+		r.assigned = appendTail(r.assigned, text)
+		return
 	}
-	r.task = cutTail(r.task+text, maxTask)
+	r.task = appendTail(r.task, text)
+}
+
+func appendTail(s, text string) string {
+	if s != "" {
+		s += "\n\n"
+	}
+	return cutTail(s+text, maxTask)
 }
 
 func (r *Record) addCall(c recorded) {

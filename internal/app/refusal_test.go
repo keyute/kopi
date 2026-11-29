@@ -24,7 +24,7 @@ func gateError(t *testing.T, plan bool, args string, rules policy.Source, approv
 	}
 	specs := map[string]policy.ToolSpec{
 		"Shell": {Capability: policy.Exec},
-		"Box":   {Capability: policy.Exec, Sandboxed: true, PlanSandboxed: true, Unsandboxed: optOut},
+		"Box":   {Capability: policy.Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true, Unsandboxed: optOut},
 		"Edit":  {Capability: policy.Write},
 	}
 	r, err := policy.NewRules(t.TempDir(), t.TempDir(), specs, rules)
@@ -73,8 +73,6 @@ func TestClassifyGateErrors(t *testing.T) {
 			return gateError(t, false, "", policy.Source{Name: "config", Deny: []string{"Shell"}}, nil, nil)
 		}, event.EndDenied, "denied by rule Shell (config)", ""},
 		{"plan mode", "Edit", func(t *testing.T) error { return gateError(t, true, "edit", none, nil, nil) }, event.EndDenied, "denied · plan mode", ""},
-		{"plan mode without the sandbox", "Shell", func(t *testing.T) error { return gateError(t, true, "", none, nil, nil) }, event.EndDenied, "denied · plan mode needs the sandbox, which is off or unavailable", ""},
-		{"plan mode unsandboxed", "Box", func(t *testing.T) error { return gateError(t, true, "box", none, nil, nil) }, event.EndDenied, "denied · plan mode never runs a command outside the sandbox", ""},
 		{"nil approver", "Shell", func(t *testing.T) error { return gateError(t, false, "", none, nil, nil) }, event.EndDenied, "denied · this run cannot ask for approval", ""},
 		{"ask rule and nil approver", "Shell", func(t *testing.T) error {
 			return gateError(t, false, "", policy.Source{Name: "config", Ask: []string{"Shell"}}, nil, nil)
@@ -129,12 +127,10 @@ func TestClassifyRevokedGrant(t *testing.T) {
 	assert.Empty(t, body)
 }
 
-// The Bash tool's own plan-mode refusals, which the gate does not produce.
+// A tool's own refusal, which the gate does not produce.
 func TestClassifyToolDenials(t *testing.T) {
 	for text, summary := range map[string]string{
-		"failed to run command: an unsandboxed command runs only in execute mode: " + policy.ErrDenied.Error():                            "denied · plan mode never runs a command outside the sandbox",
-		"failed to run command: plan mode runs commands only in the OS sandbox, which is off or unavailable: " + policy.ErrDenied.Error(): "denied · plan mode needs the sandbox, which is off or unavailable",
-		"failed to run command: something else: " + policy.ErrDenied.Error():                                                              "denied",
+		"failed to run command: something else: " + policy.ErrDenied.Error(): "denied",
 	} {
 		kind, got, _ := classify("Bash", text)
 		assert.Equal(t, event.EndDenied, kind)

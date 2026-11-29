@@ -78,11 +78,6 @@ func TestPlanDeniesNonReadBeforeRules(t *testing.T) {
 		err := g.Before(t.Context(), "c1", tool, pathArgs("/x"))
 		require.ErrorIs(t, err, ErrDenied)
 		assert.Contains(t, err.Error(), `tool "`+tool+`" needs execute mode; the session is in plan mode`)
-		if tool == "Bash" {
-			assert.Contains(t, err.Error(), "runs only in the OS sandbox, which is off or unavailable")
-		} else {
-			assert.NotContains(t, err.Error(), "sandbox")
-		}
 	}
 	assert.Empty(t, f.reqs)
 }
@@ -135,7 +130,7 @@ func TestDefaultAsks(t *testing.T) {
 		a.EnterExecute()
 		args := pathArgs("/x")
 		require.NoError(t, g.Before(t.Context(), "c1", tc.tool, args))
-		assert.Equal(t, []Request{{CallID: "c1", Tool: tc.tool, Args: args, Edits: tc.edits}}, f.reqs)
+		assert.Equal(t, []Request{{CallID: "c1", Tool: tc.tool, Args: args, Edits: tc.edits, Mode: Execute}}, f.reqs)
 		assert.NoError(t, admitApproved(g, "c1", tc.tool))
 	}
 }
@@ -154,7 +149,7 @@ func sandboxedGate(t *testing.T, spec ToolSpec, approve Approver, src Source) (*
 
 var (
 	sandboxed     = ToolSpec{Capability: Exec, Sandboxed: true}
-	planSandboxed = ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true}
+	planSandboxed = ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true}
 )
 
 func TestSandboxedRunsWithoutAskingInExecute(t *testing.T) {
@@ -175,7 +170,7 @@ func TestSandboxedStillObeysRulesAndPlan(t *testing.T) {
 	a, g := sandboxedGate(t, sandboxed, f.approve, Source{Name: "config", Ask: []string{"Shell"}})
 	a.EnterExecute()
 	require.NoError(t, g.Before(t.Context(), "c1", "Shell", nil))
-	assert.Equal(t, []Request{{CallID: "c1", Tool: "Shell", Rule: "Shell (config)"}}, f.reqs)
+	assert.Equal(t, []Request{{CallID: "c1", Tool: "Shell", Rule: "Shell (config)", Mode: Execute}}, f.reqs)
 
 	f = &approver{answer: Allow}
 	a, g = sandboxedGate(t, sandboxed, f.approve, Source{Name: "config", Deny: []string{"Shell"}})
@@ -290,7 +285,7 @@ func TestAskRuleOffersNoEdits(t *testing.T) {
 	a.EnterExecute()
 	args := pathArgs(filepath.Join(d.ws, "db/q.sql"))
 	require.NoError(t, g.Before(t.Context(), "c1", "Edit", args))
-	assert.Equal(t, []Request{{CallID: "c1", Tool: "Edit", Args: args, Rule: "Edit(*.sql) (config)"}}, f.reqs)
+	assert.Equal(t, []Request{{CallID: "c1", Tool: "Edit", Args: args, Rule: "Edit(*.sql) (config)", Mode: Execute}}, f.reqs)
 }
 
 func TestAskRuleAppliesToRead(t *testing.T) {
@@ -641,7 +636,7 @@ func TestAskToolAsksWithNoRuleEvenForRead(t *testing.T) {
 	a, g := mcpGate(t, f.approve, Source{Name: "config"})
 	a.EnterExecute()
 	require.NoError(t, g.Before(t.Context(), "c2", "mcp__s__exec", nil))
-	assert.Equal(t, []Request{{CallID: "c2", Tool: "mcp__s__exec"}}, f.reqs)
+	assert.Equal(t, []Request{{CallID: "c2", Tool: "mcp__s__exec", Mode: Execute}}, f.reqs)
 	assert.NoError(t, admitApproved(g, "c2", "mcp__s__exec"))
 
 	_, g = mcpGate(t, nil, Source{Name: "config"})
@@ -817,7 +812,7 @@ func TestPlanFileFlagIsPartOfTheBoundTarget(t *testing.T) {
 }
 
 // optOutSpec is a sandboxed exec tool whose calls opt out with {"unsandboxed":true}.
-var optOutSpec = ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true, Unsandboxed: func(args json.RawMessage) bool {
+var optOutSpec = ToolSpec{Capability: Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true, Unsandboxed: func(args json.RawMessage) bool {
 	var a struct{ Unsandboxed bool }
 	_ = json.Unmarshal(args, &a)
 	return a.Unsandboxed
@@ -833,73 +828,82 @@ func admitArgs(g *Gate, id string, args json.RawMessage) error {
 	return err
 }
 
-func TestUnsandboxedCallIsRefusedInPlanBeforeRules(t *testing.T) {
-	f := &approver{answer: Allow}
-	_, g := sandboxedGate(t, optOutSpec, f.approve, Source{Name: "config", Allow: []string{"Shell"}})
+func TestUnsandboxedCallAsksInBothModes(t *testing.T) {
+	for _, mode := range []Mode{Plan, Execute} {
+		t.Run(mode.String(), func(t *testing.T) {
+			f := &approver{answer: Allow}
+			a, g := sandboxedGate(t, optOutSpec, f.approve, Source{Name: "config"})
+			if mode == Execute {
+				a.EnterExecute()
+			}
 
-	err := g.Before(t.Context(), "c1", "Shell", optOutCall)
-	require.ErrorIs(t, err, ErrDenied)
-	assert.Contains(t, err.Error(), `tool "Shell" needs execute mode; the session is in plan mode, where it never runs outside the OS sandbox`)
-	assert.Empty(t, f.reqs)
+			require.NoError(t, g.Before(t.Context(), "c1", "Shell", plainCall))
+			assert.Empty(t, f.reqs)
 
-	require.NoError(t, g.Before(t.Context(), "c2", "Shell", plainCall))
-	assert.NoError(t, admitArgs(g, "c2", plainCall))
-	assert.Empty(t, f.reqs)
+			require.NoError(t, g.Before(t.Context(), "c2", "Shell", optOutCall))
+			assert.Equal(t, []Request{{CallID: "c2", Tool: "Shell", Args: optOutCall, Mode: mode}}, f.reqs)
+			admitted, err := g.Admit("c2", "Shell", optOutCall, nil)
+			require.NoError(t, err)
+			assert.Equal(t, mode, admitted)
+		})
+	}
 }
 
-func TestUnsandboxedCallAsksInExecute(t *testing.T) {
-	f := &approver{answer: Allow}
-	a, g := sandboxedGate(t, optOutSpec, f.approve, Source{Name: "config"})
-	a.EnterExecute()
+func TestUnsandboxedCallObeysRulesInBothModes(t *testing.T) {
+	for _, mode := range []Mode{Plan, Execute} {
+		t.Run(mode.String(), func(t *testing.T) {
+			gate := func(src Source) (*approver, *Gate) {
+				f := &approver{answer: Allow}
+				a, g := sandboxedGate(t, optOutSpec, f.approve, src)
+				if mode == Execute {
+					a.EnterExecute()
+				}
+				return f, g
+			}
+			f, g := gate(Source{Name: "config", Allow: []string{"Shell"}})
+			require.NoError(t, g.Before(t.Context(), "c1", "Shell", optOutCall))
+			assert.Empty(t, f.reqs)
 
-	require.NoError(t, g.Before(t.Context(), "c1", "Shell", plainCall))
-	assert.Empty(t, f.reqs)
+			f, g = gate(Source{Name: "config", Deny: []string{"Shell"}})
+			err := g.Before(t.Context(), "c1", "Shell", optOutCall)
+			require.ErrorIs(t, err, ErrDenied)
+			assert.Contains(t, err.Error(), "Shell (config)")
+			assert.Empty(t, f.reqs)
 
-	require.NoError(t, g.Before(t.Context(), "c2", "Shell", optOutCall))
-	assert.Equal(t, []Request{{CallID: "c2", Tool: "Shell", Args: optOutCall}}, f.reqs)
-	mode, err := g.Admit("c2", "Shell", optOutCall, nil)
-	require.NoError(t, err)
-	assert.Equal(t, Execute, mode)
+			f, g = gate(Source{Name: "config", Ask: []string{"Shell"}})
+			require.NoError(t, g.Before(t.Context(), "c1", "Shell", optOutCall))
+			assert.Equal(t, []Request{{CallID: "c1", Tool: "Shell", Args: optOutCall, Rule: "Shell (config)", Mode: mode}}, f.reqs)
+		})
+	}
 }
 
-func TestUnsandboxedCallObeysRules(t *testing.T) {
-	f := &approver{answer: Allow}
-	a, g := sandboxedGate(t, optOutSpec, f.approve, Source{Name: "config", Allow: []string{"Shell"}})
-	a.EnterExecute()
-	require.NoError(t, g.Before(t.Context(), "c1", "Shell", optOutCall))
-	assert.Empty(t, f.reqs)
+func TestUnsandboxedCallWithoutApproverIsDeniedInBothModes(t *testing.T) {
+	for _, mode := range []Mode{Plan, Execute} {
+		t.Run(mode.String(), func(t *testing.T) {
+			a, g := sandboxedGate(t, optOutSpec, nil, Source{Name: "config"})
+			if mode == Execute {
+				a.EnterExecute()
+			}
 
-	a, g = sandboxedGate(t, optOutSpec, f.approve, Source{Name: "config", Deny: []string{"Shell"}})
-	a.EnterExecute()
-	err := g.Before(t.Context(), "c1", "Shell", optOutCall)
-	require.ErrorIs(t, err, ErrDenied)
-	assert.Contains(t, err.Error(), "Shell (config)")
-	assert.Empty(t, f.reqs)
+			err := g.Before(t.Context(), "c1", "Shell", optOutCall)
 
-	a, g = sandboxedGate(t, optOutSpec, f.approve, Source{Name: "config", Ask: []string{"Shell"}})
-	a.EnterExecute()
-	require.NoError(t, g.Before(t.Context(), "c1", "Shell", optOutCall))
-	assert.Equal(t, []Request{{CallID: "c1", Tool: "Shell", Args: optOutCall, Rule: "Shell (config)"}}, f.reqs)
-}
-
-func TestUnsandboxedCallWithoutApproverIsDenied(t *testing.T) {
-	a, g := sandboxedGate(t, optOutSpec, nil, Source{Name: "config"})
-	a.EnterExecute()
-
-	err := g.Before(t.Context(), "c1", "Shell", optOutCall)
-
-	require.ErrorIs(t, err, ErrDenied)
-	assert.Contains(t, err.Error(), `tool "Shell" needs approval and this run cannot ask for it`)
-	assert.NotContains(t, err.Error(), "add an allow rule")
+			require.ErrorIs(t, err, ErrDenied)
+			assert.Contains(t, err.Error(), `tool "Shell" needs approval and this run cannot ask for it`)
+			assert.NotContains(t, err.Error(), "add an allow rule")
+		})
+	}
 }
 
 func TestUnsandboxedGrantIsRevokedOnModeChange(t *testing.T) {
-	// Exec's generation check alone revokes these; TestAdmitRefusesAnUnsandboxedGrantInPlanWithAMatchingGeneration covers forCall in Admit.
 	a, g := sandboxedGate(t, optOutSpec, nil, Source{Name: "config", Allow: []string{"Shell"}})
 	a.EnterExecute()
 	require.NoError(t, g.Before(t.Context(), "c1", "Shell", optOutCall))
 	a.EnterPlan()
 	assert.ErrorIs(t, admitArgs(g, "c1", optOutCall), ErrRevoked)
+
+	require.NoError(t, g.Before(t.Context(), "c2", "Shell", optOutCall))
+	a.EnterExecute()
+	assert.ErrorIs(t, admitArgs(g, "c2", optOutCall), ErrRevoked)
 
 	var b *Authority
 	b, g = sandboxedGate(t, optOutSpec, func(context.Context, Request) (Decision, error) {
@@ -913,15 +917,34 @@ func TestUnsandboxedGrantIsRevokedOnModeChange(t *testing.T) {
 	assert.Equal(t, Plan, mode)
 }
 
-func TestAdmitRefusesAnUnsandboxedGrantInPlanWithAMatchingGeneration(t *testing.T) {
-	a, g := sandboxedGate(t, optOutSpec, nil, Source{Name: "config"})
-	_, gen, _ := a.Permits(optOutSpec)
-	g.grants["c1"] = grant{tool: "Shell", generation: gen, args: optOutCall}
+// In plan mode only PlanSandboxed lets a call run unasked.
+func TestPlanAdmittedAsksInPlanUnlessPlanSandboxed(t *testing.T) {
+	for name, spec := range map[string]ToolSpec{
+		"no sandbox":           {Capability: Exec, PlanAdmitted: true},
+		"execute sandbox only": {Capability: Exec, Sandboxed: true, PlanAdmitted: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &approver{answer: Allow}
+			_, g := sandboxedGate(t, spec, f.approve, Source{Name: "config"})
 
-	mode, err := g.Admit("c1", "Shell", optOutCall, nil)
+			require.NoError(t, g.Before(t.Context(), "c1", "Shell", nil))
 
-	assert.ErrorIs(t, err, ErrRevoked)
-	assert.Equal(t, Plan, mode)
+			assert.Equal(t, []Request{{CallID: "c1", Tool: "Shell"}}, f.reqs)
+			mode, err := g.Admit("c1", "Shell", nil, nil)
+			require.NoError(t, err)
+			assert.Equal(t, Plan, mode)
+		})
+	}
+}
+
+func TestPlanAdmittedGrantIsRevokedOnModeChange(t *testing.T) {
+	f := &approver{answer: Allow}
+	a, g := sandboxedGate(t, ToolSpec{Capability: Exec, PlanAdmitted: true}, f.approve, Source{Name: "config"})
+	require.NoError(t, g.Before(t.Context(), "c1", "Shell", nil))
+
+	a.EnterExecute()
+
+	assert.ErrorIs(t, admitApproved(g, "c1", "Shell"), ErrRevoked)
 }
 
 func TestUnsandboxedFlagIsPartOfTheBoundCall(t *testing.T) {

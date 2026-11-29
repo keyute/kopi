@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"strings"
 	"sync"
 )
 
@@ -26,14 +25,17 @@ type ToolSpec struct {
 	Capability Capability
 	// Target is nil for a tool that acts on no path.
 	Target func(args json.RawMessage) (Target, error)
-	// Sandboxed reports that the OS confines what a call can do, so a call no
-	// rule matches runs without asking.
+	// Sandboxed reports that the OS confines what a call can do, so in execute
+	// mode a call no rule matches runs without asking.
 	Sandboxed bool
 	// Ask makes calls ask by default whatever the capability.
 	Ask bool
 	// PlanSandboxed reports that in plan mode the OS keeps a call from writing
-	// the workspace, so plan mode admits it.
+	// the workspace, so in plan mode a call no rule matches runs without asking.
 	PlanSandboxed bool
+	// PlanAdmitted reports that plan mode admits the tool's calls; one the OS
+	// does not keep from writing the workspace then asks as in execute mode.
+	PlanAdmitted bool
 	// Unsandboxed reports that a call opts out of the OS sandbox; the gate then
 	// treats it as a call of a tool that has none. Nil for a tool with no such
 	// opt-out.
@@ -71,6 +73,8 @@ type Request struct {
 	// Review is the reviewer's answer when it sent the call to the human; nil
 	// otherwise.
 	Review *Review
+	// Mode is the session mode the call was judged under.
+	Mode Mode
 }
 
 // Decision is a human's answer to a Request.
@@ -98,6 +102,7 @@ type grant struct {
 	target     *Target
 	tool       string
 	generation uint64
+	reviewed   bool
 }
 
 // Gate checks each tool call twice: Before runs in the pre-dispatch hook for
@@ -171,7 +176,7 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 		return fmt.Errorf("tool %q: %w", tool, ErrUnknownTool)
 	}
 	spec, optOut := spec.forCall(args)
-	_, gen, permitted := g.authority.Permits(spec)
+	mode, gen, permitted := g.authority.Permits(spec)
 	var target *Target
 	var targetErr error
 	var planFile bool
@@ -186,18 +191,13 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 		}
 	}
 	if !permitted && !planFile {
-		if optOut {
-			return fmt.Errorf("tool %q needs execute mode; the session is in plan mode, where it never runs outside the OS sandbox: %w", tool, ErrDenied)
-		}
-		if spec.Capability == Exec && !strings.HasPrefix(tool, MCPPrefix) {
-			return fmt.Errorf("tool %q needs execute mode; the session is in plan mode, where it runs only in the OS sandbox, which is off or unavailable: %w", tool, ErrDenied)
-		}
 		return fmt.Errorf("tool %q needs execute mode; the session is in %s mode: %w", tool, Plan, ErrDenied)
 	}
 	if targetErr != nil {
 		return fmt.Errorf("failed to resolve the path of tool %q: %w", tool, targetErr)
 	}
-	req := Request{CallID: callID, Tool: tool, Args: bytes.Clone(args)}
+	req := Request{CallID: callID, Tool: tool, Args: bytes.Clone(args), Mode: mode}
+	wasReviewed := false
 	switch eff, rule, src := g.rules.decide(tool, target); eff {
 	case effectDeny:
 		return fmt.Errorf("tool %q is denied by rule %s (%s): %w", tool, rule, src, ErrDenied)
@@ -208,7 +208,11 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 		}
 	case effectAllow:
 	default:
-		if !planFile && (spec.Ask || spec.Capability != Read && !spec.Sandboxed && (spec.Capability != Write || !g.authority.EditsGranted())) {
+		confined := spec.Sandboxed
+		if mode == Plan {
+			confined = spec.PlanSandboxed
+		}
+		if !planFile && (spec.Ask || spec.Capability != Read && !confined && (spec.Capability != Write || !g.authority.EditsGranted())) {
 			req.Edits = spec.Capability == Write
 			allow := ""
 			if !optOut {
@@ -224,6 +228,7 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 				}
 			case spec.Capability == Write && !spec.Ask:
 			default:
+				wasReviewed = true
 				if err := g.reviewed(ctx, req, allow, note); err != nil {
 					return err
 				}
@@ -232,7 +237,7 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.grants[callID] = grant{tool: tool, generation: gen, args: args, target: target}
+	g.grants[callID] = grant{tool: tool, generation: gen, args: args, target: target, reviewed: wasReviewed}
 	return nil
 }
 
@@ -336,7 +341,7 @@ func (g *Gate) Admit(callID, tool string, args json.RawMessage, target *Target) 
 	}
 	spec, _ := known.forCall(args)
 	mode, gen, ok := g.authority.Permits(spec)
-	if (target == nil || !target.PlanFile) && (!ok || (spec.Capability.NeedsExecute() && gen != gr.generation)) {
+	if (target == nil || !target.PlanFile) && (!ok || ((spec.Capability.NeedsExecute() || gr.reviewed) && gen != gr.generation)) {
 		return Plan, fmt.Errorf("tool %q: the session mode changed after the call was approved: %w", tool, ErrRevoked)
 	}
 	return mode, nil

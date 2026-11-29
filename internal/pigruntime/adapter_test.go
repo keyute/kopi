@@ -221,7 +221,7 @@ func TestExecutePassesTheAdmittedModeToTheTool(t *testing.T) {
 		if want == policy.Execute {
 			authority.EnterExecute()
 		}
-		gate := policy.NewGate(authority, map[string]policy.ToolSpec{"Exec": {Capability: policy.Exec, Sandboxed: true, PlanSandboxed: true}}, nil, nil, nil)
+		gate := policy.NewGate(authority, map[string]policy.ToolSpec{"Exec": {Capability: policy.Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true}}, nil, nil, nil)
 		require.NoError(t, gate.Before(t.Context(), "call-1", "Exec", json.RawMessage(`{}`)))
 		got := make(chan policy.Mode, 1)
 		exec := tool.Tool{Name: "Exec", Capability: policy.Exec, Run: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (tool.Result, error) {

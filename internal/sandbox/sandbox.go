@@ -30,8 +30,11 @@ type Policy struct {
 	// enforces them.
 	DenyWriteNames []string
 	Network        bool
-	// Proxy, when set, is the only way commands reach the network. It
-	// conflicts with Network.
+	// LocalBinding lets commands listen on and connect to this machine's own
+	// addresses, loopback or not, while Network is off. Only macOS applies it:
+	// bwrap gives commands a private loopback already.
+	LocalBinding bool
+	// Proxy provides filtered network access and conflicts with Network.
 	Proxy *Proxy
 }
 
@@ -133,8 +136,7 @@ func checkHelper(policies []Policy) error {
 	return nil
 }
 
-// FiltersNetwork reports whether commands reach the network only through the
-// policy's proxy.
+// FiltersNetwork reports whether commands have a filtering proxy.
 func (s *Sandbox) FiltersNetwork() bool { return s.proxy != nil }
 
 // Command returns the command that runs argv inside the sandbox. When err is
@@ -212,7 +214,9 @@ func (s *Sandbox) SetPolicy(p Policy) error {
 
 // listenLoopback listens on the same port on 127.0.0.1 and [::1]: Seatbelt's
 // localhost:<port> rule allows both, so the proxy must hold both or a foreign
-// service on the other address would be reachable.
+// service on the other address would be reachable. The rule allows the port on
+// the machine's other addresses too; the proxy leaves those, as listening
+// there would offer it to the network.
 func listenLoopback() (l4, l6 net.Listener, err error) {
 	for range loopbackAttempts {
 		l4, err = net.Listen("tcp4", "127.0.0.1:0")

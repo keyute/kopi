@@ -18,6 +18,7 @@ type Workspace struct {
 	CWD, UserHome, KopiHome string
 	AllowWrite, DenyRead    []string
 	Network                 bool
+	LocalBinding            bool
 	// Proxy, when set, is the only way commands reach the network. It
 	// conflicts with Network.
 	Proxy *Proxy
@@ -103,6 +104,7 @@ func workspacePolicy(w Workspace) Policy {
 		DenyWrite:      denyWrite,
 		DenyWriteNames: []string{policy.ProjectMCPFile},
 		Network:        w.Network,
+		LocalBinding:   w.LocalBinding,
 		Proxy:          w.Proxy,
 	}
 }

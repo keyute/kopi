@@ -83,7 +83,7 @@ func (a *Authority) enter(m Mode) uint64 {
 func (a *Authority) Permits(s ToolSpec) (Mode, uint64, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.mode, a.generation, !s.Capability.NeedsExecute() || s.PlanSandboxed || a.mode == Execute
+	return a.mode, a.generation, !s.Capability.NeedsExecute() || s.PlanAdmitted || a.mode == Execute
 }
 
 // GrantEdits records that the human allowed every later Write call no rule

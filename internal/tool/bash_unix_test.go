@@ -5,6 +5,7 @@ package tool
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -451,11 +452,32 @@ func TestForegroundBashCancelKillsCommand(t *testing.T) {
 	waitFor(t, dead, "the grandchild to die")
 }
 
-func TestBashDescribesTheProxy(t *testing.T) {
-	sh := proxyShell(t, t.TempDir())
+func TestBashDescriptionProxy(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		localBinding bool
+	}{
+		{"proxy only", false},
+		{"proxy and local binding", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			exe, err := os.Executable()
+			require.NoError(t, err)
+			proxy, err := sandbox.NewProxy([]string{"allowed.test"}, nil, []string{exe})
+			require.NoError(t, err)
+			sbs, err := sandbox.New(t.Context(), t.TempDir(), sandbox.Policy{Write: []string{dir}, Proxy: proxy, LocalBinding: tc.localBinding})
+			if errors.Is(err, sandbox.ErrUnavailable) {
+				t.Skip(err)
+			}
+			require.NoError(t, err)
+			sh := NewShell(dir, sbs[0])
 
-	tool := NewBash(sh, sh, nil, false, true)
+			tool := NewBash(sh, sh, nil, false, true)
 
-	assert.Contains(t, tool.Description, "may appear empty. The network is reachable only through the HTTP proxy named in HTTP_PROXY and HTTPS_PROXY, "+
-		"and only for hosts the user listed; the command's output then ends with the hosts the proxy refused.")
+			assert.Contains(t, tool.Description, "An HTTP proxy for hosts the user listed is named in HTTP_PROXY and HTTPS_PROXY; "+
+				"the command's output ends with the hosts the proxy refused.")
+			assert.NotContains(t, tool.Description, "network is reachable only")
+		})
+	}
 }

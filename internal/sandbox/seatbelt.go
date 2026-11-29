@@ -40,10 +40,23 @@ const openNetwork = `
 `
 
 // proxyNetwork follows networkPolicy when Proxy is set. Command defines PROXY
-// as localhost:<port> of that command's proxy listener, the only destination.
+// as localhost:<port> of that command's proxy listener.
+// Seatbelt's localhost is every address of this machine (see localNetwork), so
+// the port is allowed on addresses the proxy does not hold.
 const proxyNetwork = `
-; Kopi addition: outbound only to the filtering proxy's loopback port.
+; Kopi addition: outbound to the filtering proxy's port.
 (allow network-outbound (remote ip (param "PROXY")))
+`
+
+// localNetwork applies when LocalBinding is set and Network is not.
+// Seatbelt takes only * or localhost as a host, and localhost matches every
+// address of this machine and the any-address, so no rule confines this to
+// loopback. Addresses of other machines stay refused.
+const localNetwork = `
+; Kopi addition: this machine's own addresses, to listen and to connect.
+(allow network-bind (local ip "*:*"))
+(allow network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
 `
 
 // probe fails when sandbox-exec is missing or cannot apply a profile, as when
@@ -117,8 +130,16 @@ func seatbeltPrefix(p Policy, cache map[string][]string) []string {
 	switch {
 	case p.Network:
 		b.WriteString(networkPolicy + openNetwork)
-	case p.Proxy != nil:
-		b.WriteString(networkPolicy + proxyNetwork)
+	case p.Proxy != nil || p.LocalBinding:
+		if p.Proxy != nil {
+			b.WriteString(networkPolicy)
+		}
+		if p.LocalBinding {
+			b.WriteString(localNetwork)
+		}
+		if p.Proxy != nil {
+			b.WriteString(proxyNetwork)
+		}
 	}
 	b.WriteString(denyPolicy)
 	// Renaming an ancestor would move a protected path out from under its
