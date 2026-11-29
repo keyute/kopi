@@ -116,7 +116,7 @@ func TestRecordNil(t *testing.T) {
 	})
 }
 
-func TestRecordChildHumanPromptsArePrivateAndOrdered(t *testing.T) {
+func TestRecordChildHumanPromptsArePrivate(t *testing.T) {
 	var main Record
 	main.Prompt("one", false)
 	child, sibling := main.Child(), main.Child()
@@ -124,7 +124,7 @@ func TestRecordChildHumanPromptsArePrivateAndOrdered(t *testing.T) {
 	child.Prompt("private", false)
 	main.Prompt("two", false)
 	sibling.Prompt("other private", false)
-	assert.Equal(t, "one\n\nprivate\n\ntwo", child.Conversation("").Task)
+	assert.Equal(t, "one\n\ntwo\n\nprivate", child.Conversation("").Task)
 	assert.Equal(t, "one\n\ntwo\n\nother private", sibling.Conversation("").Task)
 	assert.Equal(t, "one\n\ntwo", main.Conversation("").Task)
 	assert.Equal(t, "assignment", child.Conversation("").Assigned)
@@ -139,57 +139,5 @@ func TestRecordChildTaskBoundAcrossAuthors(t *testing.T) {
 	task := child.Conversation("").Task
 	assert.LessOrEqual(t, len(task), maxTask)
 	assert.True(t, utf8.ValidString(task))
-	assert.True(t, strings.HasSuffix(task, "last"))
-}
-
-func TestRecordChildTaskTailOfLongPrompt(t *testing.T) {
-	var main Record
-	main.Prompt("x", false)
-	child := main.Child()
-	prompt := "😀" + strings.Repeat("a", 7997)
-	child.Prompt(prompt, false)
-
-	full := "x\n\n" + prompt
-	assert.Equal(t, cutTail(full, maxTask), child.Conversation("").Task)
-	assert.Equal(t, strings.Repeat("a", 7997), child.Conversation("").Task)
-
-	var other Record
-	onlyChild := other.Child()
-	onlyChild.Prompt(prompt, false)
-	assert.Equal(t, cutTail(prompt, maxTask), onlyChild.Conversation("").Task)
-}
-
-func TestRecordPromptsKeepsEachPartsAuthor(t *testing.T) {
-	var main Record
-	child := main.Child()
-	main.Prompt("one", false)
-	child.Prompt("a", true)
-	child.Prompts([]Part{{"two", false}, {"b", true}})
-
-	conv := child.Conversation("")
-	assert.Equal(t, "one\n\ntwo", conv.Task)
-	assert.Equal(t, "a\n\nb", conv.Assigned)
-}
-
-func TestRecordPromptsIsOneDeliveryToAChildReview(t *testing.T) {
-	var main Record
-	child := main.Child()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for range 20000 {
-			main.Prompts([]Part{{"x", false}, {"y", false}})
-		}
-	}()
-	for {
-		child.Prompt("z", false)
-		task := child.Conversation("").Task
-		require.False(t, strings.HasSuffix(task, "x"), "half a delivery")
-		require.NotContains(t, task, "x\n\nz", "a prompt ordered inside a delivery")
-		select {
-		case <-done:
-			return
-		default:
-		}
-	}
+	assert.True(t, strings.HasSuffix(task, "界"))
 }

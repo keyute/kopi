@@ -1,7 +1,6 @@
 package classifier
 
 import (
-	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -35,24 +34,13 @@ type recorded struct {
 	Call
 }
 
-type taskPart struct {
-	seq  uint64
-	text string
-}
-type taskClock struct {
-	sync.Mutex
-	next uint64
-}
-
 // Record keeps a session's prompts and recent tool calls for its reviews.
 type Record struct {
 	mu sync.Mutex
 	// human is the main session's record for a child session.
-	human    *Record
-	parts    []taskPart
-	assigned string
-	clock    *taskClock
-	calls    []recorded
+	human          *Record
+	task, assigned string
+	calls          []recorded
 }
 
 // Child returns the record of a session that another agent prompts on behalf
@@ -61,12 +49,7 @@ func (r *Record) Child() *Record {
 	if r == nil {
 		return nil
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.clock == nil {
-		r.clock = &taskClock{}
-	}
-	return &Record{human: r, clock: r.clock}
+	return &Record{human: r}
 }
 
 // Observe takes in the events a review needs; the rest are ignored.
@@ -90,19 +73,15 @@ func (r *Record) Conversation(exclude string) Conversation {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conv := Conversation{Assigned: r.assigned}
-	parts := r.parts
+	conv := Conversation{Task: r.task, Assigned: r.assigned}
 	if r.human != nil {
 		r.human.mu.Lock()
-		parts = append(append([]taskPart(nil), r.human.parts...), r.parts...)
+		conv.Task = r.human.task
 		r.human.mu.Unlock()
-		sort.Slice(parts, func(i, j int) bool { return parts[i].seq < parts[j].seq })
+		if r.task != "" {
+			conv.Task = appendTail(conv.Task, r.task)
+		}
 	}
-	var texts []string
-	for _, p := range parts {
-		texts = append(texts, p.text)
-	}
-	conv.Task = cutTail(strings.Join(texts, "\n\n"), maxTask)
 	skip := -1
 	for i := len(r.calls) - 1; i >= 0; i-- {
 		if r.calls[i].id == exclude {
@@ -121,55 +100,25 @@ func (r *Record) Conversation(exclude string) Conversation {
 	return conv
 }
 
-// Part is one prompt of a delivery, with its author.
-type Part struct {
-	Text      string
-	FromAgent bool
-}
-
 // Prompt records one delivered prompt with its author.
 func (r *Record) Prompt(text string, fromAgent bool) {
-	r.Prompts([]Part{{text, fromAgent}})
-}
-
-// Prompts records the prompts delivered as one message, each with its author. A
-// review sees all of them or none.
-func (r *Record) Prompts(ps []Part) {
-	if r == nil {
+	if r == nil || text == "" {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.clock == nil {
-		r.clock = &taskClock{}
+	if fromAgent {
+		r.assigned = appendTail(r.assigned, text)
+		return
 	}
-	// One hold keeps another record's prompt from being ordered inside this delivery.
-	r.clock.Lock()
-	defer r.clock.Unlock()
-	for _, p := range ps {
-		if p.Text == "" {
-			continue
-		}
-		if p.FromAgent {
-			if r.assigned != "" {
-				r.assigned += "\n\n"
-			}
-			r.assigned = cutTail(r.assigned+p.Text, maxTask)
-			continue
-		}
-		r.clock.next++
-		start := max(0, len(p.Text)-maxTask)
-		r.parts = append(r.parts, taskPart{r.clock.next, strings.Clone(p.Text[start:])})
+	r.task = appendTail(r.task, text)
+}
+
+func appendTail(s, text string) string {
+	if s != "" {
+		s += "\n\n"
 	}
-	// The kept prompts fill the window by themselves, so no review reads past them.
-	size := 0
-	for i := len(r.parts) - 1; i >= 0; i-- {
-		size += len(r.parts[i].text)
-		if size >= maxTask {
-			r.parts = r.parts[i:]
-			break
-		}
-	}
+	return cutTail(s+text, maxTask)
 }
 
 func (r *Record) addCall(c recorded) {
@@ -205,7 +154,10 @@ func cutHead(s string, n int) string {
 
 // cutTail keeps the last n bytes of s, starting on a rune boundary.
 func cutTail(s string, n int) string {
-	i := max(0, len(s)-n)
+	if len(s) <= n {
+		return s
+	}
+	i := len(s) - n
 	for i < len(s) && !utf8.RuneStart(s[i]) {
 		i++
 	}

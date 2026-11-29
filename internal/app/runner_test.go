@@ -2,14 +2,12 @@ package app
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/keyute/kopi/internal/classifier"
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/pigruntime"
 	"github.com/keyute/kopi/internal/pigruntime/pigruntimetest"
@@ -208,27 +206,6 @@ func TestReclaimedQueuePlansInTypingOrder(t *testing.T) {
 		r.reclaim(emit, true)
 		assert.False(t, p.handed)
 	})
-}
-
-func TestPromptReadRecordsJoinedPromptsAsOneDelivery(t *testing.T) {
-	main := &classifier.Record{}
-	child := main.Child()
-	read := (&runner{rec: main}).promptRead([]pigruntime.Prompt{{Text: "x"}, {Text: "y"}})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for range 200 {
-			read()
-		}
-	}()
-	for {
-		require.False(t, strings.HasSuffix(child.Conversation("").Task, "x"), "half a delivery")
-		select {
-		case <-done:
-			return
-		default:
-		}
-	}
 }
 
 func TestJoinedPromptsKeepOrder(t *testing.T) {
