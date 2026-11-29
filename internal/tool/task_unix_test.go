@@ -118,6 +118,69 @@ func TestTasksDetachMovesCommand(t *testing.T) {
 	assert.Equal(t, "hi\n", end.Output)
 }
 
+func TestTasksRunActsWhileOutputCallbackBlocks(t *testing.T) {
+	run := func(ctx context.Context, m *Tasks, command string, output func(string)) <-chan runResult {
+		ch := make(chan runResult, 1)
+		sh := NewShell(t.TempDir(), nil)
+		go func() {
+			out, moved, err := m.Run(ctx, sh, command, 0, output)
+			ch <- runResult{out, moved, err}
+		}()
+		return ch
+	}
+	blocking := func() (output func(string), entered <-chan struct{}, release func()) {
+		enteredCh, releaseCh := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		output = func(string) {
+			once.Do(func() {
+				close(enteredCh)
+				<-releaseCh
+			})
+		}
+		return output, enteredCh, sync.OnceFunc(func() { close(releaseCh) })
+	}
+
+	t.Run("cancel", func(t *testing.T) {
+		m, _ := newTasks(t)
+		command, started, dead := holdFIFO(t, t.TempDir())
+		output, entered, release := blocking()
+		defer release()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		result := run(ctx, m, "echo first; "+command, output)
+		waitFor(t, started, "the command to start")
+		waitFor(t, entered, "the output callback")
+
+		cancel()
+		waitFor(t, dead, "the command to die")
+		release()
+
+		r := waitResult(t, result)
+		require.ErrorIs(t, r.err, context.Canceled)
+		assert.Equal(t, Moved{}, r.moved)
+	})
+
+	t.Run("detach", func(t *testing.T) {
+		m, events := newTasks(t)
+		fifo := mkfifo(t, t.TempDir(), "in")
+		output, entered, release := blocking()
+		defer release()
+		result := run(t.Context(), m, "echo first; read x <'"+fifo+"'", output)
+		writer := openWriter(t, fifo)
+		waitFor(t, entered, "the output callback")
+
+		require.True(t, m.Detach())
+		assert.Equal(t, TaskRunning, nextEvent(t, events).Status)
+		writeLine(t, writer, "go\n")
+		assert.Equal(t, TaskCompleted, nextEvent(t, events).Status)
+		release()
+
+		r := waitResult(t, result)
+		require.NoError(t, r.err)
+		assert.Equal(t, Moved{ID: "t1"}, r.moved)
+	})
+}
+
 // waitAsync runs l.Wait without a timeout in the background.
 func waitAsync(ctx context.Context, l *Live) <-chan Moved {
 	ch := make(chan Moved, 1)

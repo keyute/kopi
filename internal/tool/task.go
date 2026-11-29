@@ -177,13 +177,14 @@ func (m *Tasks) Start(ctx context.Context, sh *Shell, command string) (TaskInfo,
 // Detach, the command keeps running as a background task and Run returns where
 // it went.
 // A cancel of ctx kills the command only while it is in the foreground.
+// output is called until Run returns and must not block.
 func (m *Tasks) Run(ctx context.Context, sh *Shell, command string, timeout time.Duration, output func(string)) (string, Moved, error) {
 	l, err := m.Begin(ctx, sh, command)
 	if err != nil {
 		return "", Moved{}, err
 	}
-	stop := l.t.p.out.follow(output)
-	if moved := l.wait(ctx, timeout, stop); moved.ID != "" {
+	defer l.t.p.out.follow(output)()
+	if moved := l.Wait(ctx, timeout); moved.ID != "" {
 		return "", moved, nil
 	}
 	out, err := l.t.p.result()
@@ -227,10 +228,6 @@ func (m *Tasks) Begin(ctx context.Context, sh *Shell, command string) (*Live, er
 // command now runs as a background task; the zero Moved means it ended, and Info
 // describes it. A stopped command is never moved.
 func (l *Live) Wait(ctx context.Context, timeout time.Duration) Moved {
-	return l.wait(ctx, timeout, nil)
-}
-
-func (l *Live) wait(ctx context.Context, timeout time.Duration, stop func()) Moved {
 	m, t := l.m, l.t
 	p := t.p
 	var timeoutC <-chan time.Time
@@ -247,9 +244,6 @@ func (l *Live) wait(ctx context.Context, timeout time.Duration, stop func()) Mov
 		timedOut = true
 	case <-ctx.Done():
 		canceled = true
-	}
-	if stop != nil {
-		stop()
 	}
 	m.mu.Lock()
 	detach, stopped := t.detached, t.stopped

@@ -736,6 +736,17 @@ func TestBodyTextDropsTrailingWhitespaceOnlyLines(t *testing.T) {
 	}
 }
 
+func TestBodyTextStripsEscapeSequencesBeforeCarriageReturns(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"diagnostic\r\x1b[0m\n", "diagnostic"},
+		{"old\r\x1b[2Knew\n", "new"},
+		{"10%\r50%\r100%\n", "100%"},
+		{"first\n\n\x1b[31mlast\x1b[0m\r\n", "first\n\nlast"},
+	} {
+		assert.Equal(t, tc.want, bodyText(tc.input), tc.input)
+	}
+}
+
 func TestBashTailDropsTrailingWhitespaceOnlyLines(t *testing.T) {
 	output := "first\n\nlast diagnostic\n" + strings.Repeat(" \t\n", 6)
 	tr, c, f := liveTranscript(goTest("a"), event.ToolBegan{CallID: "a", At: t0}, event.ToolOutput{CallID: "a", Text: output})

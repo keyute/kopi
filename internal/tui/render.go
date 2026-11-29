@@ -448,11 +448,12 @@ func bodyLines(text string, style lipgloss.Style, width int) []line {
 	return plain(hang("", style, text, style, width))
 }
 
-// bodyText prepares a command's output for drawing: a carriage return redraws
-// its line, so a line keeps only what follows its last one. Blank lines at the
-// end are dropped.
+// bodyText prepares a command's output for drawing: escape sequences go first,
+// since one after a carriage return is not the redrawn text, then a carriage
+// return redraws its line, so a line keeps only what follows its last one.
+// Blank lines at the end are dropped.
 func bodyText(body string) string {
-	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	lines := strings.Split(strings.ReplaceAll(ansi.Strip(body), "\r\n", "\n"), "\n")
 	for i, l := range lines {
 		l = strings.TrimRight(l, "\r")
 		lines[i] = l[strings.LastIndex(l, "\r")+1:]
