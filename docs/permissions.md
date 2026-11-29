@@ -117,6 +117,7 @@ With `classifier.enabled`:
   - its last 20 tool calls with their arguments (each cut to 2,000 bytes) and whether each failed
   - the call under review
   - the session's mode
+  - your `sandbox.denyRead` paths, as full paths: their names, not their contents
 - It is not sent the model's text, tool output or the text of skills a prompt loads.
 - A review is up to two requests, each limited to 30 seconds: one at the lowest reasoning level the model supports and, unless that allows the call, one at medium whose answer stands.
 
@@ -149,7 +150,7 @@ The classifier is told to:
   - in sandbox paths, at start on macOS and before each command on Linux
 - A call waiting for your answer when a directory is added is judged by the earlier rules. A file call waiting when its directory is removed with [`/remove-dir`](usage.md#commands) is refused when it runs (`path is outside the workspace`), unless the path lies in the start directory or another added directory.
 - A preview needs 3 or more rows to scroll; on a shorter screen the rest is unreachable.
-- With `classifier.enabled`, your prompts, the prompts one agent gives another, recent tool-call arguments and the call under review go to `classifier.model`'s provider. The classifier can be wrong either way, and a review can hold the turn for up to a minute.
+- With `classifier.enabled`, your prompts, the prompts one agent gives another, recent tool-call arguments, the call under review and your `sandbox.denyRead` paths go to `classifier.model`'s provider. The classifier can be wrong either way, and a review can hold the turn for up to a minute.
 
 ## Not implemented
 
