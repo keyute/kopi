@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
@@ -68,7 +70,13 @@ func (a *dirDialog) lines(width int, th theme) []line {
 	}
 	say("The answer is saved. When Kopi starts in this folder it also covers:")
 	entry := func(prefix, text string) {
-		out = append(out, untrustedLines("  "+prefix, text, muted, width)...)
+		pw := len(prefix)
+		rows := styled(wrapLines(oneLine(text), width-2-pw), muted)
+		rows = prefixed(muted, prefix, strings.Repeat(" ", pw), rows, true)
+		for _, r := range shift(rows, 2) {
+			r.text = "  " + r.text
+			out = append(out, r)
+		}
 	}
 	for _, sv := range a.req.Servers {
 		entry("MCP server ", sv)

@@ -3,7 +3,9 @@ package tool
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 // argValue is a decoded JSON value that keeps the order and repeats of the
@@ -77,11 +79,16 @@ func (v argValue) scalarText() string {
 	return v.text
 }
 
+// argName is name as a label: quoted unless it is plain, so a name cannot
+// draw as a nested member, a list item or a label and value.
 func argName(name string) string {
-	if name == "" {
-		return `""`
+	plain := name != "" && !strings.HasPrefix(name, "-") && !strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.IsSpace(r) || !unicode.IsGraphic(r) || r == ':' || r == '"'
+	})
+	if plain {
+		return name
 	}
-	return name
+	return strconv.Quote(name)
 }
 
 // ArgsPreview is a call's arguments as labelled lines for a person: one per

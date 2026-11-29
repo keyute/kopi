@@ -39,6 +39,17 @@ func TestArgsPreview(t *testing.T) {
 		{"duplicate and empty name", `{"a":1,"a":2,"":3}`, []PreviewLine{
 			{Label: "a:", Text: "1"}, {Label: "a:", Text: "2"}, {Label: `"":`, Text: "3"},
 		}},
+		{"names that would read as structure", `{"options":{"force":true},"  dry_run":true,"- login":1,"a: b":2,"":3,"\"\"":4,"file_path":5,"dry-run":6}`, []PreviewLine{
+			{Label: "options:"},
+			{Depth: 1, Label: "force:", Text: "true"},
+			{Label: `"  dry_run":`, Text: "true"},
+			{Label: `"- login":`, Text: "1"},
+			{Label: `"a: b":`, Text: "2"},
+			{Label: `"":`, Text: "3"},
+			{Label: `"\"\"":`, Text: "4"},
+			{Label: "file_path:", Text: "5"},
+			{Label: "dry-run:", Text: "6"},
+		}},
 		{"nested arrays", `{"m":[[1,2],[],{}]}`, []PreviewLine{
 			{Label: "m:"},
 			{Depth: 1, Label: "-"},
