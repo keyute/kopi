@@ -32,12 +32,12 @@ type option struct {
 	fieldPrefix string
 	// detail is rows the caller rendered for width-2, drawn two columns in
 	// under the label's rows; a field below the label comes after them.
-	detail []string
+	detail []line
 	// drawn, when set, is the option as rows the caller rendered for the
 	// dialog's width, their first two cells blank, in place of the numbered
 	// label: the last is the choice, where the cursor goes, and those before it
 	// a heading. No digit picks it.
-	drawn []string
+	drawn []line
 }
 
 // dialog is a choice drawn in the composer's slot. It is drawn between two
@@ -47,7 +47,7 @@ type dialog struct {
 	// head is rows under the top rule that outlast the title: the question tabs.
 	head  []string
 	title string
-	body  []string // rendered at width-2; rows indents them
+	body  []line // rendered at width-2; lines indents them
 	// note is text, never key hints.
 	note string
 	// scrollHint is the first part of the hint row while the body or pane is
@@ -73,19 +73,35 @@ type dialog struct {
 	optionStarts []int
 	// scroll is the offset rows windows the body or pane from.
 	scroll scroller
+	// side is the preview beside the options as the last lines call drew it.
+	side side
+}
+
+// side is a preview beside the options, which is selected apart from them: the
+// dialog's rows that hold the box, from row at, each with the preview's spans
+// in place of the options' and a frame row with none. col is where the frames
+// start.
+type side struct {
+	rows    []line
+	at, col int
 }
 
 // pane is a framed preview: beside the options when list is set, else under
 // them. Without lines only the column for the options is kept.
 type pane struct {
-	lines []string
+	lines []line
 	// width is the widest line of any option's preview and most the most lines
 	// any has, so the frame keeps its width as the selection moves.
 	width, most int
 	list        int
 }
 
-// rows draws d between two rules within maxRows, never more. Below the rules:
+// rows is the text of lines.
+func (d *dialog) rows(width, maxRows, limit int, th theme) []string {
+	return texts(d.lines(width, maxRows, limit, th))
+}
+
+// lines draws d between two rules within maxRows, never more. Below the rules:
 // the head, the title, the body windowed from scroll, the note, a blank row,
 // the numbered options with the cursor on sel, the pane, a blank row and the
 // hint row: the scroll hint while the body or pane is cut, hints and notice,
@@ -101,23 +117,29 @@ type pane struct {
 // the rows go to the selected option's first row, the head, the rest of the
 // selected option, an "n of m" row, the title, note, hint row and blanks, and
 // then to the options around the selected one.
-func (d *dialog) rows(width, maxRows, limit int, th theme) []string {
-	d.areas, d.optionStarts = nil, nil
-	rule := fg(th.frame).Render(strings.Repeat("─", width))
+//
+// Each row records the cells that hold text; the gutter, cursor, rules, frame
+// and padding are decoration.
+func (d *dialog) lines(width, maxRows, limit int, th theme) []line {
+	d.areas, d.optionStarts, d.side = nil, nil, side{}
+	rule := line{text: fg(th.frame).Render(strings.Repeat("─", width))}
 	switch {
 	case maxRows <= 0:
 		return nil
 	case maxRows <= 2:
 		d.scroll = scroller{}
-		return slices.Repeat([]string{rule}, maxRows)
+		return slices.Repeat([]line{rule}, maxRows)
 	}
 	none := lipgloss.NewStyle()
 	s := &shape{width: width, col: width, rule: rule}
+	for _, h := range d.head {
+		s.head = append(s.head, inset(h, 2))
+	}
 	if d.pane != nil && d.pane.list > 0 {
 		s.col = d.pane.list
 	}
 	if d.title != "" {
-		s.title = hang("  ", none, d.title, fg(th.text).Bold(true), width)
+		s.title = hangLines("  ", none, d.title, fg(th.text).Bold(true), width)
 	}
 	s.opts = d.blocks(s.col, th)
 	scroll := d.scroll
@@ -128,13 +150,13 @@ func (d *dialog) rows(width, maxRows, limit int, th theme) []string {
 	if !cut || d.scrollHint == "" {
 		return rows
 	}
-	bare, areas, starts, scrolled := rows, d.areas, d.optionStarts, d.scroll
+	bare, areas, starts, scrolled, boxed := rows, d.areas, d.optionStarts, d.scroll, d.side
 	d.scroll = scroll
 	rows, cut = d.fit(s, row(d.scrollHint), maxRows, limit, th)
 	if !cut {
 		// The hint cost the body or pane its last row, so it would advertise
 		// nothing.
-		rows, d.areas, d.optionStarts, d.scroll = bare, areas, starts, scrolled
+		rows, d.areas, d.optionStarts, d.scroll, d.side = bare, areas, starts, scrolled, boxed
 	}
 	return rows
 }
@@ -143,14 +165,15 @@ func (d *dialog) rows(width, maxRows, limit int, th theme) []string {
 // height is applied.
 type shape struct {
 	width, col int
-	rule       string
-	title      []string
+	rule       line
+	head       []line
+	title      []line
 	opts       []optionBlock
 }
 
 // optionBlock is an option's rows without its field's, which go in at slot.at.
 type optionBlock struct {
-	rows []string
+	rows []line
 	slot fieldSlot
 }
 
@@ -171,7 +194,7 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 			if i == d.sel {
 				or.rows = slices.Clone(o.drawn)
 				last := len(or.rows) - 1
-				or.rows[last] = fg(th.accent).Render(cursorMark) + ansi.TruncateLeft(or.rows[last], lipgloss.Width(cursorMark), "")
+				or.rows[last].text = fg(th.accent).Render(cursorMark) + ansi.TruncateLeft(or.rows[last].text, lipgloss.Width(cursorMark), "")
 			}
 			continue
 		}
@@ -197,10 +220,11 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 			}
 		}
 		if !beside {
-			or.rows = hang(prefix, fg(th.accent), label, st, col)
+			or.rows = hangLines(prefix, fg(th.accent), label, st, col)
 		}
-		for _, r := range o.detail {
-			or.rows = append(or.rows, "  "+r)
+		for _, r := range shift(o.detail, 2) {
+			r.text = "  " + r.text
+			or.rows = append(or.rows, r)
 		}
 		switch {
 		case o.field == nil || beside:
@@ -215,10 +239,10 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 
 // fit draws d within maxRows with the given hint row parts, reporting whether
 // the body or pane is cut.
-func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]string, bool) {
+func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]line, bool) {
 	none := lipgloss.NewStyle()
-	d.areas, d.optionStarts = nil, make([]int, 0, len(s.opts)+1)
-	var noteRows, footRows []string
+	d.areas, d.optionStarts, d.side = nil, make([]int, 0, len(s.opts)+1), side{}
+	var noteRows, footRows []line
 	// gap is 1 when a blank row separates the options from the foot.
 	gap := 0
 	if d.note != "" {
@@ -226,7 +250,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 	}
 	switch {
 	case d.warn != "":
-		footRows = hang("  ", none, d.warn, fg(th.warning), s.width)
+		footRows = hangLines("  ", none, d.warn, fg(th.warning), s.width)
 	case len(hints) > 0 || d.notice != "":
 		footRows = hintRows("", hints, d.notice, s.width, th)
 	}
@@ -234,7 +258,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 	if len(footRows) > 0 && len(s.opts) > 0 {
 		gap = 1
 	}
-	above := 1 + len(d.head) + len(s.title) + len(noteRows) + 1
+	above := 1 + len(s.head) + len(s.title) + len(noteRows) + 1
 	fixed := above + gap + len(footRows) + 1
 	smallest, plain := fixed, 0
 	for _, o := range s.opts {
@@ -252,21 +276,22 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 		all, areas, starts = d.expand(s, 0, th)
 	}
 	rest := maxRows - fixed - len(all)
-	var body []string
+	var body []line
 	cut, windowed := false, false
 	if len(d.body) > 0 {
 		// The view follows the end until it is scrolled off it.
 		if d.tail && d.scroll.atEnd() {
 			d.scroll.off = len(d.body)
 		}
-		for _, r := range d.scroll.window(d.body, min(limit, rest), th) {
-			body = append(body, "  "+r)
+		body = shift(d.scroll.window(d.body, min(limit, rest), th), 2)
+		for i := range body {
+			body[i].text = "  " + body[i].text
 		}
 		cut, windowed = d.scroll.cut(), true
 	}
 	first := above + len(body)
 	n := len(all)
-	var under []string
+	var under, boxed []line
 	if p := d.pane; p != nil && len(p.lines) > 0 {
 		beside := p.list > 0
 		room := min(limit, maxRows-first-n-gap-len(footRows)-1-3)
@@ -277,7 +302,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 			cut, windowed = len(p.lines) > room, true
 			switch {
 			case !beside:
-				under = append([]string{""}, d.previewBox(p.lines, s.width-2, room, 2, th)...)
+				under = append([]line{blank()}, d.previewBox(p.lines, s.width-2, room, 2, th)...)
 			default:
 				cw := p.width
 				if p.most > room {
@@ -286,9 +311,14 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 				space := s.width - p.list - previewGap
 				for i, b := range d.previewBox(p.lines, min(max(cw+4, minPreviewBox), space), room, previewGap, th) {
 					if i == len(all) {
-						all = append(all, "")
+						all = append(all, line{})
 					}
-					all[i] += strings.Repeat(" ", max(0, p.list-ansi.StringWidth(all[i]))) + b
+					// An option row wider than the list pushes its box row right.
+					at := max(p.list, ansi.StringWidth(all[i].text))
+					all[i].text += strings.Repeat(" ", at-ansi.StringWidth(all[i].text)) + b.text
+					b = shiftLine(b, at)
+					b.text = all[i].text
+					boxed = append(boxed, b)
 				}
 			}
 		}
@@ -297,12 +327,12 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 		// A stale offset or cut would take page keys the transcript should get.
 		d.scroll = scroller{}
 	}
-	rows := make([]string, 0, first+len(all)+len(under)+gap+len(footRows)+1)
-	rows = append(append(append(append(rows, s.rule), d.head...), s.title...), body...)
-	rows = append(append(rows, noteRows...), "")
+	rows := make([]line, 0, first+len(all)+len(under)+gap+len(footRows)+1)
+	rows = append(append(append(append(rows, s.rule), s.head...), s.title...), body...)
+	rows = append(append(rows, noteRows...), blank())
 	rows = append(append(rows, all...), under...)
 	if gap == 1 {
-		rows = append(rows, "")
+		rows = append(rows, blank())
 	}
 	rows = append(append(rows, footRows...), s.rule)
 	for _, a := range areas {
@@ -312,6 +342,9 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 	for _, at := range starts {
 		d.optionStarts = append(d.optionStarts, first+at)
 	}
+	if len(boxed) > 0 {
+		d.side = side{rows: boxed, at: first, col: d.pane.list + previewGap}
+	}
 	return rows, cut
 }
 
@@ -319,8 +352,9 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 // for width, two columns in, breaking between parts and never inside one; a
 // part wider than a row is wrapped on words. All of it is dim but the key of
 // each hint, written "<key> to <verb>" as binding writes it, which is muted. A
-// hint holding " · " is still one hint; the notice is dim whole.
-func hintRows(text string, hints []string, notice string, width int, th theme) []string {
+// hint holding " · " is still one hint; the notice is dim whole. The text, the
+// hints and the notice are text; the two columns are not.
+func hintRows(text string, hints []string, notice string, width int, th theme) []line {
 	dim, muted := fg(th.dim), fg(th.muted)
 	var parts []string
 	if text = clean(text); text != "" {
@@ -352,10 +386,12 @@ func hintRows(text string, hints []string, notice string, width int, th theme) [
 		}
 	}
 	rows = append(rows, row)
-	var out []string
+	var out []line
 	for _, r := range rows {
-		for _, line := range strings.Split(lipgloss.Wrap(r, w, ""), "\n") {
-			out = append(out, "  "+line)
+		wrapped := spanned(ansi.Strip(r), strings.Split(lipgloss.Wrap(r, w, ""), "\n"))
+		for _, l := range shift(wrapped, 2) {
+			l.text = "  " + l.text
+			out = append(out, l)
 		}
 	}
 	return out
@@ -384,12 +420,12 @@ func isEmpty(s string) bool { return s == "" }
 // with none, only a field beside its label or selected shows, at one row. It
 // also gives the field areas and where each option starts, counted from the
 // first option row, the last start being the end of the options.
-func (d *dialog) expand(s *shape, room int, th theme) (all []string, areas []fieldArea, starts []int) {
+func (d *dialog) expand(s *shape, room int, th theme) (all []line, areas []fieldArea, starts []int) {
 	plain := 0
 	for _, o := range s.opts {
 		plain += len(o.rows)
 	}
-	all, starts = make([]string, 0, plain), make([]int, 0, len(s.opts)+1)
+	all, starts = make([]line, 0, plain), make([]int, 0, len(s.opts)+1)
 	for _, o := range s.opts {
 		starts = append(starts, len(all))
 		sl := o.slot
@@ -407,21 +443,29 @@ func (d *dialog) expand(s *shape, room int, th theme) (all []string, areas []fie
 // previewBox is lines in a frame bw wide, a column of padding inside each
 // side, with at most room rows of content, the markers of what is cut inside
 // it; every row is indented by indent.
-func (d *dialog) previewBox(lines []string, bw, room, indent int, th theme) []string {
+func (d *dialog) previewBox(lines []line, bw, room, indent int, th theme) []line {
 	inner := bw - 2
 	text := inner - 2
 	frame, pad := fg(th.frame), strings.Repeat(" ", indent)
 	bar := strings.Repeat("─", inner)
-	out := []string{pad + frame.Render("┌"+bar+"┐")}
+	out := []line{{text: pad + frame.Render("┌"+bar+"┐")}}
 	for _, l := range d.scroll.window(lines, room, th) {
-		l = ansi.Truncate(l, text, "")
-		out = append(out, pad+frame.Render("│")+" "+l+strings.Repeat(" ", text-ansi.StringWidth(l)+1)+frame.Render("│"))
+		switch {
+		case ansi.StringWidth(l.text) <= text:
+		case text >= 1:
+			l = cutPieces(l, text)[0]
+		default:
+			l = line{text: ansi.Truncate(l.text, text, "")}
+		}
+		row := shiftLine(l, indent+2)
+		row.text = pad + frame.Render("│") + " " + l.text + strings.Repeat(" ", text-ansi.StringWidth(l.text)+1) + frame.Render("│")
+		out = append(out, row)
 	}
-	return append(out, pad+frame.Render("└"+bar+"┘"))
+	return append(out, line{text: pad + frame.Render("└"+bar+"┘")})
 }
 
 // squeeze draws d within maxRows of 3 or more when its fixed rows do not fit.
-func (d *dialog) squeeze(s *shape, noteRows, footRows []string, gap, maxRows int, th theme) []string {
+func (d *dialog) squeeze(s *shape, noteRows, footRows []line, gap, maxRows int, th theme) []line {
 	d.scroll = scroller{}
 	all, areas, starts := d.expand(s, 0, th)
 	room := maxRows - 2
@@ -441,7 +485,7 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []string, gap, maxRows int
 	} else {
 		room -= len(all)
 	}
-	kh := take(len(d.head))
+	kh := take(len(s.head))
 	if overflow {
 		w += take(span - 1)
 		kept = w
@@ -455,7 +499,7 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []string, gap, maxRows int
 	if len(footRows) <= room {
 		kf = take(len(footRows))
 	}
-	blank, kg := take(1), take(gap)
+	kb, kg := take(1), take(gap)
 	start := 0
 	if overflow {
 		w += room
@@ -466,18 +510,22 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []string, gap, maxRows int
 		start = around(at, kept, w, len(all))
 	}
 
-	rows := append([]string{s.rule}, d.head[:kh]...)
+	rows := append([]line{s.rule}, s.head[:kh]...)
 	rows = append(append(rows, s.title[:kt]...), noteRows[:kn]...)
-	if blank == 1 {
-		rows = append(rows, "")
+	if kb == 1 {
+		rows = append(rows, blank())
 	}
 	first := len(rows)
 	rows = append(rows, all[start:start+w]...)
+	if start > 0 && w > 0 {
+		// The window may begin inside a wrapped row.
+		rows[first] = startsLine(rows[first])
+	}
 	if pos == 1 {
-		rows = append(rows, positionRow(d.sel, len(d.options), s.width, th))
+		rows = append(rows, inset(positionRow(d.sel, len(d.options), s.width, th), 2))
 	}
 	if kg == 1 {
-		rows = append(rows, "")
+		rows = append(rows, blank())
 	}
 	rows = append(append(rows, footRows[:kf]...), s.rule)
 
@@ -532,16 +580,18 @@ type fieldSlot struct {
 	tail string
 }
 
-func (s fieldSlot) rows(width, fieldMax int, th theme) []string {
+// rows are the field's rows. A row with the head starts its text at the label,
+// after the gutter; the others at indent.
+func (s fieldSlot) rows(width, fieldMax int, th theme) []line {
 	s.f.fieldStyle(th)
 	s.f.ta.MaxHeight = fieldMax
 	s.f.ta.SetWidth(width - s.indent)
 	if s.f.secret {
 		row := secretRow(s.f, width-s.indent, th)
 		if s.head != "" {
-			return []string{s.head + row}
+			return []line{inset(s.head+row, 2)}
 		}
-		return []string{strings.Repeat(" ", s.indent) + row}
+		return []line{inset(strings.Repeat(" ", s.indent)+row, s.indent)}
 	}
 	rows := strings.Split(s.f.ta.View(), "\n")
 	if s.tail != "" {
@@ -551,14 +601,17 @@ func (s fieldSlot) rows(width, fieldMax int, th theme) []string {
 		}
 		rows[len(rows)-1] += s.tail
 	}
+	out := make([]line, len(rows))
 	for i := range rows {
+		col := s.indent
 		if i == 0 && s.head != "" {
-			rows[i] = s.head + rows[i]
+			rows[i], col = s.head+rows[i], 2
 		} else {
 			rows[i] = strings.Repeat(" ", s.indent) + rows[i]
 		}
+		out[i] = inset(rows[i], col)
 	}
-	return rows
+	return out
 }
 
 // field is the selected option's field, nil when it has none.
@@ -665,8 +718,9 @@ func (s *scroller) atEnd() bool { return s.below == 0 && s.off >= s.last }
 func (s *scroller) page(n int) { s.off += n * s.visible }
 
 // window is lines within room rows from the offset; the last row counts the
-// lines left out below and, once scrolled, the first those above.
-func (s *scroller) window(lines []string, room int, th theme) []string {
+// lines left out below and, once scrolled, the first those above. The first
+// row after the count above starts a line.
+func (s *scroller) window(lines []line, room int, th theme) []line {
 	defer func() { s.last = s.off }()
 	s.below = 0
 	if room < 1 {
@@ -688,15 +742,38 @@ func (s *scroller) window(lines []string, room int, th theme) []string {
 	}
 	content = max(0, content)
 	s.below = len(lines) - s.off - content
-	var rows []string
+	var rows []line
 	if s.off > 0 {
-		rows = append(rows, fg(th.dim).Render(elided(s.off, "earlier")))
+		rows = append(rows, plain([]string{fg(th.dim).Render(elided(s.off, "earlier"))})...)
 	}
 	rows = append(rows, lines[s.off:s.off+content]...)
+	if s.off > 0 && content > 0 {
+		rows[1] = startsLine(rows[1])
+	}
 	if s.below > 0 {
-		rows = append(rows, fg(th.dim).Render(elided(s.below, "more")))
+		rows = append(rows, plain([]string{fg(th.dim).Render(elided(s.below, "more"))})...)
 	}
 	return rows[:min(len(rows), room)]
+}
+
+// inset is s with its text from col on, to the end of the row; a col past the
+// end gives an empty one there. An empty s is blank.
+func inset(s string, col int) line {
+	w := lipgloss.Width(s)
+	if w == 0 {
+		return blank()
+	}
+	return line{text: s, spans: []span{{from: min(col, w), to: w}}}
+}
+
+// startsLine is r as a row that starts a line; r is left as it was, being
+// shared with the cache of the prompt that drew it.
+func startsLine(r line) line {
+	if len(r.spans) > 0 {
+		r.spans = slices.Clone(r.spans)
+		r.spans[0].join = joinLine
+	}
+	return r
 }
 
 func elided(n int, what string) string {

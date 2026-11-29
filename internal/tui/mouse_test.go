@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/tool"
 )
 
 // reverseVideo is an SGR sequence that starts with reverse video.
@@ -331,9 +332,9 @@ func TestDialogPreviewRowsSelectAndCopy(t *testing.T) {
 		clicks, x, to int
 		want          string
 	}{
-		{"drag", 1, 2, 7, "- old"},
+		{"drag", 1, 2, 7, "old"},
 		{"double click", 2, 4, 4, "old"},
-		{"triple click", 3, 4, 4, "  - old"},
+		{"triple click", 3, 4, 4, "old"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := newTestModel(t, 60, 30)
@@ -361,7 +362,7 @@ func TestQueuedRowAndStatusLineCopy(t *testing.T) {
 	assert.True(t, m.sel.empty(), "the flash redraws the status line")
 
 	m.clip = &fakeClipboard{}
-	assertCopied(t, m, dragRow(m, 0, 3, rowOf(t, m, "❯ a")), "❯ a")
+	assertCopied(t, m, dragRow(m, 0, 3, rowOf(t, m, "❯ a")), "a")
 }
 
 func TestOneLiveSelection(t *testing.T) {
@@ -1228,4 +1229,145 @@ func TestDragOverTwoTablesKeepsThemApart(t *testing.T) {
 	cmd := dragBetween(m, 0, top, 39, rowWith(t, m, "└")+10)
 
 	assertCopied(t, m, cmd, "a\n1\nb\n2")
+}
+
+func TestDragOverAJSONPreviewCopiesItAsGiven(t *testing.T) {
+	m, _ := newTestModel(t, 40, 30)
+	json := []string{"{", `  "title": "x",`, `  "body": "a long body that wraps around it"`, "}"}
+	a := event.ApprovalRequested{Token: 1, CallID: "c1", Title: "github/create_issue"}
+	for _, l := range json {
+		a.Preview = append(a.Preview, tool.PreviewLine{Kind: tool.Context, Text: l})
+	}
+	send(m, event.TurnStart{}, a)
+	top, bottom := rowOf(t, m, "  {"), rowOf(t, m, "  }")
+	require.Greater(t, bottom-top, len(json)-1, "a value wraps")
+
+	cmd := dragBetween(m, 0, top, 39, bottom)
+
+	assertCopied(t, m, cmd, strings.Join(json, "\n"))
+}
+
+func TestDragOverTwoOptionRowsCopiesTheirLabels(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	send(m, event.TurnStart{}, editApproval())
+	first, second := rowOf(t, m, "❭ 1. Yes"), rowOf(t, m, "  2. Yes, allow all edits this session")
+
+	cmd := dragBetween(m, 0, first, 59, second)
+
+	assertCopied(t, m, cmd, "1. Yes\n2. Yes, allow all edits this session")
+}
+
+func TestDragOverABtwTableCopiesCellsTabSeparated(t *testing.T) {
+	m, _ := newTestModel(t, 40, 60)
+	asked(m, 1, "q")
+	send(m, event.SideQuestionEnded{ID: 1, Answer: "| name | value |\n|---|---|\n| a | 1 |"})
+	top, bottom := rowWith(t, m, "┌"), rowWith(t, m, "└")
+
+	cmd := dragBetween(m, 0, top, 39, bottom)
+
+	assertCopied(t, m, cmd, "name\tvalue\na\t1")
+}
+
+func TestDragInABtwTableCellCopiesItsText(t *testing.T) {
+	m, _ := newTestModel(t, 40, 60)
+	asked(m, 1, "q")
+	send(m, event.SideQuestionEnded{ID: 1, Answer: "| name | value |\n|---|---|\n| a | 1 |"})
+	row := rowWith(t, m, "│ name")
+	x := colOf(t, m, row, "value")
+
+	cmd := dragBetween(m, x, row, x+5, row)
+
+	assertCopied(t, m, cmd, "value")
+}
+
+// openPreviewQuestion shows a question whose first option has a code preview
+// beside the options. It returns the screen row and column of the box's top
+// left frame cell.
+func openPreviewQuestion(t *testing.T) (m *model, top, left int) {
+	t.Helper()
+	m, _ = openQuestion(t, previewQuestion("```go\nfunc main() {\n  run()\n}\n```")...)
+	top = rowWith(t, m, "┌")
+	return m, top, colOf(t, m, top, "┌")
+}
+
+func TestDragInAPreviewBesideTheOptionsCopiesOnlyThePreview(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, left+2, top+1, left+16, top+3)
+
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+	assert.Equal(t, regionPane, m.selIn)
+	assert.Equal(t, []int{top + 1, top + 2, top + 3}, reversedRows(m))
+}
+
+func TestDragOverTheOptionsBesideAPreviewCopiesOnlyTheLabels(t *testing.T) {
+	m, top, _ := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, 0, top, 69, top+3)
+
+	assertCopied(t, m, cmd, "1. Postgres\nabout Postgres\n2. SQLite\nabout SQLite")
+	assert.Equal(t, regionRows, m.selIn)
+}
+
+func TestDragFromAPreviewOutOfItStaysInIt(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, left+4, top+1, 0, top+1)
+	assertCopied(t, m, cmd, "fu")
+
+	m.clip = &fakeClipboard{}
+	cmd = dragBetween(m, left+2, top+1, left+2, top+20)
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+}
+
+func TestPressInAPreviewOnTheCustomFieldRowSelectsThePreview(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+	field := rowWith(t, m, "Type something.")
+	require.GreaterOrEqual(t, field, top)
+	require.LessOrEqual(t, field, top+4, "the field's row is within the box's rows")
+	d := questionOf(m).current()
+
+	pressAt(m, left+2, field)
+
+	assert.Equal(t, regionPane, m.drag.region)
+	assert.Zero(t, d.sel, "the dialog's selection stays")
+	cmd := dragBetween(m, left+2, field, left+2, top+1)
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+	assert.Zero(t, d.sel)
+}
+
+func TestPressOnAPreviewsFrameThenDragSelectsItsText(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, left, top+1, left+16, top+3)
+
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+}
+
+func TestPressBetweenTheOptionsAndAPreviewIsNotInIt(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	pressAt(m, left-1, top+1)
+
+	assert.Equal(t, regionRows, m.drag.region)
+}
+
+func TestDoubleClickAWordInAPreviewCopiesIt(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	pressAt(m, left+3, top+1)
+	releaseAt(m, left+3, top+1)
+	cmd := dragRow(m, left+3, left+3, top+1)
+
+	assertCopied(t, m, cmd, "func")
+}
+
+func TestDragOverAnApprovalsThreeOptionRowsCopiesTheLabelsAndTheFieldsText(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	send(m, event.TurnStart{}, editApproval())
+	first, third := rowOf(t, m, "❭ 1. Yes"), rowWith(t, m, "3. No")
+
+	cmd := dragBetween(m, 0, first, 59, third)
+
+	assertCopied(t, m, cmd, "1. Yes\n2. Yes, allow all edits this session\n3. No  What should change?")
 }

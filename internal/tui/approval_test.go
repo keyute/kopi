@@ -33,7 +33,7 @@ func TestApprovalRowsWithNonpositiveMaxRows(t *testing.T) {
 		t.Run(fmt.Sprint(maxRows), func(t *testing.T) {
 			a := event.ApprovalRequested{}
 			p := newApprovalDialog(&a, &km, mocha())
-			assert.Nil(t, p.dialog(40, mocha()).rows(40, maxRows, 10, mocha()))
+			assert.Nil(t, p.dialog(40, mocha()).lines(40, maxRows, 10, mocha()))
 		})
 	}
 }
@@ -103,14 +103,14 @@ func TestApprovalRowsScrollThePreview(t *testing.T) {
 func TestPreviewRowsHaveASignColumnOnlyWithSignedLines(t *testing.T) {
 	th := mocha()
 	context := []tool.PreviewLine{{Kind: tool.Context, Text: "ls -la"}, {Kind: tool.Context, Text: "pwd"}}
-	assert.Equal(t, []string{fg(th.muted).Render("ls -la"), fg(th.muted).Render("pwd")}, previewRows(context, 40, th))
+	assert.Equal(t, []string{fg(th.muted).Render("ls -la"), fg(th.muted).Render("pwd")}, texts(previewLines(context, 40, th)))
 
 	signed := append([]tool.PreviewLine{{Kind: tool.Removed, Text: "old"}, {Kind: tool.Added, Text: "new"}}, context[0])
 	assert.Equal(t, []string{
 		fg(th.error).Render("- ") + fg(th.error).Render("old"),
 		fg(th.success).Render("+ ") + fg(th.success).Render("new"),
 		fg(th.dim).Render("  ") + fg(th.dim).Render("ls -la"),
-	}, previewRows(signed, 40, th))
+	}, texts(previewLines(signed, 40, th)))
 }
 
 func TestApprovalRowsJoinTheHintToTheFootNotTheNote(t *testing.T) {
@@ -432,4 +432,15 @@ func TestApprovalRowsNoteTheClassifierReview(t *testing.T) {
 			assert.Equal(t, tt.note, strings.ReplaceAll(note, "   ", " "))
 		})
 	}
+}
+
+func TestApprovalBodyCarriesThePreviewSpans(t *testing.T) {
+	km := newKeyMap(config.DefaultKeys())
+	a := editApproval()
+	a.Preview = append(a.Preview, tool.PreviewLine{Kind: tool.Context, Text: "keep this line that wraps"})
+	p := newApprovalDialog(&a, &km, mocha())
+	body := p.dialog(14, mocha()).body
+
+	assert.Equal(t, [][]string{{"old"}, {"new"}, {"keep this"}, {"line that"}, {"wraps"}}, spanTexts(body), "the sign column is not text")
+	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace, joinSpace}, []join{body[0].spans[0].join, body[1].spans[0].join, body[2].spans[0].join, body[3].spans[0].join, body[4].spans[0].join})
 }

@@ -18,7 +18,8 @@ const multiClick = 400 * time.Millisecond
 // point is a place in the text. In the transcript it is an index into
 // the shown view's lines and a cell column; indices rather than screen rows keep a
 // selection on its text while the view scrolls. In the lower rows it is an
-// index into model.below and a cell column. In the composer it is a logical
+// index into model.below and a cell column, in a dialog's preview beside its
+// options an index into model.side. In the composer it is a logical
 // line and a rune index into it.
 type point struct{ line, col int }
 

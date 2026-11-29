@@ -63,9 +63,6 @@ func newMarkdown(width int, th theme) *markdown {
 	return &markdown{width: width, th: th, blocks: map[string]drawn{}}
 }
 
-// lines is rows as the text of each row.
-func (md *markdown) lines(key, text string) []string { return texts(md.rows(key, text)) }
-
 // rows draws the text of the assistant block keyed key; top-level blocks
 // are joined by a blank line where gap puts one.
 func (md *markdown) rows(key, text string) []line {

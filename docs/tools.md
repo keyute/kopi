@@ -167,6 +167,7 @@
 - Thinking shown while it streams, and a row while the model is still writing a call.
 - An exact line count past 15000 bytes of running output.
 - Holding a selection in the rows below the transcript.
+- Scrolling a dialog by dragging a selection to its edge.
 - Domain rules for `WebFetch`; domain filters, citation markers and other backends for `WebSearch` (an MCP server can provide one); PDF and image pages.
 - Typed questions for `AskUserQuestion` (yes/no, text only, number), questions in print mode, and MCP elicitation.
 - Clearing the context when a plan is approved, `/plan <task>`, a tool that lets the model enter plan mode, and plan approval in print mode.

@@ -71,8 +71,8 @@ func TestRenderStripsUntrustedTerminalControls(t *testing.T) {
 					assert.Equal(t, want, renderGroup(g, fold, time.Time{}, width, mocha(), callBody))
 				}
 			}
-			assert.Equal(t, shadedBox("❯ ", shade(mocha()), clean, nil, width, mocha()), shadedBox("❯ ", shade(mocha()), attack+clean, nil, width, mocha()))
-			assert.Equal(t, newMarkdown(width, theme{}).lines("", clean), newMarkdown(width, theme{}).lines("", attack+clean), "markdown drops terminal controls")
+			assert.Equal(t, texts(shadedLines("❯ ", shade(mocha()), clean, nil, width, mocha())), texts(shadedLines("❯ ", shade(mocha()), attack+clean, nil, width, mocha())))
+			assert.Equal(t, newMarkdown(width, theme{}).rows("", clean), newMarkdown(width, theme{}).rows("", attack+clean), "markdown drops terminal controls")
 		})
 	}
 }
@@ -914,8 +914,8 @@ func TestShadedBoxStylesSpansOnWrappedRows(t *testing.T) {
 	spans := func(text string) []app.Span { return app.Spans(text, set, true, false) }
 	text := "hello world /skill:a ultracode end"
 
-	flat := shadedBox("❯ ", shade(th), text, nil, 20, th)
-	got := shadedBox("❯ ", shade(th), text, spans, 20, th)
+	flat := texts(shadedLines("❯ ", shade(th), text, nil, 20, th))
+	got := texts(shadedLines("❯ ", shade(th), text, spans, 20, th))
 
 	require.Len(t, got, len(flat))
 	for i := range got {
@@ -1422,7 +1422,6 @@ func TestUserBoxSpansHoldThePrompt(t *testing.T) {
 	require.Len(t, rows, 7)
 	assert.Equal(t, [][]string{nil, {"hello world"}, {""}, {"second line"}, {"that wraps"}, {"around"}, nil}, spanTexts(rows), "the shaded rows above and below carry none")
 	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace, joinSpace}, []join{rows[1].spans[0].join, rows[2].spans[0].join, rows[3].spans[0].join, rows[4].spans[0].join, rows[5].spans[0].join})
-	assert.Equal(t, shadedBox("❯ ", shade(th), "hello", nil, 16, th), texts(shadedLines("❯ ", shade(th), "hello", nil, 16, th)))
 
 	c := event.UserCommand{Command: "ls", State: event.CommandExited, Exit: "exit 0"}
 	got := commandRows(c, commandOptions{Lines: 10}, 20, th)
@@ -1434,7 +1433,6 @@ func TestPreviewSpansSkipTheSignColumn(t *testing.T) {
 	pv := []tool.PreviewLine{{Kind: tool.Context, Text: "ctx"}, {Kind: tool.Removed, Text: "old line that wraps"}, {Kind: tool.Added, Text: "new"}}
 	rows := previewLines(pv, 12, th)
 	assert.Equal(t, [][]string{{"ctx"}, {"old line"}, {"that wraps"}, {"new"}}, spanTexts(rows))
-	assert.Equal(t, previewRows(pv, 12, th), texts(rows))
 	assert.Equal(t, []span{{from: 2, to: 12, join: joinSpace}}, rows[2].spans, "a wrapped row's indent is not text either")
 
 	plainRows := previewLines(pv[:1], 12, th)

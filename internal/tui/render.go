@@ -447,12 +447,8 @@ func failedHit(c transcript.Call) hit {
 	return commandHit(c)
 }
 
-// under is the line below a row: its arrow sits step in, and wrapped text
+// underLines is the line below a row: its arrow sits step in, and wrapped text
 // hangs under the text.
-func under(text string, style lipgloss.Style, width int) []string {
-	return texts(underLines(text, style, width))
-}
-
 func underLines(text string, style lipgloss.Style, width int) []line {
 	return hangLines(strings.Repeat(" ", step)+"↳ ", style, text, style, width)
 }
@@ -669,13 +665,8 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%ds", s)
 }
 
-// hang wraps text after prefix, aligning continuation lines under the text.
-func hang(prefix string, ps lipgloss.Style, text string, ts lipgloss.Style, width int) []string {
-	return texts(hangLines(prefix, ps, text, ts, width))
-}
-
-// hangLines is hang with the cells of the text recorded; the prefix and the
-// indent are decoration.
+// hangLines wraps text after prefix, aligning continuation lines under the
+// text. The prefix and the indent are decoration.
 func hangLines(prefix string, ps lipgloss.Style, text string, ts lipgloss.Style, width int) []line {
 	pw := lipgloss.Width(prefix)
 	indent := strings.Repeat(" ", pw)
@@ -692,17 +683,11 @@ func hangLines(prefix string, ps lipgloss.Style, text string, ts lipgloss.Style,
 	return out
 }
 
-// shadedBox is a shaded box: a blank shaded row, prefix and the wrapped text
+// shadedLines is a shaded box: a blank shaded row, prefix and the wrapped text
 // with continuation lines two in, a blank shaded row, all full width. ps styles
 // the prefix and carries the shade, which the text takes with the theme's text
-// colour. spans,
-// when not nil, gives the runs of the cleaned text to highlight.
-func shadedBox(prefix string, ps lipgloss.Style, text string, spans func(string) []app.Span, width int, th theme) []string {
-	return texts(shadedLines(prefix, ps, text, spans, width, th))
-}
-
-// shadedLines is shadedBox with the cells of the text recorded; the prefix, the
-// padding and the blank rows are decoration.
+// colour. spans, when not nil, gives the runs of the cleaned text to highlight.
+// The prefix, the padding and the blank rows are decoration.
 func shadedLines(prefix string, ps lipgloss.Style, text string, spans func(string) []app.Span, width int, th theme) []line {
 	st := ps.Foreground(th.text)
 	blank := line{text: st.Render(strings.Repeat(" ", width))}

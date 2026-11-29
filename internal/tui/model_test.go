@@ -1747,7 +1747,7 @@ func TestApprovalSurvivesTinyTerminalResizes(t *testing.T) {
 	m, c := newTestModel(t, 60, 30)
 	send(m, event.TurnStart{}, editApproval())
 	press(m, down)
-	prompt := append([]string(nil), m.prompt...)
+	prompt := slices.Clone(m.prompt)
 
 	for height := 0; height <= 3; height++ {
 		require.NotPanics(t, func() {
@@ -1924,7 +1924,7 @@ func TestPromptHidesTheFooterAndTheDialogEndsTheScreen(t *testing.T) {
 			}
 			assert.Len(t, m.below, below, "only the blank row, the working row and the dialog are below the transcript")
 			assert.Equal(t, m.height-below, m.transcriptHeight())
-			assert.Equal(t, plainRows(m.prompt), s[len(s)-len(m.prompt):])
+			assert.Equal(t, plainRows(texts(m.prompt)), s[len(s)-len(m.prompt):])
 		})
 	}
 }
@@ -1949,7 +1949,7 @@ func TestPromptKeepsEveryDialogRowWhenAgentRowsComeAndGo(t *testing.T) {
 	send(m, editApproval())
 	dialog := func() []string { return lastRows(m, len(m.prompt)) }
 	want := dialog()
-	require.Equal(t, plainRows(m.prompt), want)
+	require.Equal(t, plainRows(texts(m.prompt)), want)
 
 	c.agents = []app.AgentStatus{mainAgent, explorer("t1")}
 	m.viewOf("t1").busy = true

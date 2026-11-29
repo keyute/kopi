@@ -292,7 +292,7 @@ func TestWorkflowDialogBulletsFollowTheState(t *testing.T) {
 		for i, want := range []string{
 			fg(th.success).Render("•"), fg(th.muted).Render("•"), fg(th.error).Render("•"), fg(th.dim).Render("•"),
 		} {
-			assert.Contains(t, w.d.options[i].drawn[len(w.d.options[i].drawn)-1], "    "+want+" ", "option %d", i)
+			assert.Contains(t, w.d.options[i].drawn[len(w.d.options[i].drawn)-1].text, "    "+want+" ", "option %d", i)
 		}
 	})
 }

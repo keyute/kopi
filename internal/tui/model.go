@@ -46,6 +46,9 @@ type geometry struct {
 	fields []fieldArea
 	// working is the working row's index in model.below, -1 without one.
 	working int
+	// side is the box of a preview beside a dialog's options, h 0 without one:
+	// its first screen row y, its rows h and its left column x.
+	side struct{ y, h, x int }
 }
 
 // fieldArea is where an editable field is drawn: its first text row y and
@@ -133,8 +136,12 @@ type model struct {
 	// sel is the selection in the space selIn names, drawn in reverse video.
 	sel   selection
 	selIn region
-	// below is the rows under the transcript as drawn.
-	below  []line
+	// below is the rows under the transcript, their spans the text a copy
+	// takes: a dialog's and the queue's as those draw it, any other row whole.
+	below []line
+	// side is below's rows with spans only on the box of a preview beside a
+	// dialog's options.
+	side   []line
 	drag   drag
 	clicks clicks
 	// ticking is set while an autoScrollMsg is due, so one chain runs at a
@@ -158,7 +165,7 @@ type model struct {
 	// activitySince is when activity last went from empty to text.
 	activitySince time.Time
 	// pending is the shown view's queued rows.
-	pending      []string
+	pending      []line
 	pendingCache pendingCache
 	// flashText is the notice until flashMsg{flashSeq}.
 	flashText string
@@ -170,7 +177,7 @@ type model struct {
 	// prompts are the open prompts, the front one first; prompt is the front
 	// one's rows, drawn in place of the composer.
 	prompts []held
-	prompt  []string
+	prompt  []line
 	menu    menu
 	// seen is the draft, shown session and cursor syncInput last reconciled.
 	seen struct {
@@ -835,15 +842,15 @@ func (m *model) relayout() {
 // covers reads differently; a row that was and is the working row is skipped,
 // so the spinner's ticks keep a selection crossing it.
 func (m *model) arrange() {
-	old, wasWorking := m.below, m.geo.working
+	old, wasWorking, wasSide := m.below, m.geo.working, m.geo.side
 	m.place()
 	if m.drag.region == regionTranscript && m.transcriptHeight() == 0 {
 		m.clearSelection()
 	}
-	if m.selIn != regionRows {
+	if m.selIn != regionRows && m.selIn != regionPane {
 		return
 	}
-	if len(old) != len(m.below) {
+	if len(old) != len(m.below) || (m.selIn == regionPane && (len(m.side) == 0 || m.geo.side != wasSide)) {
 		m.clearSelection()
 		return
 	}
@@ -858,7 +865,7 @@ func (m *model) arrange() {
 
 // place computes the heights and field areas and builds the lower rows.
 func (m *model) place() {
-	m.geo, m.prompt, m.pending, m.below = geometry{working: -1}, nil, nil, nil
+	m.geo, m.prompt, m.pending, m.below, m.side = geometry{working: -1}, nil, nil, nil, nil
 	if m.width <= 0 {
 		return
 	}
@@ -873,7 +880,7 @@ func (m *model) place() {
 		free++
 		d = front.dialog(m.width, m.th)
 		d.scrollHint, d.notice = scrollHint(&m.keys), m.flashText
-		m.prompt = d.rows(m.width, free+2, max(2, m.height/3), m.th)
+		m.prompt = d.lines(m.width, free+2, max(2, m.height/3), m.th)
 		// The prompt takes the composer's frame rows too.
 		input = len(m.prompt) - 2
 	} else {
@@ -896,13 +903,14 @@ func (m *model) place() {
 		m.geo.transcript -= m.geo.agents
 	}
 
-	rows := append([]string{""}, m.pending...)
+	rows := append([]line{blank()}, m.pending...)
 	if shown {
 		m.geo.working = len(rows)
-		rows = append(rows, workingRow(&m.spinner, working, m.workingHint(), m.th), "")
+		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.workingHint(), m.th), ""})...)
 	}
 	// The +1 is the shaded top row that the composer and the prompt both draw.
 	m.geo.composerTop = m.geo.transcript + len(rows) + 1
+	promptAt := len(rows)
 	if d != nil {
 		rows = append(rows, m.prompt...)
 		// The prompt's first row is the composer's top shaded row.
@@ -914,15 +922,31 @@ func (m *model) place() {
 			}
 		}
 	} else {
-		rows = append(rows, m.composer.view(m.width, m.th)...)
-		rows = append(rows, m.menuRows()...)
+		rows = append(rows, plain(m.composer.view(m.width, m.th))...)
+		rows = append(rows, plain(m.menuRows())...)
 		m.geo.fields = []fieldArea{{c: &m.composer, y: m.geo.composerTop, h: m.composer.height()}}
 	}
 	if d == nil {
-		rows = append(rows, statusLine(m.statusInput(), m.layout, m.width, m.th))
-		rows = append(rows, agentRows...)
+		rows = append(rows, plain(append([]string{statusLine(m.statusInput(), m.layout, m.width, m.th)}, agentRows...))...)
 	}
-	m.below = plain(rows)
+	m.below = rows
+	if d != nil && len(d.side.rows) > 0 {
+		m.placeSide(d, m.geo.composerTop-1, promptAt)
+	}
+}
+
+// placeSide builds m.side from m.below and d's preview beside its options,
+// whose rows are those of the prompt from index start of m.below, drawn from
+// screen row top.
+func (m *model) placeSide(d *dialog, top, start int) {
+	m.side = make([]line, len(m.below))
+	for i, r := range m.below {
+		m.side[i] = line{text: r.text}
+	}
+	for j, r := range d.side.rows {
+		m.side[start+d.side.at+j].spans = r.spans
+	}
+	m.geo.side.y, m.geo.side.h, m.geo.side.x = top+d.side.at, len(d.side.rows), d.side.col
 }
 
 func (m *model) transcriptHeight() int { return m.geo.transcript }
@@ -1007,6 +1031,9 @@ func (m *model) View() tea.View {
 	h, top := m.transcriptHeight(), m.top()
 	rows := make([]string, 0, h+len(m.below))
 	litTranscript, litBelow := m.lit(regionTranscript), m.lit(regionRows)
+	if m.selIn == regionPane {
+		litBelow = m.lit(regionPane)
+	}
 	for i := top; i < top+h; i++ {
 		if i < len(lines) {
 			rows = append(rows, m.selected(regionTranscript, i, litTranscript))

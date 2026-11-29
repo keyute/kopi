@@ -104,30 +104,25 @@ func (a *approvalDialog) seen(_ *model, msg tea.Msg) bool {
 	return !ended || ev.Token != a.req.Token
 }
 
-// approvalPreview is the shown approval's preview rendered by previewRows for
+// approvalPreview is the shown approval's preview rendered by previewLines for
 // width and th, kept across renders.
 type approvalPreview struct {
-	rows  []string
+	rows  []line
 	width int
 	th    theme
 }
 
-func (p *approvalPreview) lines(preview []tool.PreviewLine, width int, th theme) []string {
+func (p *approvalPreview) lines(preview []tool.PreviewLine, width int, th theme) []line {
 	if p.rows == nil || p.width != width || p.th != th {
-		p.rows, p.width, p.th = previewRows(preview, width, th), width, th
+		p.rows, p.width, p.th = previewLines(preview, width, th), width, th
 	}
 	return p.rows
 }
 
-// previewRows draws a preview flush left in the muted colour; when any line is
+// previewLines draws a preview flush left in the muted colour; when any line is
 // added or removed, each line takes a sign column instead: "+ " and "- " in
-// the success and error colours, two spaces and dim for context.
-func previewRows(preview []tool.PreviewLine, width int, th theme) []string {
-	return texts(previewLines(preview, width, th))
-}
-
-// previewLines is previewRows with the text recorded; the sign column is
-// decoration.
+// the success and error colours, two spaces and dim for context. The sign
+// column is decoration.
 func previewLines(preview []tool.PreviewLine, width int, th theme) []line {
 	signed := slices.ContainsFunc(preview, func(l tool.PreviewLine) bool { return l.Kind != tool.Context })
 	rows := make([]line, 0, len(preview))

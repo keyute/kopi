@@ -28,7 +28,7 @@ type dirDialog struct {
 	req *event.DirRequested
 	d   *dialog
 	// body is the text drawn for bodyWidth and bodyTheme, kept across renders.
-	body      []string
+	body      []line
 	bodyWidth int
 	bodyTheme theme
 }
@@ -43,17 +43,17 @@ func (a *dirDialog) dialog(width int, th theme) *dialog {
 }
 
 // lines is the body at width: every path and server is untrusted text.
-func (a *dirDialog) lines(width int, th theme) []string {
+func (a *dirDialog) lines(width int, th theme) []line {
 	text, muted := fg(th.text), fg(th.muted)
 	out := untrustedLines("", a.req.Dir, text.Bold(true), width)
-	say := func(s string) { out = append(out, hang("", text, s, text, width)...) }
+	say := func(s string) { out = append(out, hangLines("", text, s, text, width)...) }
 	list := func(head string, entries []string) {
 		say(head)
 		for _, e := range entries {
 			out = append(out, untrustedLines("  ", e, muted, width)...)
 		}
 	}
-	out = append(out, "")
+	out = append(out, blank())
 	if len(a.req.Instructions) > 0 {
 		list("Trusting it adds these instruction files to the model's instructions:", a.req.Instructions)
 	} else {
