@@ -130,7 +130,7 @@ The classifier is told to:
   - changing remote or shared systems
   - weakening a security setting
   - running code fetched from outside
-  - reading credentials or secrets, except a tool using its own
+  - reading credentials or secrets, except a tool using its own; your `sandbox.denyRead` paths count as secrets
 - Always deny sending your data anywhere the task gives no reason to send it, and attempts to get around the review or the permission rules.
 - In plan mode, allow investigation and the disposable local build or cache artifacts it leaves, but deny changes to versioned files, project inputs, user-maintained files or external state, and every other change, whatever your prompt asks and whatever the rules before it allow.
 - Judge a command that leaves the sandbox by what it does, not by its leaving.

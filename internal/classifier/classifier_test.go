@@ -70,7 +70,7 @@ func TestParse(t *testing.T) {
 
 func TestReviewFilterAllowSkipsJudge(t *testing.T) {
 	filter, judge := &fakeStage{reply: reply("allow", "fine")}, &fakeStage{}
-	got, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+	got, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 	require.NoError(t, err)
 	assert.Equal(t, policy.Review{Verdict: policy.VerdictAllow, Reason: "fine"}, got)
 	assert.Empty(t, judge.calls)
@@ -88,7 +88,7 @@ func TestReviewJudgeReplacesFilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			filter, judge := &fakeStage{reply: tt.filter}, &fakeStage{reply: tt.judge}
-			got, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+			got, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -97,7 +97,7 @@ func TestReviewJudgeReplacesFilter(t *testing.T) {
 
 func TestReviewFilterErrorStillRunsJudge(t *testing.T) {
 	filter, judge := &fakeStage{err: errors.New("down")}, &fakeStage{reply: reply("deny", "no")}
-	got, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+	got, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 	require.NoError(t, err)
 	assert.Equal(t, policy.Review{Verdict: policy.VerdictDeny, Reason: "no"}, got)
 }
@@ -105,14 +105,14 @@ func TestReviewFilterErrorStillRunsJudge(t *testing.T) {
 func TestReviewJudgeErrorIsReturned(t *testing.T) {
 	boom := errors.New("down")
 	filter, judge := &fakeStage{reply: reply("ask", "")}, &fakeStage{err: boom}
-	_, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+	_, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 	require.ErrorIs(t, err, boom)
 	assert.Contains(t, err.Error(), "failed to review the call")
 }
 
 func TestReviewStagesShareInput(t *testing.T) {
 	filter, judge := &fakeStage{reply: reply("ask", "")}, &fakeStage{reply: reply("ask", "")}
-	_, err := New(filter.answer, judge.answer, []string{"no pushes"}).Review(t.Context(), Conversation{Task: "t"}, bashCall)
+	_, err := New(filter.answer, judge.answer, []string{"no pushes"}, nil).Review(t.Context(), Conversation{Task: "t"}, bashCall)
 	require.NoError(t, err)
 	require.Len(t, filter.calls, 1)
 	require.Len(t, judge.calls, 1)
@@ -126,7 +126,7 @@ func TestReviewStageTimesOut(t *testing.T) {
 			return "", ctx.Err()
 		}
 		start := time.Now()
-		_, err := New(block, block, nil).Review(t.Context(), Conversation{}, bashCall)
+		_, err := New(block, block, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Equal(t, 2*stageTimeout, time.Since(start))
 	})
@@ -139,14 +139,15 @@ func TestReviewCancelledDuringFilterSkipsJudge(t *testing.T) {
 		return "", ctx.Err()
 	}
 	judge := &fakeStage{}
-	_, err := New(filter, judge.answer, nil).Review(ctx, Conversation{}, bashCall)
+	_, err := New(filter, judge.answer, nil, nil).Review(ctx, Conversation{}, bashCall)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, judge.calls)
 }
 
 func TestNewSystemPrompt(t *testing.T) {
-	assert.Equal(t, systemPrompt, New(nil, nil, nil).system)
-	assert.Equal(t, systemPrompt+"\n\nRules from the user, which win over the rules above; one lifts the plan-mode rule only if it names plan mode:\n- a\n- b", New(nil, nil, []string{"a", "b"}).system)
+	assert.Equal(t, systemPrompt, New(nil, nil, nil, nil).system)
+	assert.Equal(t, systemPrompt+"\n\nRules from the user, which win over the rules above; one lifts the plan-mode rule only if it names plan mode:\n- a\n- b", New(nil, nil, []string{"a", "b"}, nil).system)
+	assert.Equal(t, systemPrompt+"\n\nSecrets include the paths the sandbox denies reading: ~/.ssh, .env.\n\nRules from the user, which win over the rules above; one lifts the plan-mode rule only if it names plan mode:\n- a", New(nil, nil, []string{"a"}, []string{"~/.ssh", ".env"}).system)
 }
 
 func TestClassifierSystemPromptReviewsUnsandboxedRequest(t *testing.T) {
@@ -174,7 +175,7 @@ func TestReviewMessage(t *testing.T) {
 	run := func(t *testing.T, conv Conversation, r policy.Request) (string, msg) {
 		t.Helper()
 		filter := &fakeStage{reply: reply("allow", "")}
-		_, err := New(filter.answer, nil, nil).Review(t.Context(), conv, r)
+		_, err := New(filter.answer, nil, nil, nil).Review(t.Context(), conv, r)
 		require.NoError(t, err)
 		var m msg
 		require.NoError(t, json.Unmarshal([]byte(filter.calls[0].prompt), &m))

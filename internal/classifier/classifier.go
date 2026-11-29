@@ -40,10 +40,14 @@ type Classifier struct {
 
 // New returns a Classifier whose filter answers every reviewed call and whose
 // judge re-answers the ones the filter did not allow. instructions are the
-// user's own rules.
-func New(filter, judge Answer, instructions []string) *Classifier {
+// user's own rules; denied are the paths the sandbox keeps commands from
+// reading, which a call outside it can reach.
+func New(filter, judge Answer, instructions, denied []string) *Classifier {
 	var b strings.Builder
 	b.WriteString(systemPrompt)
+	if len(denied) > 0 {
+		b.WriteString("\n\nSecrets include the paths the sandbox denies reading: " + strings.Join(denied, ", ") + ".")
+	}
 	if len(instructions) > 0 {
 		b.WriteString("\n\nRules from the user, which win over the rules above; one lifts the plan-mode rule only if it names plan mode:")
 		for _, in := range instructions {

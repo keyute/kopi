@@ -8,6 +8,7 @@
   - read-only MCP tools
   - `Write` and `Edit` on the session's [plan file](#exitplanmode) only
   - `Bash`: in the [sandbox](sandbox.md) it cannot write the workspace; [outside it](sandbox.md#outside-the-sandbox) the same [permission rules](permissions.md#precedence) apply as in execute mode
+- Calls the model makes in one response run in parallel when all are to tools plan mode allows other than `Bash`, `Write` and `Edit`, else one at a time; `AskUserQuestion`, `ExitPlanMode` and `StructuredOutput` run alone.
 - Other `Write` and `Edit` targets and other MCP tools need execute mode.
 - Every session, `/new` and `/resume` included, starts in the configured [`mode`](configuration.md#mode); `--mode` overrides it.
 - A hidden message tells the model the mode with a session's first prompt, the first prompt after a change and after a compaction; in plan mode it says to present a plan with [`ExitPlanMode`](#exitplanmode). Added [workspace](#file-tools) directories are announced the same way.
