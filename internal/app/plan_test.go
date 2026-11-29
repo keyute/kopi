@@ -178,7 +178,7 @@ func TestRefreshPlanRepeatsTheRequestWithTheEditedText(t *testing.T) {
 }
 
 func TestModeLineSteersToThePlanOnlyWhereItCanBeApproved(t *testing.T) {
-	assert.Equal(t, "Plan mode is on: do not change the workspace. Research the request; if it asks for changes, write them as a plan to /plans/s.md"+
+	assert.Equal(t, "Plan mode is on: do not change the workspace. Research the request; if it asks for changes and some are needed, write them as a plan to /plans/s.md"+
 		" (Read, Write and Edit work on that file in both modes) and call ExitPlanMode for the user's approval instead of ending your turn."+
 		" Otherwise, just answer.", modeLine(policy.Plan, "/plans/s.md", true))
 	assert.Equal(t, "The session is in plan mode. Its plan file is /plans/s.md; Read, Write and Edit work on that file in both modes.",

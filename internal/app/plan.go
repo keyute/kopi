@@ -82,7 +82,7 @@ func modeLine(mode policy.Mode, planPath string, approval bool) string {
 	case !approval:
 		return "The session is in plan mode. Its plan file is " + planPath + "; Read, Write and Edit work on that file in both modes."
 	}
-	return "Plan mode is on: do not change the workspace. Research the request; if it asks for changes, write them as a plan to " + planPath +
+	return "Plan mode is on: do not change the workspace. Research the request; if it asks for changes and some are needed, write them as a plan to " + planPath +
 		" (Read, Write and Edit work on that file in both modes) and call ExitPlanMode for the user's approval instead of ending your turn. " +
 		"Otherwise, just answer."
 }

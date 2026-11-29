@@ -310,7 +310,7 @@ func (g *Gate) reviewed(ctx context.Context, r Request, allow string, note func(
 		g.mu.Unlock()
 		if g.approve == nil || !escalate {
 			reason := ""
-			if rev.Reason != "" {
+			if rev.Reason != "" && !rev.PrivateReason {
 				reason = ": " + rev.Reason
 			}
 			return fmt.Errorf("tool %q was denied by the approval classifier%s: %w", r.Tool, reason, ErrDenied)

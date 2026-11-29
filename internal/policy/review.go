@@ -16,6 +16,8 @@ const (
 type Review struct {
 	Verdict Verdict
 	Reason  string
+	// PrivateReason keeps the reason from direct model-facing denials.
+	PrivateReason bool
 }
 
 // Reviewer decides a call that no rule matched and that would otherwise ask.

@@ -95,6 +95,19 @@ func TestReviewJudgeReplacesFilter(t *testing.T) {
 	}
 }
 
+func TestReviewPrivateReasonForFinalStage(t *testing.T) {
+	for _, decision := range []string{"allow", "deny", "ask"} {
+		t.Run(decision, func(t *testing.T) {
+			filter := &fakeStage{reply: reply(decision, "detail")}
+			judge := &fakeStage{reply: reply(decision, "detail")}
+			got, err := New(filter.answer, judge.answer, nil, []string{"/synthetic/secret"}).Review(t.Context(), Conversation{}, bashCall)
+			require.NoError(t, err)
+			assert.True(t, got.PrivateReason)
+			assert.Equal(t, "detail", got.Reason)
+		})
+	}
+}
+
 func TestReviewFilterErrorStillRunsJudge(t *testing.T) {
 	filter, judge := &fakeStage{err: errors.New("down")}, &fakeStage{reply: reply("deny", "no")}
 	got, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)

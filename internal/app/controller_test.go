@@ -3615,7 +3615,7 @@ func modeHarness(t *testing.T) *harness {
 }
 
 func (h *harness) planLine() string {
-	return "Plan mode is on: do not change the workspace. Research the request; if it asks for changes, write them as a plan to " + h.c.PlanFile() +
+	return "Plan mode is on: do not change the workspace. Research the request; if it asks for changes and some are needed, write them as a plan to " + h.c.PlanFile() +
 		" (Read, Write and Edit work on that file in both modes) and call ExitPlanMode for the user's approval instead of ending your turn. " +
 		"Otherwise, just answer."
 }
