@@ -77,13 +77,19 @@ func deliverRecords(t *testing.T, m *model, cmd tea.Cmd) {
 
 func sendRecords(t *testing.T, m *model, evs ...event.Event) {
 	t.Helper()
+	ticking := m.spinning
 	_, cmd := m.Update(eventsMsg(evs))
 	if !m.recordsWriting {
 		return
 	}
 	batch, ok := cmd().(tea.BatchMsg)
 	require.True(t, ok)
-	require.Len(t, batch, 2, "bridge wait and record sequence")
+	// The spinner chain starts once, after the first update that wants it.
+	want := 2
+	if m.spinning && !ticking {
+		want++
+	}
+	require.Len(t, batch, want, "bridge wait and record sequence")
 	deliverRecords(t, m, batch[1])
 	require.False(t, m.recordsWriting)
 }
@@ -192,7 +198,7 @@ func TestProgramStatusStates(t *testing.T) {
 }
 
 func TestProgramStatusIgnoresTheShownView(t *testing.T) {
-	m, c := subagentLineModel(t, 60, config.DefaultSubagentLine(), explorer("t1"))
+	m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 	c.status.Agents = 1
 	send(m, event.TasksChanged{})
 	require.Equal(t, tea.ProgramStateWorking, state(m))
@@ -338,7 +344,7 @@ func TestChildRecordsReconcileLatestAfterHeldWrite(t *testing.T) {
 	_, cmd := m.Update(eventsMsg{event.TasksChanged{}})
 	batch, ok := cmd().(tea.BatchMsg)
 	require.True(t, ok)
-	require.Len(t, batch, 2)
+	require.Len(t, batch, 3, "bridge wait, record sequence and the spinner")
 	sequence := recordSequence(t, batch[1])
 	require.Len(t, sequence, 2, "raw write then acknowledgement")
 	written := make(chan tea.Msg)

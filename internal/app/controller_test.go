@@ -119,7 +119,6 @@ func newUnsetHarness(t *testing.T, cfg Config, withFaux bool) *harness {
 		faux, _ = pigruntimetest.RegisterFaux(t, rt, fauxProvider)
 	}
 	cfg.Model = ""
-	cfg.ConfigFile = "/kopi/config.json"
 	return buildHarness(t, rt, faux, sb, cfg)
 }
 
@@ -1968,7 +1967,7 @@ func TestOpenUnsetModelReportsTheDefaultAfterTheSession(t *testing.T) {
 
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 
-	const using = `Using kopi-faux/faux-1. Set "model" in /kopi/config.json to choose another.`
+	const using = `Using kopi-faux/faux-1.`
 	assert.Equal(t, "kopi-faux/faux-1", h.c.Model())
 	assert.Equal(t, "kopi-faux/faux-1", h.c.SmallModel())
 	assert.Equal(t, "kopi-faux/faux-1", h.c.Status().Model)
@@ -1986,7 +1985,7 @@ func TestOpenUnsetModelWithoutCredentialFails(t *testing.T) {
 }
 
 func TestOpenConfiguredModelReportsNoNotice(t *testing.T) {
-	h, _ := openHarness(t, Config{ConfigFile: "/kopi/config.json"})
+	h, _ := openHarness(t, Config{})
 
 	assert.Empty(t, ofType[event.Notice](h.rec.all()))
 	assert.Equal(t, "kopi-faux/faux-1", h.c.Model())

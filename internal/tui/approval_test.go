@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -217,6 +219,34 @@ func BenchmarkApprovalRowsFirstFrame(b *testing.B) {
 	}
 }
 
+// BenchmarkRelayoutLiveGroup is a tick's work: a long transcript ending in a
+// live group with an opened settled member and a running command whose output
+// is as long as the tool keeps.
+func BenchmarkRelayoutLiveGroup(b *testing.B) {
+	m := newModel(b.Context(), &fakeController{}, newBridge(), testOptions())
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	var evs []event.Event
+	for i := range 700 {
+		evs = append(evs, event.TurnStart{Prompt: fmt.Sprint("prompt ", i)}, event.TextDelta{Text: fmt.Sprint("reply ", i)}, event.TurnEnd{})
+	}
+	var output strings.Builder
+	for i := 0; output.Len() < 15000; i++ {
+		fmt.Fprintf(&output, "ok   kopi/internal/pkg%d\t0.%03ds\n", i, i%1000)
+	}
+	evs = append(evs,
+		bashStart("a", "ls"), event.ToolEnd{CallID: "a", Name: "Bash", Summary: "40 lines", Body: numbered(40)},
+		goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)}, event.ToolOutput{CallID: "b", Text: output.String()})
+	m.Update(eventsMsg(evs))
+	m.view().folds.expanded["a"] = true
+	m.relayout()
+	require.True(b, m.view().tr.Live())
+	b.Logf("%d blocks, %d lines", len(m.view().tr.Blocks()), len(m.view().lines))
+	b.ReportAllocs()
+	for b.Loop() {
+		m.relayout()
+	}
+}
+
 func BenchmarkApprovalRowsFirstFrameHugeLine(b *testing.B) {
 	km := newKeyMap(config.DefaultKeys())
 	for _, size := range []int{4096, 4 << 20} {
@@ -357,11 +387,11 @@ func TestApprovalNoticeJoinsTheHintsWithoutChangingTheRows(t *testing.T) {
 	d := newApprovalDialog(&a, &km, mocha()).d
 	bare := plainRows(d.rows(60, 100, 4, mocha()))
 
-	d.notice = "Copied"
+	d.notice = "copied"
 	rows := plainRows(d.rows(60, 100, 4, mocha()))
 
 	require.Len(t, rows, len(bare))
-	assert.Equal(t, "  enter to choose · esc to reject · Copied", rows[len(rows)-2])
+	assert.Equal(t, "  enter to choose · esc to reject · copied", rows[len(rows)-2])
 }
 
 func TestApprovalRowsNameTheRuleOnlyWhenSet(t *testing.T) {

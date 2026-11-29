@@ -87,6 +87,16 @@ type Decision struct {
 // Approver asks a human about a call. It must return once ctx is done.
 type Approver func(ctx context.Context, r Request) (Decision, error)
 
+// Wait is what a call waits on before it runs.
+type Wait int
+
+const (
+	NotWaiting Wait = iota
+	// WaitReview is the reviewer deciding the call, WaitApproval the human.
+	WaitReview
+	WaitApproval
+)
+
 type grant struct {
 	args       json.RawMessage
 	target     *Target
@@ -107,6 +117,7 @@ type Gate struct {
 	// tools grows when Add gives the session more tools.
 	tools  map[string]ToolSpec
 	grants map[string]grant
+	onWait func(callID string, on Wait)
 	// consecutiveDenials and totalDenials count the reviewer's denials.
 	consecutiveDenials, totalDenials int
 }
@@ -132,7 +143,31 @@ func (g *Gate) Add(tools map[string]ToolSpec) {
 	maps.Copy(g.tools, tools)
 }
 
+// OnWait registers f, called without the gate's lock when a call starts to wait
+// on the reviewer, on the human, and with NotWaiting once when the wait is over.
+// A call that waits on neither is not reported.
+func (g *Gate) OnWait(f func(callID string, on Wait)) {
+	g.mu.Lock()
+	g.onWait = f
+	g.mu.Unlock()
+}
+
 func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMessage) error {
+	waited := false
+	note := func(on Wait) {
+		g.mu.Lock()
+		f := g.onWait
+		g.mu.Unlock()
+		if f != nil {
+			waited = true
+			f(callID, on)
+		}
+	}
+	defer func() {
+		if waited {
+			note(NotWaiting)
+		}
+	}()
 	args = bytes.Clone(args)
 	g.mu.Lock()
 	spec, ok := g.tools[tool]
@@ -168,7 +203,7 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 		return fmt.Errorf("tool %q is denied by rule %s (%s): %w", tool, rule, src, ErrDenied)
 	case effectAsk:
 		req.Rule = rule + " (" + src + ")"
-		if err := g.ask(ctx, req, ""); err != nil {
+		if err := g.ask(ctx, req, "", note); err != nil {
 			return err
 		}
 	case effectAllow:
@@ -188,13 +223,13 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 			}
 			switch {
 			case g.review == nil:
-				if err := g.ask(ctx, req, allow); err != nil {
+				if err := g.ask(ctx, req, allow, note); err != nil {
 					return err
 				}
 			case spec.Capability == Write && !spec.Ask:
 			default:
 				wasReviewed = true
-				if err := g.reviewed(ctx, req, allow); err != nil {
+				if err := g.reviewed(ctx, req, allow, note); err != nil {
 					return err
 				}
 			}
@@ -208,13 +243,14 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 
 // ask asks the approver about r. allow is the rule that would allow the call
 // when no rule asked about it; empty when no rule should be suggested.
-func (g *Gate) ask(ctx context.Context, r Request, allow string) error {
+func (g *Gate) ask(ctx context.Context, r Request, allow string, note func(Wait)) error {
 	if g.approve == nil {
 		if r.Rule != "" {
 			return fmt.Errorf("rule %s requires approval for tool %q and this run cannot ask for it: %w", r.Rule, r.Tool, ErrDenied)
 		}
 		return fmt.Errorf("tool %q needs approval and this run cannot ask for it%s: %w", r.Tool, allowHint(allow), ErrDenied)
 	}
+	note(WaitApproval)
 	d, err := g.approve(ctx, r)
 	if err != nil {
 		return fmt.Errorf("failed to get approval for tool %q: %w", r.Tool, err)
@@ -248,7 +284,8 @@ func allowHint(allow string) string {
 
 // reviewed has the reviewer decide r, and asks the human only when it cannot
 // decide or has denied too often. allow is as for ask.
-func (g *Gate) reviewed(ctx context.Context, r Request, allow string) error {
+func (g *Gate) reviewed(ctx context.Context, r Request, allow string, note func(Wait)) error {
+	note(WaitReview)
 	rev, err := g.review(ctx, r)
 	if ctx.Err() != nil {
 		return fmt.Errorf("failed to review tool %q: %w", r.Tool, ctx.Err())
@@ -284,7 +321,7 @@ func (g *Gate) reviewed(ctx context.Context, r Request, allow string) error {
 		}
 	}
 	r.Review = &rev
-	return g.ask(ctx, r, allow)
+	return g.ask(ctx, r, allow, note)
 }
 
 // Admit consumes the grant and compares the execution arguments and the

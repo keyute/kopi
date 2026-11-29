@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/app"
+	"github.com/keyute/kopi/internal/config"
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/tool"
 )
@@ -131,25 +132,114 @@ func setRun(m *model, c *fakeController, change func(*fakeRun)) {
 	send(m, event.TasksChanged{})
 }
 
-func TestWorkflowRowShrinksTheDescriptionThenDropsTheBar(t *testing.T) {
+// flush is left and right with the gap between them, the two columns every
+// right side ends with trimmed from the screen.
+func flush(left, right string, width int) string {
+	return left + strings.Repeat(" ", width-lipgloss.Width(left)-lipgloss.Width(right)-2) + right
+}
+
+func TestWorkflowRowShrinksTheDescriptionThenDropsEntries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const full = "  ○ workflow › audit route handlers  ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · Review · 2m 10s"
+		const right = "▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · 2m 10s"
 		m, c := workflowModel(t, 120)
 		c.workflows[0].Done, c.workflows[0].Queued = 5, 2
 		send(m, event.TasksChanged{})
-		assert.Equal(t, full, lastRows(m, 1)[0])
-
-		noBar := []rune("  ○ workflow › audit route…  5/9 · 1 failed · Review · 2m 10s")
-		for width, want := range map[int]string{
-			87: full,
-			80: "  ○ workflow › audit route …  ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · Review · 2m 10s",
-			79: "  ○ workflow › audit route…  ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · Review · 2m 10s",
-			78: "  ○ workflow › audit route handlers  5/9 · 1 failed · Review · 2m 10s",
-			45: string(noBar[:45]),
+		row := func(left string, width int) string { return flush(left, right, width) }
+		for _, tc := range []struct {
+			name  string
+			width int
+			want  string
+		}{
+			{"the whole row fits", 120, row("  ○ workflow › audit route handlers · Review", 120)},
+			{"as wide as the whole row", 88, row("  ○ workflow › audit route handlers · Review", 88)},
+			{"the description shrinks", 87, row("  ○ workflow › audit route handle… · Review", 87)},
+			{"the description is at the floor", 80, row("  ○ workflow › audit route… · Review", 80)},
+			{"the phase goes and the description takes the room", 79, row("  ○ workflow › audit route handlers", 79)},
+			{"the description shrinks again", 78, row("  ○ workflow › audit route handle…", 78)},
+			{"the description is at the floor without the phase", 71, row("  ○ workflow › audit route…", 71)},
+			{"the description goes, the right side stays", 70, row("  ○ ", 70)},
 		} {
-			m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
-			assert.Equal(t, want, lastRows(m, 1)[0], "width %d", width)
+			m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 30})
+			assert.Equal(t, tc.want, lastRows(m, 1)[0], tc.name)
 		}
+	})
+}
+
+func TestWorkflowRowDescriptionEdgeCases(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 120)
+		c.workflows[0].Done, c.workflows[0].Queued = 5, 2
+		set := func(desc string, line config.Line, width int) string {
+			c.workflows[0].Description = desc
+			m.workflowLayout = newRowLayout(line)
+			send(m, event.TasksChanged{})
+			m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+			return lastRows(m, 1)[0]
+		}
+
+		for width := 79; width <= 82; width++ {
+			assert.Contains(t, set("監査ルートハンドラーを確認する", config.DefaultRows().Workflow, width), " · Review", "width %d", width)
+		}
+		assert.Equal(t, "  ○ workflow › 監査ルート… · Review  ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · 2m 10s", set("監査ルートハンドラーを確認する", config.DefaultRows().Workflow, 80))
+
+		assert.Equal(t, "  ○ workflow › audit route handlers · w1", set("audit route handlers", lineOf([]string{"workflow › $description", "$id"}), 40))
+
+		const long = "audit route handlers and the payment module"
+		assert.Equal(t, "  ○ audit route han… · audit route han…", set(long, lineOf([]string{"$description", "$description"}), 40))
+		assert.Equal(t, "  ○ audit route hand…/audit route hand…", set(long, lineOf([]string{"$description/$description"}), 40))
+		assert.Equal(t, "  ○ audit route h… audit route h…", set(long, lineOf([]string{"$description"}, "$description"), 35))
+		assert.Equal(t, "  ○  audit route… · audit route…", set(long, lineOf(nil, "$description", "$description"), 34))
+		assert.Equal(t, "  ○ 監査ルート… · 監査ルート…", set("監査ルートハンドラーを確認する", lineOf([]string{"$description", "$description"}), 30))
+		assert.Equal(t, "  ○  audit", set(long, lineOf(nil, "$description"), 10))
+		assert.Equal(t, "  ○ 123456789012345678👩\u200d💻/123456789012345678👩\u200d💻",
+			set("123456789012345678👩", lineOf([]string{"$description\u200d💻/$description\u200d💻", "$bar"}), 45))
+		assert.Equal(t, "  ○ "+strings.Repeat("a\U0001F3FB", 9)+"a…",
+			set(strings.Repeat("a\U0001F3FB", 30), lineOf([]string{"$description"}), 20))
+
+		got := set(long, lineOf(nil, "$description", "$elapsed"), 30)
+		assert.Equal(t, "  ○  audit route h… · 2m 10s", got)
+	})
+}
+
+func TestWorkflowRowFollowsItsLayout(t *testing.T) {
+	const bar = "▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱"
+	for _, tc := range []struct {
+		name string
+		line config.Line
+		edit func(*app.WorkflowStatus)
+		want string
+	}{
+		{"left only", lineOf([]string{"workflow › $description", "$id"}), nil, "  ○ workflow › audit route handlers · w1"},
+		{"both sides", lineOf([]string{"$phase"}, "$progress", "$elapsed"), nil, flush("  ○ Review", "1/4 · 2m 10s", 80)},
+		{"failed and phase absent", lineOf([]string{"$description", "$phase"}, "$failed", "$progress"), func(w *app.WorkflowStatus) { w.Failed, w.Phase = 0, "" }, flush("  ○ audit route handlers", "1/3", 80)},
+		{"bar and counts together", lineOf([]string{"$id"}, "$bar  $progress"), nil, flush("  ○ w1", bar+"  1/4", 80)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m, c := workflowModel(t, 80)
+				m.workflowLayout = newRowLayout(tc.line)
+				if tc.edit != nil {
+					tc.edit(&c.workflows[0])
+				}
+				send(m, event.TasksChanged{})
+				assert.Equal(t, tc.want, lastRows(m, 1)[0])
+			})
+		})
+	}
+}
+
+func TestWorkflowRowKeepsTheBarsColoursOnTheCursor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := workflowModel(t, 100)
+		m.workflowLayout = newRowLayout(lineOf([]string{"$description"}, "$bar"))
+		press(m, down)
+		press(m, down)
+		require.Equal(t, "w1", m.focus.id)
+
+		w := m.workflows[0]
+		row := m.workflowRow(w)
+		assert.Contains(t, row, progressBar(w, m.th), "the bar keeps its own colours")
+		assert.Contains(t, row, fg(m.th.accent).Render("audit route handlers"), "the text takes the accent")
 	})
 }
 
@@ -180,6 +270,17 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 			"  enter to view · esc to close",
 			rule,
 		}, workflowBox(t, m))
+	})
+}
+
+func TestWorkflowDialogWithNoAgentsOnlyNamesClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 52)
+		setRun(m, c, func(r *fakeRun) { r.agents = nil })
+		openFromRow(t, m)
+
+		box := workflowBox(t, m)
+		assert.Equal(t, "  esc to close", box[len(box)-2])
 	})
 }
 

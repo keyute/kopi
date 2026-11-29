@@ -21,9 +21,15 @@ const abortedCall = "Operation aborted"
 
 // toolEnd builds a ToolEnd from a PiG result, live or stored. A call PiG
 // aborted before it ran is marked interrupted, as a cancelled call is.
-func toolEnd(callID, name string, content []ai.ToolResultMessageContent, isError bool) event.ToolEnd {
+func toolEnd(callID, name string, content []ai.ToolResultMessageContent, isError bool, details any) event.ToolEnd {
 	end := event.ToolEnd{CallID: callID, Name: name, Output: toolResultContentText(content), IsError: isError}
-	if isError && end.Output == abortedCall {
+	var marker struct {
+		Interrupted bool `json:"kopiInterrupted"`
+	}
+	if raw, err := json.Marshal(details); err == nil {
+		_ = json.Unmarshal(raw, &marker)
+	}
+	if isError && (end.Output == abortedCall || name == "Bash" && marker.Interrupted) {
 		end.Kind = event.EndInterrupted
 	}
 	return end
@@ -44,11 +50,16 @@ func translate(ev agent.AgentEvent) (event.Event, bool) {
 		}
 	case agent.ToolExecutionStartEvent:
 		return event.ToolStart{CallID: ev.ToolCallID, Name: ev.ToolName, Args: compactJSON(ev.Args)}, true
+	case agent.ToolExecutionUpdateEvent:
+		if at, ok := ev.PartialResult.Details.(time.Time); ok {
+			return event.ToolBegan{CallID: ev.ToolCallID, At: at}, true
+		}
+		return event.ToolOutput{CallID: ev.ToolCallID, Text: toolResultContentText(ev.PartialResult.Content)}, true
 	case agent.ToolExecutionEndEvent:
-		return toolEnd(ev.ToolCallID, ev.ToolName, ev.Result.Content, ev.IsError), true
+		return toolEnd(ev.ToolCallID, ev.ToolName, ev.Result.Content, ev.IsError, ev.Result.Details), true
 	case agent.AutoRetryStartEvent:
 		delay := time.Duration(ev.DelayMs) * time.Millisecond
-		return event.Notice{Text: fmt.Sprintf("Retrying (attempt %d/%d) in %s: %s", ev.Attempt, ev.MaxAttempts, delay, pigTexts.Replace(ev.ErrorMessage))}, true
+		return event.Retry{Attempt: ev.Attempt, Max: ev.MaxAttempts, Until: time.Now().Add(delay), Reason: pigTexts.Replace(ev.ErrorMessage)}, true
 	case agent.CompactionStartEvent:
 		return event.Notice{Text: fmt.Sprintf("Compacting context (%s)", ev.Reason)}, true
 	case agent.CompactionEndEvent:
@@ -121,7 +132,7 @@ func (j *textJoiner) translate(ev agent.AgentEvent) (event.Event, bool) {
 			e = event.TextDelta{Text: "\n\n" + d.Text}
 		}
 		j.newBlock, j.afterText = false, true
-	case event.ThinkingDelta, event.ReplyEnd, nil:
+	case event.ThinkingDelta, event.ReplyEnd, event.ToolBegan, event.ToolOutput, nil:
 	default:
 		j.afterText = false
 	}

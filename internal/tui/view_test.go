@@ -19,7 +19,12 @@ func sub(id string, ev event.Event) event.Event { return event.Session{ID: id, E
 // shown yet.
 func agentsModel(t *testing.T) (*model, *fakeController) {
 	t.Helper()
-	m, c := newTestModel(t, 40, 20)
+	return agentsModelWith(t, testOptions())
+}
+
+func agentsModelWith(t *testing.T, opts Options) (*model, *fakeController) {
+	t.Helper()
+	m, c := newTestModelWith(t, 40, 20, opts)
 	c.status.ContextTokens, c.status.ContextWindow = 10, 100
 	c.agents = []app.AgentStatus{
 		{ID: app.Main, Model: "mock/model-1", ContextTokens: 10, ContextWindow: 100},
@@ -31,10 +36,9 @@ func agentsModel(t *testing.T) (*model, *fakeController) {
 
 // display shows session id as Update would, so the rows below the transcript
 // are laid out for it.
-func display(m *model, id string) tea.Cmd {
-	cmd := m.show(id)
+func display(m *model, id string) {
+	m.show(id)
 	m.arrange()
-	return cmd
 }
 
 func TestSubagentEventsDrawInItsViewOnly(t *testing.T) {
@@ -56,7 +60,7 @@ func TestSubagentEventsDrawInItsViewOnly(t *testing.T) {
 func TestShowIgnoresAnUnknownSession(t *testing.T) {
 	m, _ := agentsModel(t)
 
-	assert.Nil(t, display(m, "nope"))
+	display(m, "nope")
 
 	assert.Equal(t, app.Main, m.shown)
 	assert.NotContains(t, m.views, "nope")

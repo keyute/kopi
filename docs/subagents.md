@@ -5,7 +5,6 @@ A subagent is another agent the main agent starts for one task. It has its own c
 ## Format
 
 - A definition is a Markdown file with YAML frontmatter, one subagent per `*.md` file directly in `$KOPI_HOME/agents/` (default `~/.kopi/agents/`). Symlinks are followed. The body is the subagent's system prompt.
-- `~/.kopi/agent/` (singular) is unrelated: the runtime keeps sessions and sign-ins there.
 
 ```markdown
 ---
@@ -69,7 +68,7 @@ Report file paths and line numbers.
 
 ### Agent rows
 
-- While a subagent runs, rows show under the status line (hidden [while a dialog is open](configuration.md#status-line)): `main`, then one per running subagent, such as `○ explorer › Find the config loader · 22.1k tokens · gpt-5.6`. [`subagentline`](configuration.md#subagent-rows) sets the entries.
+- While a subagent runs, rows show under the status line (hidden [while a dialog is open](configuration.md#status-line)): `main`, then one per running subagent, such as `○ explorer › Find the config loader · gpt-5.6` with `22.1k tokens · 41s` against the right edge. [`rows.subagent`](configuration.md#rowssubagent) sets the entries.
 - At most five rows show. An ended subagent's row stays only while its view is open or it holds input handed back.
 - Down from the last input line enters the rows at `main`.
   - `menu-up` and `menu-down` move; `submit` opens that session's view.

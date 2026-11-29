@@ -78,9 +78,11 @@ type fakeController struct {
 	backgrounds int
 	// commandOutput is what CommandOutput returns.
 	commandOutput string
-	// tasks is what Tasks returns; TaskOutput adds the output in outputs.
-	tasks   []tool.TaskInfo
-	outputs map[string]string
+	// tasks is what Tasks returns; TaskOutput adds the output in outputs and logs
+	// the id in taskReads.
+	tasks     []tool.TaskInfo
+	outputs   map[string]string
+	taskReads []string
 	// sideStops logs the ids StopSideQuestion was called with.
 	sideStops []int
 	// stops logs StopTask, which marks the task stopped.
@@ -247,6 +249,7 @@ func (f *fakeController) Usage() app.Usage {
 func (f *fakeController) Tasks() []tool.TaskInfo { return slices.Clone(f.tasks) }
 
 func (f *fakeController) TaskOutput(id string) (tool.TaskInfo, error) {
+	f.taskReads = append(f.taskReads, id)
 	for _, info := range f.tasks {
 		if info.ID == id {
 			info.Output = f.outputs[id]
@@ -287,7 +290,7 @@ func (f *fakeController) WorkflowHistory(id string, n int) ([]event.Event, error
 
 // testOptions are the options config's defaults resolve to.
 func testOptions() Options {
-	return Options{Version: "v1.2.3", Keys: config.DefaultKeys(), StatusLine: config.DefaultStatusLine(), SubagentLine: config.DefaultSubagentLine(), Themes: testThemes, Terminal: config.DefaultTerminal()}
+	return Options{Version: "v1.2.3", Keys: config.DefaultKeys(), StatusLine: config.DefaultStatusLine(), Rows: config.DefaultRows(), Themes: testThemes, Terminal: config.DefaultTerminal()}
 }
 
 var testThemes = Themes{dark: mocha(), light: latte()}
@@ -589,7 +592,7 @@ func TestStatusRefreshesOnModelChanged(t *testing.T) {
 func TestStatusLimitsFollowTheShownAgentsProvider(t *testing.T) {
 	opts := testOptions()
 	opts.StatusLine = config.StatusLine{Left: []string{"(wk $limit_wk)"}, Separator: " "}
-	opts.SubagentLine = config.DefaultSubagentLine()
+	opts.Rows = config.DefaultRows()
 	m, c := newTestModelWith(t, 40, 20, opts)
 	main := app.AgentStatus{ID: app.Main, Model: "openai-codex/gpt-5.2-codex"}
 	child := app.AgentStatus{ID: "t1", Agent: "explorer", Model: "xai/grok-4", State: "running"}
@@ -1778,7 +1781,7 @@ func TestApprovalWithLongPreviewFitsTheTerminal(t *testing.T) {
 
 	s := screen(m)
 	assert.Len(t, s, 20)
-	assert.Equal(t, []string{"❭ 1. Yes", "  2. Yes, allow all edits this session", "  3. No  What should change?", "", "  pgup/pgdown to scroll · enter to", "  choose · esc to reject", strings.Repeat("─", 40)}, s[len(s)-7:])
+	assert.Equal(t, []string{"❭ 1. Yes", "  2. Yes, allow all edits this session", "  3. No  What should change?", "", "  pgup/pgdown to scroll", "  enter to choose · esc to reject", strings.Repeat("─", 40)}, s[len(s)-7:])
 	assert.Contains(t, s, "  … 47 more lines")
 	assert.Contains(t, strings.Join(s, "\n"), scrollHint(&m.keys))
 	assert.Contains(t, s, "  Edit a.go")
@@ -1902,9 +1905,9 @@ func TestPromptHidesTheFooterAndTheDialogEndsTheScreen(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, c := subagentLineModel(t, 60, config.DefaultSubagentLine(), explorer("t1"))
+			m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 			status := strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " ")
-			require.Contains(t, screen(m), "  ○ explorer › Find the config loader · gpt-5.6")
+			require.Contains(t, screen(m), "  ○ explorer › Find the config loader         22.1k tokens")
 			require.Equal(t, status, statusText(m))
 			tc.open(m, c)
 
@@ -1931,10 +1934,10 @@ func TestPromptNoticeJoinsTheHintsAndLeavesWithTheFlash(t *testing.T) {
 	send(m, editApproval())
 	before := lastRows(m, len(m.prompt))
 
-	m.flash("Copied")
+	m.flash("copied")
 	m.arrange()
 	rows := lastRows(m, len(m.prompt))
-	assert.Equal(t, "  enter to choose · esc to reject · Copied", ansi.Strip(strings.TrimRight(rows[len(rows)-2], " ")))
+	assert.Equal(t, "  enter to choose · esc to reject · copied", ansi.Strip(strings.TrimRight(rows[len(rows)-2], " ")))
 
 	m.Update(flashMsg{m.flashSeq})
 	m.arrange()
@@ -1942,7 +1945,7 @@ func TestPromptNoticeJoinsTheHintsAndLeavesWithTheFlash(t *testing.T) {
 }
 
 func TestPromptKeepsEveryDialogRowWhenAgentRowsComeAndGo(t *testing.T) {
-	m, c := subagentLineModel(t, 60, config.DefaultSubagentLine())
+	m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent)
 	send(m, editApproval())
 	dialog := func() []string { return lastRows(m, len(m.prompt)) }
 	want := dialog()
@@ -1960,7 +1963,7 @@ func TestPromptKeepsEveryDialogRowWhenAgentRowsComeAndGo(t *testing.T) {
 }
 
 func TestClosingTheLastPromptBringsTheFooterBack(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, config.DefaultSubagentLine(), explorer("t1"))
+	m, _ := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 	send(m, editApproval())
 	require.Zero(t, m.geo.agents)
 
@@ -1968,6 +1971,58 @@ func TestClosingTheLastPromptBringsTheFooterBack(t *testing.T) {
 
 	require.Nil(t, m.front())
 	assert.Positive(t, m.geo.agents)
-	assert.Contains(t, screen(m), "  ○ explorer › Find the config loader · gpt-5.6")
+	assert.Contains(t, screen(m), "  ○ explorer › Find the config loader         22.1k tokens")
 	assert.Equal(t, strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " "), statusText(m))
+}
+
+func TestTickLaysOutOnlyWhileTheTranscriptIsLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 20)
+		send(m, event.TurnStart{Prompt: "go"})
+		require.True(t, m.tickWanted(), "the working row ticks")
+		idle := &m.view().lines[0]
+
+		m.Update(m.spinner.Tick())
+		assert.Same(t, idle, &m.view().lines[0], "nothing in the transcript depends on the clock")
+
+		send(m, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()})
+		time.Sleep(3 * time.Second)
+		shown := &m.view().lines[0]
+		m.Update(m.spinner.Tick())
+		assert.NotSame(t, shown, &m.view().lines[0])
+		assert.Contains(t, body(m), "  ↳ running 3s")
+
+		send(m, event.ToolEnd{CallID: "a", Name: "Bash", Summary: "ok"}, event.TurnEnd{})
+		require.False(t, m.view().tr.Live())
+		settled := &m.view().lines[0]
+		m.Update(m.spinner.Tick())
+		assert.Same(t, settled, &m.view().lines[0])
+	})
+}
+
+func TestOneSpinnerChainRunsAndOnlyTickStartsIt(t *testing.T) {
+	m, _ := newTestModel(t, 60, 20)
+	require.False(t, m.spinning)
+	assert.Nil(t, m.tick(), "nothing wants the screen to tick")
+
+	_, cmd := m.Update(eventsMsg{event.TurnStart{Prompt: "go"}})
+	require.NotNil(t, cmd)
+	require.True(t, m.spinning)
+	for _, msg := range []tea.Msg{eventsMsg{event.TextDelta{Text: "a"}}, hintMsg{}, eventsMsg{event.Activity{Text: "x"}}, tea.FocusMsg{}} {
+		m.Update(msg)
+		assert.True(t, m.spinning)
+		assert.Nil(t, m.tick(), "a chain is already due")
+	}
+	_, next := m.Update(m.spinner.Tick())
+	assert.NotNil(t, next, "the chain goes on")
+	assert.True(t, m.spinning)
+
+	m.Update(eventsMsg{event.TurnEnd{}, event.Activity{}})
+	_, next = m.Update(m.spinner.Tick())
+	assert.Nil(t, next, "nothing wants it, so the chain ends")
+	assert.False(t, m.spinning)
+
+	_, cmd = m.Update(eventsMsg{event.TurnStart{Prompt: "again"}})
+	assert.NotNil(t, cmd)
+	assert.True(t, m.spinning, "and starts again from the next update")
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -61,6 +62,12 @@ func (d *display) apply(ev event.Event) event.Event {
 	case event.ToolEnd:
 		if e.Kind == event.EndInterrupted {
 			e.Summary, e.Body = interrupted, ""
+			if e.Name == "Bash" {
+				e.Body, _ = strings.CutSuffix(e.Output, "\n"+context.Canceled.Error())
+				if e.Body == e.Output {
+					e.Body = ""
+				}
+			}
 			return e
 		}
 		if e.IsError {

@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MichaelKinsy/PiG/agent"
 	"github.com/MichaelKinsy/PiG/ai"
@@ -123,7 +125,7 @@ func TestToolResultKeepsOversizedImageForPiGToResize(t *testing.T) {
 	args := json.RawMessage(`{}`)
 	require.NoError(t, gate.Before(t.Context(), "call-1", probe.Name, args))
 
-	res, err := (agentTool{tool: probe, gate: gate}).Execute(t.Context(), "call-1", args, nil)
+	res, err := (agentTool{tool: probe, gate: gate}).Execute(t.Context(), "call-1", args, func(agent.AgentToolResult) {})
 	require.NoError(t, err)
 	require.False(t, res.IsError, toolResultContentText(res.Content))
 	require.Len(t, res.Content, 2)
@@ -206,7 +208,7 @@ func TestExecuteRefusesCallRevokedAfterBefore(t *testing.T) {
 	require.NoError(t, gate.Before(t.Context(), "call-1", "Exec", json.RawMessage(`{}`)))
 	authority.EnterPlan()
 
-	res, err := agentTool{tool: execTool(&ran), gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), nil)
+	res, err := agentTool{tool: execTool(&ran), gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), func(agent.AgentToolResult) {})
 	require.NoError(t, err)
 	assert.True(t, res.IsError)
 	assert.Contains(t, toolResultContentText(res.Content), policy.ErrRevoked.Error())
@@ -231,7 +233,7 @@ func TestExecutePassesTheAdmittedModeToTheTool(t *testing.T) {
 			return tool.Result{Text: execOutput}, nil
 		}}
 
-		res, err := agentTool{tool: exec, gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), nil)
+		res, err := agentTool{tool: exec, gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), func(agent.AgentToolResult) {})
 		require.NoError(t, err)
 		assert.False(t, res.IsError, toolResultContentText(res.Content))
 		assert.Equal(t, want, <-got)
@@ -537,7 +539,7 @@ func TestRealToolsRejectApprovalRetarget(t *testing.T) {
 				if phase == "before execution" {
 					retarget()
 				}
-				result, err := (agentTool{tool: realTool, gate: gate}).Execute(t.Context(), "call", raw, nil)
+				result, err := (agentTool{tool: realTool, gate: gate}).Execute(t.Context(), "call", raw, func(agent.AgentToolResult) {})
 				require.NoError(t, err)
 				require.True(t, result.IsError)
 				text := toolResultContentText(result.Content)
@@ -550,7 +552,7 @@ func TestRealToolsRejectApprovalRetarget(t *testing.T) {
 					assert.Equal(t, sub+"-secret", string(data))
 				}
 				assert.ErrorIs(t, gate.Before(t.Context(), "new-call", name, raw), policy.ErrDenied)
-				result, err = (agentTool{tool: realTool, gate: gate}).Execute(t.Context(), "call", raw, nil)
+				result, err = (agentTool{tool: realTool, gate: gate}).Execute(t.Context(), "call", raw, func(agent.AgentToolResult) {})
 				require.NoError(t, err)
 				assert.Contains(t, toolResultContentText(result.Content), policy.ErrNoGrant.Error())
 			})
@@ -568,11 +570,11 @@ func TestFailedPreparationConsumesGrant(t *testing.T) {
 	gate := policy.NewGate(authority, map[string]policy.ToolSpec{"Read": {Capability: policy.Read, Target: read.Target}}, nil, nil, nil)
 	raw := json.RawMessage(`{"file_path":"missing"}`)
 	require.NoError(t, gate.Before(t.Context(), "call", "Read", raw))
-	result, err := (agentTool{tool: read, gate: gate}).Execute(t.Context(), "call", raw, nil)
+	result, err := (agentTool{tool: read, gate: gate}).Execute(t.Context(), "call", raw, func(agent.AgentToolResult) {})
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "missing"), []byte("now exists"), 0o600))
-	result, err = (agentTool{tool: read, gate: gate}).Execute(t.Context(), "call", raw, nil)
+	result, err = (agentTool{tool: read, gate: gate}).Execute(t.Context(), "call", raw, func(agent.AgentToolResult) {})
 	require.NoError(t, err)
 	assert.Contains(t, toolResultContentText(result.Content), policy.ErrNoGrant.Error())
 	assert.NotContains(t, toolResultContentText(result.Content), "now exists")
@@ -667,4 +669,199 @@ func TestExecutionModeRunsExclusiveReadToolAlone(t *testing.T) {
 
 	assert.Equal(t, agent.ToolModeParallel, agentTool{tool: read}.ExecutionMode())
 	assert.Equal(t, agent.ToolModeSequential, agentTool{tool: exclusive}.ExecutionMode())
+}
+
+// updates collects what a tool sends to PiG's update callback.
+type updates struct{ got []agent.AgentToolResult }
+
+func (u *updates) send(r agent.AgentToolResult) { u.got = append(u.got, r) }
+
+func TestExecuteMarksAdmissionAfterAdmit(t *testing.T) {
+	authority := policy.NewAuthority()
+	authority.EnterExecute()
+	spec := map[string]policy.ToolSpec{"Exec": {Capability: policy.Exec}}
+	var ran atomic.Int32
+
+	gate := policy.NewGate(authority, spec, nil, allowAll, nil)
+	require.NoError(t, gate.Before(t.Context(), "call-1", "Exec", json.RawMessage(`{}`)))
+	var u updates
+	_, err := agentTool{tool: execTool(&ran), gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), u.send)
+	require.NoError(t, err)
+	require.Len(t, u.got, 1)
+	assert.IsType(t, time.Time{}, u.got[0].Details)
+	assert.Empty(t, u.got[0].Content)
+
+	// Admit fails: the call was never granted.
+	u = updates{}
+	_, err = agentTool{tool: execTool(&ran), gate: gate}.Execute(t.Context(), "call-2", json.RawMessage(`{}`), u.send)
+	require.NoError(t, err)
+	assert.Empty(t, u.got)
+}
+
+func TestExecuteStreamsOutputAfterTheMark(t *testing.T) {
+	authority := policy.NewAuthority()
+	authority.EnterExecute()
+	gate := policy.NewGate(authority, map[string]policy.ToolSpec{"Exec": {Capability: policy.Exec}}, nil, allowAll, nil)
+	streaming := tool.Tool{Name: "Exec", Capability: policy.Exec, Stream: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (tool.Result, error) {
+		if _, err := admit(policy.Target{}); err != nil {
+			return tool.Result{}, err
+		}
+		output("one")
+		output("one\ntwo")
+		return tool.Result{Text: "done"}, nil
+	}}
+	require.NoError(t, gate.Before(t.Context(), "call-1", "Exec", json.RawMessage(`{}`)))
+	var u updates
+	res, err := agentTool{tool: streaming, gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), u.send)
+	require.NoError(t, err)
+	assert.Equal(t, "done", toolResultContentText(res.Content))
+	require.Len(t, u.got, 3)
+	assert.IsType(t, time.Time{}, u.got[0].Details)
+	assert.Equal(t, "one", toolResultContentText(u.got[1].Content))
+	assert.Equal(t, "one\ntwo", toolResultContentText(u.got[2].Content))
+}
+
+func TestExecuteNilUpdate(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		for _, registered := range []bool{false, true} {
+			t.Run(fmt.Sprintf("streaming=%t/registered=%t", streaming, registered), func(t *testing.T) {
+				var ran atomic.Int32
+				probe := execTool(&ran)
+				if streaming {
+					probe.Stream = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (tool.Result, error) {
+						if _, err := admit(policy.Target{}); err != nil {
+							return tool.Result{}, err
+						}
+						ran.Add(1)
+						output("partial")
+						return tool.Result{Text: execOutput}, nil
+					}
+				}
+				authority := policy.NewAuthority()
+				authority.EnterExecute()
+				gate := policy.NewGate(authority, tool.Specs([]tool.Tool{probe}), nil, allowAll, nil)
+				args := json.RawMessage(`{}`)
+				run := func() (agent.AgentToolResult, error) {
+					if registered {
+						reg, err := registration(probe)
+						require.NoError(t, err)
+						ctx := context.WithValue(t.Context(), turnSessionKey{}, &Session{gate: gate})
+						return reg.Definition.Execute(ctx, "call", args, nil)
+					}
+					return (agentTool{tool: probe, gate: gate}).Execute(t.Context(), "call", args, nil)
+				}
+				require.NoError(t, gate.Before(t.Context(), "call", probe.Name, args))
+				res, err := run()
+				require.NoError(t, err)
+				require.False(t, res.IsError)
+				assert.Equal(t, execOutput, toolResultContentText(res.Content))
+				assert.Equal(t, int32(1), ran.Load())
+				res, err = run()
+				require.NoError(t, err)
+				assert.True(t, res.IsError)
+				assert.Contains(t, toolResultContentText(res.Content), policy.ErrNoGrant.Error())
+				assert.Equal(t, int32(1), ran.Load())
+			})
+		}
+	}
+}
+
+func TestSessionReportsBeganAfterApprovalAndBeforeOutput(t *testing.T) {
+	sb := newSandbox(t)
+	r, faux := newTestRuntime(t, sb)
+	faux.SetResponses([]ai.FauxResponseStep{callTool("Exec", "call-1"), reply("done")})
+	streaming := tool.Tool{
+		Name: "Exec", Label: "Exec", Description: "Test-only.", Parameters: map[string]any{"type": "object", "properties": map[string]any{}}, Capability: policy.Exec,
+		Stream: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (tool.Result, error) {
+			if _, err := admit(policy.Target{}); err != nil {
+				return tool.Result{}, err
+			}
+			output("partial")
+			return tool.Result{Text: "full"}, nil
+		},
+	}
+	asked, release := make(chan struct{}), make(chan struct{})
+	authority := policy.NewAuthority()
+	authority.EnterExecute()
+	sess, err := r.Open(t.Context(), OpenOptions{
+		Model: fauxModel, Tools: []tool.Tool{streaming}, Authority: authority,
+		Approve: func(context.Context, policy.Request) (policy.Decision, error) {
+			close(asked)
+			<-release
+			return policy.Decision{Answer: policy.Allow}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
+	seen := make(chan event.Event, 16)
+	t.Cleanup(sess.Subscribe(func(ev event.Event) {
+		switch ev.(type) {
+		case event.ToolStart, event.ToolBegan, event.ToolOutput, event.ToolEnd:
+			seen <- ev
+		}
+	}))
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := sess.Send(t.Context(), Prompt{Text: "run it"}, nil, nil)
+		done <- err
+	}()
+	<-asked
+	// The start event precedes the approval; nothing marks the call until it ends.
+	assert.IsType(t, event.ToolStart{}, <-seen)
+	assert.Empty(t, seen)
+	close(release)
+	require.NoError(t, <-done)
+	close(seen)
+	var got []event.Event
+	for ev := range seen {
+		got = append(got, ev)
+	}
+	require.Len(t, got, 3)
+	assert.IsType(t, event.ToolBegan{}, got[0])
+	assert.Equal(t, event.ToolOutput{CallID: "call-1", Text: "partial"}, got[1])
+	assert.IsType(t, event.ToolEnd{}, got[2])
+}
+
+func TestOpenReportsWaitsToTheObserver(t *testing.T) {
+	sb := newSandbox(t)
+	r, faux := newTestRuntime(t, sb)
+	faux.SetResponses([]ai.FauxResponseStep{callTool("Exec", "call-1"), reply("done")})
+	var ran atomic.Int32
+	var waits []policy.Wait
+	authority := policy.NewAuthority()
+	authority.EnterExecute()
+	sess, err := r.Open(t.Context(), OpenOptions{
+		Model: fauxModel, Tools: []tool.Tool{execTool(&ran)}, Authority: authority, Approve: allowAll,
+		Waiting: func(callID string, on policy.Wait) {
+			assert.Equal(t, "call-1", callID)
+			waits = append(waits, on)
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
+
+	_, err = sess.Send(t.Context(), Prompt{Text: "run it"}, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []policy.Wait{policy.WaitApproval, policy.NotWaiting}, waits)
+}
+
+func TestBashCancellationDetailsLiveAndRestored(t *testing.T) {
+	printed := "tool \"Bash\": " + policy.ErrRejected.Error() + ", with this feedback:\nkeep this\n"
+	bash := tool.Tool{Name: "Bash", Run: func(context.Context, json.RawMessage, func(policy.Target) (policy.Mode, error)) (tool.Result, error) {
+		return tool.Result{}, fmt.Errorf("%s\n%w", printed, context.Canceled)
+	}}
+	gate := policy.NewGate(policy.NewAuthority(), nil, nil, nil, nil)
+	result := (agentTool{tool: bash, gate: gate}).run(t.Context(), "c1", nil, nil)
+	require.True(t, result.IsError)
+	assert.Equal(t, printed+"\ncontext canceled", toolResultContentText(result.Content))
+	live, ok := translate(agent.ToolExecutionEndEvent{ToolCallID: "c1", ToolName: "Bash", Result: result, IsError: true})
+	require.True(t, ok)
+	assert.Equal(t, event.EndInterrupted, live.(event.ToolEnd).Kind)
+	message := agent.AgentMessage{ToolResult: &agent.ToolResultMessage{ToolCallID: "c1", ToolName: "Bash", Content: result.Content, Details: result.Details, IsError: true}}
+	encoded, err := json.Marshal(message)
+	require.NoError(t, err)
+	var restored agent.AgentMessage
+	require.NoError(t, json.Unmarshal(encoded, &restored))
+	assert.Equal(t, []event.Event{live}, history([]agent.AgentMessage{restored}))
 }

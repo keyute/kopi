@@ -152,7 +152,7 @@ func TestTrustRowsScrollInstructionFilesToTheHeight(t *testing.T) {
 	assert.Equal(t, "  Do you trust this folder?", rows[1])
 	assert.Equal(t, "  /w/proj", rows[2])
 	assert.Equal(t, []string{"    /w/0/AGENTS.md", "    /w/1/AGENTS.md", "    /w/2/AGENTS.md", "  … 17 more lines"}, rows[6:10])
-	assert.Equal(t, []string{"  " + scrollHint(&m.keys) + " · enter to choose · esc to decide", "  later"}, rows[15:17])
+	assert.Equal(t, []string{"  " + scrollHint(&m.keys) + " · enter to choose", "  esc to decide later"}, rows[15:17])
 	reached := trustReach(m)
 	for i := range 20 {
 		assert.Contains(t, reached, fmt.Sprintf("    /w/%d/AGENTS.md", i))
@@ -161,7 +161,7 @@ func TestTrustRowsScrollInstructionFilesToTheHeight(t *testing.T) {
 	assert.Len(t, rows, 18)
 	assert.Equal(t, strings.Repeat("─", 60), rows[0])
 	assert.Equal(t, "❭ 1. Yes, trust this folder", rows[11])
-	assert.Equal(t, []string{"  " + scrollHint(&m.keys) + " · enter to choose · esc to decide", "  later"}, rows[15:17])
+	assert.Equal(t, []string{"  " + scrollHint(&m.keys) + " · enter to choose", "  esc to decide later"}, rows[15:17])
 }
 
 func TestTrustRowsScrollBack(t *testing.T) {
@@ -253,9 +253,9 @@ func TestTrustRowsScrollWrappedInstructionPathsAtANarrowWidth(t *testing.T) {
 		"❭ 1. Yes, trust this folder",
 		"  2. No, don't trust",
 		"",
-		"  pgup/pgdown to scroll ·",
-		"  enter to choose · esc to",
-		"  decide later",
+		"  pgup/pgdown to scroll",
+		"  enter to choose",
+		"  esc to decide later",
 		strings.Repeat("─", 30),
 	}, rows[18:])
 	reached := trustReach(m)
@@ -416,8 +416,8 @@ func TestTrustRowsScrollTheServersToTheHeight(t *testing.T) {
 		"  2. Yes, trust the parent folder (/w)",
 		"  3. No, don't trust",
 		"",
-		"  " + scrollHint(&m.keys) + " · enter to choose · esc to decide",
-		"  later",
+		"  " + scrollHint(&m.keys) + " · enter to choose",
+		"  esc to decide later",
 		rule,
 	}, trustScreen(m))
 

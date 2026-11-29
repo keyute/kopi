@@ -3,15 +3,18 @@ package pigruntime
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/MichaelKinsy/PiG/agent"
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/event"
 )
 
 func TestTranslate(t *testing.T) {
+	began := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name string
 		in   agent.AgentEvent
@@ -57,14 +60,14 @@ func TestTranslate(t *testing.T) {
 			want: event.ToolEnd{CallID: "c1", Name: "Read", Output: "Operation aborted"},
 		},
 		{
-			name: "auto retry",
-			in:   agent.AutoRetryStartEvent{Attempt: 2, MaxAttempts: 3, DelayMs: 1500, ErrorMessage: "overloaded"},
-			want: event.Notice{Text: "Retrying (attempt 2/3) in 1.5s: overloaded"},
+			name: "tool update marks admission",
+			in:   agent.ToolExecutionUpdateEvent{ToolCallID: "c1", PartialResult: agent.AgentToolResult{Details: began}},
+			want: event.ToolBegan{CallID: "c1", At: began},
 		},
 		{
-			name: "auto retry names kopi",
-			in:   agent.AutoRetryStartEvent{Attempt: 1, MaxAttempts: 3, DelayMs: 1000, ErrorMessage: "not logged in (run `pig login github-copilot`)"},
-			want: event.Notice{Text: "Retrying (attempt 1/3) in 1s: not logged in (run `kopi login github-copilot`)"},
+			name: "tool update carries output",
+			in:   agent.ToolExecutionUpdateEvent{ToolCallID: "c1", PartialResult: agent.AgentToolResult{Content: []ai.ToolResultMessageContent{ai.TextContent{Text: "a\nb"}}}},
+			want: event.ToolOutput{CallID: "c1", Text: "a\nb"},
 		},
 		{
 			name: "Compaction start",
@@ -102,6 +105,43 @@ func TestTranslate(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestTranslateRetryDueAfterTheDelay(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		in     string
+		reason string
+	}{
+		{"auto retry", "overloaded", "overloaded"},
+		{"auto retry names kopi", "not logged in (run `pig login github-copilot`)", "not logged in (run `kopi login github-copilot`)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := time.Now()
+			got, ok := translate(agent.AutoRetryStartEvent{Attempt: 2, MaxAttempts: 3, DelayMs: 1500, ErrorMessage: tc.in})
+			require.True(t, ok)
+			retry, isRetry := got.(event.Retry)
+			require.True(t, isRetry)
+			assert.Equal(t, 2, retry.Attempt)
+			assert.Equal(t, 3, retry.Max)
+			assert.Equal(t, tc.reason, retry.Reason)
+			assert.WithinDuration(t, before.Add(1500*time.Millisecond), retry.Until, time.Second)
+		})
+	}
+}
+
+func TestTextJoinerDoesNotSeparateAfterRetry(t *testing.T) {
+	var j textJoiner
+	for _, ev := range []agent.AgentEvent{
+		agent.MessageUpdateEvent{AssistantMessageEvent: ai.TextStartEvent{}},
+		agent.MessageUpdateEvent{AssistantMessageEvent: ai.TextDeltaEvent{Delta: "one"}},
+		agent.AutoRetryStartEvent{},
+		agent.MessageUpdateEvent{AssistantMessageEvent: ai.TextStartEvent{}},
+	} {
+		j.translate(ev)
+	}
+	got, _ := j.translate(agent.MessageUpdateEvent{AssistantMessageEvent: ai.TextDeltaEvent{Delta: "two"}})
+	assert.Equal(t, event.TextDelta{Text: "two"}, got)
 }
 
 func TestTextJoinerSeparatesAdjacentTextBlocks(t *testing.T) {
@@ -142,8 +182,13 @@ func TestTextJoinerSeparatesAdjacentTextBlocks(t *testing.T) {
 		},
 		{
 			name: "notice between",
-			in:   []agent.AgentEvent{textStart, text("one"), agent.AutoRetryStartEvent{Attempt: 1, MaxAttempts: 2}, textStart, text("two")},
-			want: []event.Event{event.TextDelta{Text: "one"}, event.Notice{Text: "Retrying (attempt 1/2) in 0s: "}, event.TextDelta{Text: "two"}},
+			in:   []agent.AgentEvent{textStart, text("one"), agent.CompactionStartEvent{Reason: "threshold"}, textStart, text("two")},
+			want: []event.Event{event.TextDelta{Text: "one"}, event.Notice{Text: "Compacting context (threshold)"}, event.TextDelta{Text: "two"}},
+		},
+		{
+			name: "tool update between",
+			in:   []agent.AgentEvent{textStart, text("one"), agent.ToolExecutionUpdateEvent{ToolCallID: "c1"}, textStart, text("two")},
+			want: []event.Event{event.TextDelta{Text: "one"}, event.ToolOutput{CallID: "c1"}, event.TextDelta{Text: "\n\ntwo"}},
 		},
 		{
 			name: "kopi notice between",

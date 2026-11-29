@@ -75,8 +75,10 @@ func TestHintRowsDrawTheKeysMuted(t *testing.T) {
 		hintRows("", []string{"watching reviewer › pay.ts", "←/→ to switch questions"}, "", 80, th), "a part that names no key is dim")
 	assert.Equal(t, []string{"  " + dim.Render("denied: push to main") + dim.Render(" · ") + muted.Render("esc") + dim.Render(" to close")},
 		hintRows("denied: push to main", []string{"esc to close"}, "", 40, th), "the text before the hints names no key")
-	assert.Equal(t, []string{"  " + muted.Render("pgup/pgdown") + dim.Render(" to"), "  " + dim.Render("scroll") + dim.Render(" · ") + muted.Render("esc") + dim.Render(" to"), "  " + dim.Render("close")},
-		hintRows("", []string{"pgup/pgdown to scroll", "esc to close"}, "", 18, th), "a key stays muted where its row breaks")
+	assert.Equal(t, []string{"  " + muted.Render("pgup/pgdown") + dim.Render(" to"), "  " + dim.Render("scroll"), "  " + muted.Render("esc") + dim.Render(" to close")},
+		hintRows("", []string{"pgup/pgdown to scroll", "esc to close"}, "", 18, th), "a part wider than a row wraps on words, the next starts a row")
+	assert.Equal(t, []string{"  " + muted.Render("enter") + dim.Render(" to choose"), "  " + muted.Render("esc") + dim.Render(" to decide later")},
+		hintRows("", []string{"enter to choose", "esc to decide later"}, "", 30, th), "rows break between hints, with no separator at the break")
 	assert.Equal(t, []string{"  " + dim.Render("a · b")}, hintRows("", []string{"a · b"}, "", 40, th), "a hint holding the separator is one part")
 	assert.Equal(t, []string{"  " + muted.Render("esc") + dim.Render(" to close") + dim.Render(" · ") + dim.Render("failed to x")},
 		hintRows("", []string{"esc to close"}, "failed to x", 40, th), "the notice is dim whole")
@@ -86,23 +88,23 @@ func TestDialogRowsOrderTheHintRow(t *testing.T) {
 	th := mocha()
 	dim, muted := fg(th.dim), fg(th.muted)
 
-	d := dialog{title: "Pick", note: "why", scrollHint: "pgup to scroll", hints: []string{"enter to choose", "", "esc to close"}, notice: "Copied", options: []option{{label: "Yes"}}}
+	d := dialog{title: "Pick", note: "why", scrollHint: "pgup to scroll", hints: []string{"enter to choose", "", "esc to close"}, notice: "copied", options: []option{{label: "Yes"}}}
 	for i := range 10 {
 		d.body = append(d.body, fmt.Sprintf("l%d", i+1))
 	}
 	rows := d.rows(60, 100, 4, th)
 	assert.Equal(t, "  "+dim.Render("why"), rows[len(rows)-6], "the note is text only")
-	assert.Equal(t, "  "+muted.Render("pgup")+dim.Render(" to scroll")+dim.Render(" · ")+muted.Render("enter")+dim.Render(" to choose")+dim.Render(" · ")+muted.Render("esc")+dim.Render(" to close")+dim.Render(" · ")+dim.Render("Copied"),
+	assert.Equal(t, "  "+muted.Render("pgup")+dim.Render(" to scroll")+dim.Render(" · ")+muted.Render("enter")+dim.Render(" to choose")+dim.Render(" · ")+muted.Render("esc")+dim.Render(" to close")+dim.Render(" · ")+dim.Render("copied"),
 		rows[len(rows)-2], "scroll hint, hints without the empty one, notice")
 
 	d.body = d.body[:2]
 	rows = plainRows(d.rows(60, 100, 4, th))
-	assert.Equal(t, "  enter to choose · esc to close · Copied", rows[len(rows)-2], "no scroll hint while the body is whole")
+	assert.Equal(t, "  enter to choose · esc to close · copied", rows[len(rows)-2], "no scroll hint while the body is whole")
 }
 
 func TestDialogRowsWarnReplacesTheHintRow(t *testing.T) {
 	th := mocha()
-	d := dialog{title: "Pick", hints: []string{"esc to close"}, notice: "Copied", warn: "denied", options: []option{{label: "Yes"}}}
+	d := dialog{title: "Pick", hints: []string{"esc to close"}, notice: "copied", warn: "denied", options: []option{{label: "Yes"}}}
 	rows := d.rows(40, 100, 1, th)
 	assert.Equal(t, "  "+fg(th.warning).Render("denied"), rows[len(rows)-2])
 }

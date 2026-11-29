@@ -129,6 +129,25 @@ type ToolEnd struct {
 	Subject string
 }
 
+// ToolBegan reports that the call was admitted, after any approval, and began
+// to run at At.
+type ToolBegan struct {
+	CallID string
+	At     time.Time
+}
+
+// ToolOutput is a running call's newest output so far: a snapshot that replaces
+// the last one, not a delta.
+type ToolOutput struct{ CallID, Text string }
+
+// ToolWaiting reports that the call waits on the reviewer or the human, since
+// Since; On is policy.NotWaiting when the wait is over.
+type ToolWaiting struct {
+	CallID string
+	On     policy.Wait
+	Since  time.Time
+}
+
 // ApprovalRequested asks the human to approve one call; answer with
 // Controller.Answer. It is not ordered relative to the call's ToolStart, so it
 // carries everything a prompt shows.
@@ -228,7 +247,15 @@ type SideQuestionEnded struct {
 	Err    error
 }
 
-// Notice reports retry and compaction progress, the MCP server tools the
+// Retry reports a provider retry, number Attempt of Max, that waits until
+// Until; Reason is why the request failed.
+type Retry struct {
+	Attempt, Max int
+	Until        time.Time
+	Reason       string
+}
+
+// Notice reports compaction progress, the MCP server tools the
 // first session skipped, and a login's progress and result.
 type Notice struct{ Text string }
 
@@ -331,6 +358,9 @@ func (ReplyEnd) isEvent()            {}
 func (CopyTarget) isEvent()          {}
 func (ToolStart) isEvent()           {}
 func (ToolEnd) isEvent()             {}
+func (ToolBegan) isEvent()           {}
+func (ToolOutput) isEvent()          {}
+func (ToolWaiting) isEvent()         {}
 func (ApprovalRequested) isEvent()   {}
 func (ApprovalEnded) isEvent()       {}
 func (QuestionRequested) isEvent()   {}
@@ -343,6 +373,7 @@ func (DirRequested) isEvent()        {}
 func (DirEnded) isEvent()            {}
 func (SideQuestionAsked) isEvent()   {}
 func (SideQuestionEnded) isEvent()   {}
+func (Retry) isEvent()               {}
 func (Notice) isEvent()              {}
 func (Activity) isEvent()            {}
 func (TurnEnd) isEvent()             {}

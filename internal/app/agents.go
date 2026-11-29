@@ -248,6 +248,7 @@ func (c *Controller) openChild(ctx context.Context, spec agentSpec, tools []tool
 		Rules:        c.cfg.Rules,
 		Approve:      c.approver(run.d, run),
 		Review:       c.reviewer(run.rec),
+		Waiting:      c.waiting(run),
 	})
 	if err != nil {
 		return err

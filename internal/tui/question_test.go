@@ -537,6 +537,18 @@ func TestQuestionArrowsSwitchTabsAndKeepDrafts(t *testing.T) {
 	assert.True(t, m.frontDialog().field().ta.Focused())
 }
 
+func TestQuestionSwitchHintGoesWhileTheTypedAnswerHasText(t *testing.T) {
+	qs := []tool.Question{choice("one", false, "A", "B"), choice("two", false, "C", "D")}
+	m, _ := openQuestion(t, qs...)
+	assert.Contains(t, questionOf(m).keys(), "←/→ to switch questions")
+	press(m, digit('3'))
+	assert.Contains(t, questionOf(m).keys(), "←/→ to switch questions", "an empty typed answer leaves the arrows to the tabs")
+	typeKeys(m, "draft")
+	assert.NotContains(t, questionOf(m).keys(), "←/→ to switch questions")
+	questionOf(m).pages[0].custom().reset()
+	assert.Contains(t, questionOf(m).keys(), "←/→ to switch questions")
+}
+
 func TestQuestionReviewJumpsToTheFirstGap(t *testing.T) {
 	qs := []tool.Question{choice("one", false, "A", "B"), choice("two", false, "C", "D")}
 	m, c := openQuestion(t, qs...)

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/keyute/kopi/internal/event"
 )
@@ -18,7 +17,7 @@ const sideQuestionPrefix = "Side question, answered outside the conversation. Re
 // SideQuestionEnded. An earlier side question still running is cancelled.
 func (c *Controller) btwCommand(_ context.Context, question string) error {
 	if question == "" {
-		return fmt.Errorf("%w: /btw needs a question", ErrMissingArgument)
+		return argError(ErrMissingArgument, "/btw needs a question")
 	}
 	c.mu.Lock()
 	switch {

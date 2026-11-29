@@ -47,17 +47,17 @@ type Config struct {
 	// without an AGENTS.md.
 	InstructionFallbacks []string `koanf:"instructionFallbacks"`
 	// Keys maps an action from KeyActions to the keys bound to it.
-	Keys         map[string][]string  `koanf:"keys"`
-	StatusLine   StatusLine           `koanf:"statusline"`
-	SubagentLine SubagentLine         `koanf:"subagentline"`
-	Theme        Theme                `koanf:"theme"`
-	Terminal     Terminal             `koanf:"terminal"`
-	Permissions  Permissions          `koanf:"permissions"`
-	Sandbox      Sandbox              `koanf:"sandbox"`
-	Skills       Skills               `koanf:"skills"`
-	Classifier   Classifier           `koanf:"classifier"`
-	Workflows    Workflows            `koanf:"workflows"`
-	MCPServers   map[string]MCPServer `koanf:"mcpServers"`
+	Keys        map[string][]string  `koanf:"keys"`
+	StatusLine  StatusLine           `koanf:"statusline"`
+	Rows        Rows                 `koanf:"rows"`
+	Theme       Theme                `koanf:"theme"`
+	Terminal    Terminal             `koanf:"terminal"`
+	Permissions Permissions          `koanf:"permissions"`
+	Sandbox     Sandbox              `koanf:"sandbox"`
+	Skills      Skills               `koanf:"skills"`
+	Classifier  Classifier           `koanf:"classifier"`
+	Workflows   Workflows            `koanf:"workflows"`
+	MCPServers  map[string]MCPServer `koanf:"mcpServers"`
 }
 
 // Permissions holds rule strings checked only for syntax here; a later layer's
@@ -285,10 +285,12 @@ func Resolve(layers ...Layer) (*Resolved, error) {
 	}, origins); err != nil {
 		return nil, err
 	}
-	if err := validateSegmentRefs("subagentline", c.SubagentLine.Left, c.SubagentLine.Right, func(name string) bool {
-		return slices.Contains(SubagentSegments, name)
-	}, origins); err != nil {
-		return nil, err
+	for _, k := range c.Rows.kinds() {
+		if err := validateSegmentRefs(k.key, k.line.Left, k.line.Right, func(name string) bool {
+			return slices.Contains(k.segments, name)
+		}, origins); err != nil {
+			return nil, err
+		}
 	}
 	return &Resolved{Config: c, Origins: origins}, nil
 }
@@ -484,9 +486,6 @@ func (r *Resolved) Entries() []Entry {
 		"statusline.left":           c.StatusLine.Left,
 		"statusline.right":          c.StatusLine.Right,
 		"statusline.separator":      c.StatusLine.Separator,
-		"subagentline.left":         c.SubagentLine.Left,
-		"subagentline.right":        c.SubagentLine.Right,
-		"subagentline.separator":    c.SubagentLine.Separator,
 		"theme.dark":                c.Theme.Dark,
 		"theme.light":               c.Theme.Light,
 		"terminal.title":            c.Terminal.Title,
@@ -513,6 +512,11 @@ func (r *Resolved) Entries() []Entry {
 	}
 	for _, action := range KeyActions {
 		values["keys."+action] = c.Keys[action]
+	}
+	for _, k := range c.Rows.kinds() {
+		values[k.key+".left"] = k.line.Left
+		values[k.key+".right"] = k.line.Right
+		values[k.key+".separator"] = k.line.Separator
 	}
 	entries := make([]Entry, 0, len(values))
 	for key, v := range values {

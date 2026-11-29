@@ -970,3 +970,86 @@ func TestGateDecidesByDirectoriesSetAfterItWasBuilt(t *testing.T) {
 	rules.SetDirs(nil)
 	assert.NoError(t, g.Before(t.Context(), "c3", "Read", args))
 }
+
+// waits records what the gate reports, in order.
+type waits struct{ got []Wait }
+
+func (w *waits) record(_ string, on Wait) { w.got = append(w.got, on) }
+
+func TestOnWaitReportsReviewThenEnd(t *testing.T) {
+	var w waits
+	f, h := &reviewer{reviews: []Review{{Verdict: VerdictAllow}}}, &approver{}
+	_, g := newReviewGate(t, f, h.approve)
+	g.OnWait(w.record)
+
+	require.NoError(t, g.Before(t.Context(), "c1", "Bash", nil))
+
+	assert.Equal(t, []Wait{WaitReview, NotWaiting}, w.got)
+}
+
+func TestOnWaitReportsReviewApprovalThenOneEnd(t *testing.T) {
+	var w waits
+	f, h := &reviewer{reviews: []Review{{Verdict: VerdictAsk}}}, &approver{answer: Allow}
+	_, g := newReviewGate(t, f, h.approve)
+	g.OnWait(w.record)
+
+	require.NoError(t, g.Before(t.Context(), "c1", "Bash", nil))
+
+	assert.Equal(t, []Wait{WaitReview, WaitApproval, NotWaiting}, w.got)
+}
+
+func TestOnWaitReportsApprovalThenEndWhenRejected(t *testing.T) {
+	var w waits
+	a, g := newTestGate(nil, (&approver{answer: Reject}).approve)
+	a.EnterExecute()
+	g.OnWait(w.record)
+
+	require.ErrorIs(t, g.Before(t.Context(), "c1", "Edit", pathArgs("/x")), ErrRejected)
+
+	assert.Equal(t, []Wait{WaitApproval, NotWaiting}, w.got)
+}
+
+func TestOnWaitReportsTheEndWhenCancelledWhileAsking(t *testing.T) {
+	var w waits
+	asked := make(chan struct{})
+	approve := func(ctx context.Context, _ Request) (Decision, error) {
+		close(asked)
+		<-ctx.Done()
+		return Decision{}, ctx.Err()
+	}
+	a, g := newTestGate(nil, approve)
+	a.EnterExecute()
+	g.OnWait(w.record)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- g.Before(ctx, "c1", "Edit", pathArgs("/x")) }()
+	<-asked
+	cancel()
+
+	require.ErrorIs(t, <-done, context.Canceled)
+
+	assert.Equal(t, []Wait{WaitApproval, NotWaiting}, w.got)
+}
+
+func TestOnWaitReportsNothingForACallThatWaitsOnNeither(t *testing.T) {
+	var w waits
+	d := newDirs(t)
+	a, g := newTestGate(d.rules(t, Source{Name: "config", Allow: []string{"Edit(docs/**)"}}), nil)
+	a.EnterExecute()
+	g.OnWait(w.record)
+
+	require.NoError(t, g.Before(t.Context(), "c1", "Edit", pathArgs(filepath.Join(d.ws, "docs/a.md"))))
+
+	assert.Empty(t, w.got)
+}
+
+func TestOnWaitReportsNoApprovalWhenNobodyCanAnswer(t *testing.T) {
+	var w waits
+	a, g := newTestGate(nil, nil)
+	a.EnterExecute()
+	g.OnWait(w.record)
+
+	require.ErrorIs(t, g.Before(t.Context(), "c1", "Edit", pathArgs("/x")), ErrDenied)
+
+	assert.Empty(t, w.got)
+}

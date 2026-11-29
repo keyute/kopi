@@ -146,10 +146,34 @@ func TestClassifyCancellation(t *testing.T) {
 	}
 }
 
+func TestClassifyCancelledCommandKeepsWhatItPrinted(t *testing.T) {
+	for _, tc := range []struct{ text, body string }{
+		{"out\n" + context.Canceled.Error(), "out"},
+		{"one\ntwo\n\nthree\n" + context.Canceled.Error(), "one\ntwo\n\nthree"},
+	} {
+		kind, summary, body := classify("Bash", tc.text)
+		assert.Equal(t, event.EndInterrupted, kind)
+		assert.Equal(t, "interrupted", summary)
+		assert.Equal(t, tc.body, body)
+	}
+	for _, text := range []string{context.Canceled.Error(), "failed to run: " + context.Canceled.Error()} {
+		_, _, body := classify("Bash", text)
+		assert.Empty(t, body)
+	}
+}
+
+func TestClassifyNonBashMultilineCancellationIsFailure(t *testing.T) {
+	kind, summary, body := classify("Read", "failure details\n"+context.Canceled.Error())
+	assert.Equal(t, event.EndRan, kind)
+	assert.Empty(t, summary)
+	assert.Empty(t, body)
+}
+
 func TestClassifyLeavesFailuresAlone(t *testing.T) {
 	for _, text := range []string{
 		"exit status 1",
 		context.Canceled.Error() + " later",
+		"before\n" + context.Canceled.Error() + "\nafter",
 		`tool "Other": rejected by the user`,
 		errors.New("boom").Error(),
 		"mcp error: something: " + policy.ErrDenied.Error(),

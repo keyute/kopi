@@ -273,16 +273,16 @@ func (r *workflowRun) call(ctx context.Context, raw json.RawMessage) (result jso
 		head += " › " + label
 		name += " " + label
 	}
-	agent := &runner{c: c, name: name, id: r.task.ID(), d: newDisplay(tools), model: c.workflowModel(spec), noFiles: spec.noFiles, bound: r.bound, emit: r.bound}
+	agent := &runner{c: c, name: name, id: r.task.ID(), d: newDisplay(tools), model: c.workflowModel(spec), noFiles: spec.noFiles, bound: r.bound}
+	agent.emit = func(ev event.Event) {
+		agent.rec.Observe(ev)
+		r.bound(event.Session{ID: agent.sess.ID(), Event: agent.d.apply(ev)})
+	}
 	if err := c.openChild(callCtx, spec, tools, r.parent, agent); err != nil {
 		return nil, fmt.Errorf("failed to start agent: %w", err)
 	}
 	run = agent
-	emit := func(ev event.Event) {
-		run.rec.Observe(ev)
-		r.bound(event.Session{ID: run.sess.ID(), Event: run.d.apply(ev)})
-	}
-	run.unsubscribe = run.sess.Subscribe(emit)
+	run.unsubscribe = run.sess.Subscribe(run.emit)
 	c.mu.Lock()
 	rec.sess, rec.saved, rec.d = run.sess, run.sess.Saved(), run.d
 	rec.ID, rec.Model, rec.State, rec.Started = run.sess.ID(), run.model, tool.TaskRunning, time.Now()
@@ -290,7 +290,7 @@ func (r *workflowRun) call(ctx context.Context, raw json.RawMessage) (result jso
 	r.bound(event.TasksChanged{})
 
 	r.writeLine(head + ": started")
-	result, err = r.send(callCtx, run, emit, arg.Prompt, arg.Schema != nil, &recorded)
+	result, err = r.send(callCtx, run, run.emit, arg.Prompt, arg.Schema != nil, &recorded)
 	state, reason = callOutcome(callCtx, err)
 	switch state {
 	case tool.TaskCompleted:

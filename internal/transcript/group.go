@@ -9,7 +9,7 @@ import (
 	"github.com/keyute/kopi/internal/tool"
 )
 
-// Sentence counts the calls per action in first-appearance order, e.g.
+// Sentence counts the succeeded calls per action in first-appearance order, e.g.
 // "Read 3 files, ran 2 tools". Calls of a counted action on one subject count
 // once: seven edits of two files read "edited 2 files".
 func (g Group) Sentence() string {
@@ -22,6 +22,9 @@ func (g Group) Sentence() string {
 	unsandboxed := map[tool.Action]int{}
 	seen := map[thing]bool{}
 	for _, c := range g.Calls {
+		if c.State != OK {
+			continue
+		}
 		if counts[c.Action] == 0 {
 			order = append(order, c.Action)
 		}

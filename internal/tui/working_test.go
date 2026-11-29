@@ -373,14 +373,17 @@ func TestWorkingRowWaitsDuringALogin(t *testing.T) {
 
 func TestWorkingRowFollowsTheView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, c := agentsModel(t)
+		// A row with no clock leaves the spinner's tick to the working row.
+		opts := testOptions()
+		opts.Rows.Subagent = lineOf([]string{"$agent", "$model", "$tokens"})
+		m, c := agentsModelWith(t, opts)
 		send(m, sub("t1", event.TurnStart{Prompt: "dig"}))
 		working := func() string { s := screen(m); return s[len(s)-6-m.geo.agents] }
 		time.Sleep(5 * time.Second)
 		assert.NotContains(t, screen(m), "⠋ Working… 5s", "main is idle")
 
-		cmd := display(m, "t1")
-		assert.NotNil(t, cmd, "the spinner ticks for the new view")
+		display(m, "t1")
+		assert.NotNil(t, m.tick(), "the spinner ticks for the new view")
 		assert.Equal(t, "⠋ Working… 5s", working())
 
 		send(m, sub("t1", event.TurnEnd{}))

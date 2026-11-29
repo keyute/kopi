@@ -57,7 +57,7 @@ func assertCopied(t *testing.T, m *model, cmd tea.Cmd, want string) {
 	t.Helper()
 	assert.Contains(t, runCopy(t, cmd), tea.SetClipboard(want)(), "copied through OSC 52")
 	assert.Equal(t, []string{want}, m.clip.(*fakeClipboard).written, "and the system clipboard")
-	assert.Contains(t, strings.Join(screen(m), "\n"), "Copied", "on the status line, or with the key hints of the dialog in front")
+	assert.Contains(t, strings.Join(screen(m), "\n"), "copied", "on the status line, or with the key hints of the dialog in front")
 }
 
 // reversedRows is the screen rows drawn with reverse video, leaving out the
@@ -181,6 +181,27 @@ func TestDragAfterMultiClickExtendsByWholeUnits(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestDragAnchorsViewportWhileDialogChangesGeometry(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	notices(m, 30)
+	row := 2
+	top, height := m.top(), m.transcriptHeight()
+	text := screen(m)[row]
+	require.True(t, m.view().follow)
+	pressAt(m, 2, row)
+	moveTo(m, 4, row)
+
+	send(m, editApproval())
+
+	require.Less(t, m.transcriptHeight(), height)
+	assert.Equal(t, top, m.top())
+	assert.Equal(t, text, screen(m)[row])
+	moveTo(m, 5, row)
+	assert.Equal(t, point{top + row, 5}, m.sel.head)
+	releaseAt(m, 5, row)
+	assert.Equal(t, m.maxOffset(), m.top(), "following resumes after release")
 }
 
 func TestDragAtTopEdgeAutoScrolls(t *testing.T) {
@@ -726,20 +747,26 @@ func TestTranscriptDragWhenCandidatesConsumeViewport(t *testing.T) {
 	}
 }
 
-func TestActiveTranscriptDragClearsWhenLinesAboveChange(t *testing.T) {
+func TestActiveTranscriptDragHoldsTheLinesAndReleaseCopiesWhatWasShown(t *testing.T) {
 	m, _ := newTestModel(t, 40, 30)
 	send(m, start("a"), okOut("a", "3 lines", "a1\na2\n"), start("b"), ok("b", "1 line"))
 	row := rowOf(t, m, "  ↳ b.go · 1 line")
 	pressAt(m, 4, row)
 	moveTo(m, 8, row)
+	held := slices.Clone(m.view().lines)
 
 	send(m, event.TextDelta{Text: "Done."})
 
-	assert.Equal(t, drag{}, m.drag)
-	assert.Nil(t, moveTo(m, 10, row))
-	assert.Nil(t, releaseAt(m, 10, row))
-	assert.True(t, m.sel.empty())
-	assert.Empty(t, m.clip.(*fakeClipboard).written)
+	assert.Equal(t, held, m.view().lines, "the group sealing waits for the drag")
+	assert.True(t, m.stale)
+	assert.Equal(t, regionTranscript, m.drag.region)
+	assert.False(t, m.sel.empty())
+
+	assertCopied(t, m, releaseAt(m, 8, row), "b.go")
+
+	assert.False(t, m.stale)
+	assert.NotEqual(t, held, m.view().lines, "released, the lines catch up")
+	assert.True(t, m.sel.empty(), "the lines above the selection changed")
 }
 
 func TestSelectionClearsWhenLinesAboveChange(t *testing.T) {
@@ -832,4 +859,166 @@ func TestWheelOverAnApprovalWhosePreviewFitsScrollsTheTranscript(t *testing.T) {
 	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp, X: 10, Y: m.geo.composerTop})
 	assert.Equal(t, top-wheelStep, m.top())
 	assert.Zero(t, approvalOf(m).d.scroll.off)
+}
+
+// liveDrag holds a drag across the title of a running command that began 3 s
+// ago, with a notice below it, and returns the row the drag is on. It must run
+// in a synctest bubble.
+func liveDrag(t *testing.T) (*model, int) {
+	t.Helper()
+	m, _ := newTestModel(t, 60, 30)
+	send(m, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()}, event.Notice{Text: "below"})
+	time.Sleep(3 * time.Second)
+	m.Update(m.spinner.Tick())
+	row := rowOf(t, m, "• Bash go test ./...")
+	pressAt(m, 2, row)
+	moveTo(m, 6, row)
+	require.Equal(t, regionTranscript, m.drag.region)
+	return m, row
+}
+
+// liveChanges is what would change the transcript's lines while a drag is held:
+// a tick, output, a new block.
+func liveChanges(m *model) {
+	time.Sleep(time.Second)
+	m.Update(m.spinner.Tick())
+	send(m, event.ToolOutput{CallID: "a", Text: "one\ntwo"})
+	send(m, event.Notice{Text: "newest"})
+}
+
+func TestHeldTranscriptDragKeepsItsLinesThroughLiveChangesThenCatchesUp(t *testing.T) {
+	for name, end := range map[string]func(m *model, row int){
+		"release":    func(m *model, row int) { releaseAt(m, 6, row) },
+		"key":        func(m *model, _ int) { press(m, tea.KeyPressMsg{Code: 'x', Text: "x"}) },
+		"next press": func(m *model, row int) { pressAt(m, 2, row) },
+		"blur":       func(m *model, _ int) { m.Update(tea.BlurMsg{}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m, row := liveDrag(t)
+				held := slices.Clone(m.view().lines)
+
+				liveChanges(m)
+
+				assert.Equal(t, held, m.view().lines, "the lines hold")
+				assert.True(t, m.stale)
+				assert.Equal(t, regionTranscript, m.drag.region)
+
+				end(m, row)
+
+				assert.False(t, m.stale)
+				assert.NotEqual(t, held, m.view().lines)
+				assert.Contains(t, body(m), "κ newest")
+				assert.Contains(t, body(m), "      two")
+			})
+		})
+	}
+}
+
+func TestReleaseCopiesWhatWasShownAndBlurCopiesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, row := liveDrag(t)
+		liveChanges(m)
+
+		assertCopied(t, m, releaseAt(m, 6, row), "Bash")
+	})
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := liveDrag(t)
+		liveChanges(m)
+
+		m.Update(tea.BlurMsg{})
+
+		assert.Equal(t, drag{}, m.drag)
+		assert.Empty(t, m.clip.(*fakeClipboard).written)
+	})
+}
+
+func TestPressAfterAHoldLandsOnCurrentLines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := liveDrag(t)
+		stale := screen(m)
+		liveChanges(m)
+		below := rowOf(t, m, "κ below")
+
+		pressAt(m, 2, below)
+
+		require.False(t, m.stale)
+		text := strings.TrimRight(ansi.Strip(m.view().lines[m.sel.anchor.line].text), " ")
+		assert.Equal(t, screen(m)[below], text, "the press selects what is drawn under it")
+		assert.NotEqual(t, stale[below], screen(m)[below], "which is not what the held lines had there")
+	})
+}
+
+func TestWheelAndAutoScrollStayOnTheHeldLines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 12)
+		send(m, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()}, event.TextDelta{Text: linesOf(40)})
+		time.Sleep(3 * time.Second)
+		m.Update(m.spinner.Tick())
+		pressAt(m, 2, 5)
+		moveTo(m, 6, 5)
+		held := slices.Clone(m.view().lines)
+
+		liveChanges(m)
+		m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+		moveTo(m, 6, 0)
+		m.Update(autoScrollMsg{})
+
+		assert.Equal(t, held, m.view().lines)
+		assert.LessOrEqual(t, m.top(), len(held)-m.transcriptHeight())
+		releaseAt(m, 6, 0)
+		assert.False(t, m.stale)
+	})
+}
+
+func TestReplacementPressDoesNotToggleUnseenFold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 14)
+		live, _ := newTestModel(t, 40, 14)
+		for _, v := range []*model{m, live} {
+			send(v, start("a"), okOut("a", "one", "output a"), event.Notice{Text: "between"}, start("b"), okOut("b", "two", "output b"))
+		}
+		row := rowOf(t, m, "• a.go")
+		old := m.foldHit(tea.Mouse{X: 4, Y: row, Button: tea.MouseLeft})
+		require.NotEqual(t, hitNone, old.kind)
+		pressAt(m, 0, 0)
+		moveTo(m, 2, 0)
+		var next hit
+		for i := 0; i < 20; i++ {
+			ev := event.Notice{Text: fmt.Sprintf("new %d", i)}
+			send(m, ev)
+			send(live, ev)
+			next = live.foldHit(tea.Mouse{X: 4, Y: row, Button: tea.MouseLeft})
+			if next.kind != hitNone && next != old {
+				break
+			}
+		}
+		require.NotEqual(t, hitNone, next.kind)
+		require.NotEqual(t, old, next)
+		require.True(t, m.stale)
+		time.Sleep(time.Second)
+		pressAt(m, 4, row)
+		require.Equal(t, next, m.foldHit(tea.Mouse{X: 4, Y: row, Button: tea.MouseLeft}))
+		require.Equal(t, regionTranscript, m.drag.region)
+		releaseAt(m, 4, row)
+		assert.False(t, m.view().folds.expanded[next.id])
+		assert.False(t, m.view().folds.open[next.id])
+	})
+}
+
+func TestFoldClickKeepsHeldTopWhenDialogChangesGeometry(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	notices(m, 30)
+	send(m, sealedGroup()...)
+	notices(m, 5)
+	row := rowOf(t, m, "▸ Read 2 files")
+	top, height := m.top(), m.transcriptHeight()
+	require.True(t, m.view().follow)
+	pressAt(m, 4, row)
+	send(m, editApproval())
+	require.Less(t, m.transcriptHeight(), height)
+	require.Less(t, row, m.transcriptHeight())
+	releaseAt(m, 4, row)
+	assert.Equal(t, top, m.top())
+	assert.Contains(t, screen(m), "▾ Read 2 files")
 }

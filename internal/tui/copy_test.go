@@ -25,7 +25,7 @@ func runCopyCommand(m *model, c *fakeController) tea.Cmd {
 // itself is only written by the returned command.
 func assertNotCopied(t *testing.T, m *model) {
 	t.Helper()
-	assert.NotContains(t, strings.Join(screen(m), "\n"), "Copied")
+	assert.NotContains(t, strings.Join(screen(m), "\n"), "copied")
 }
 
 func TestCopyWithNoReplyFlashes(t *testing.T) {

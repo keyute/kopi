@@ -486,7 +486,7 @@ func run(cmd *cobra.Command, args []string, printOnly bool, flagRules []policy.S
 	}
 	// Only the fullscreen interface has a human to answer approvals.
 	cfg := app.Config{
-		Model: resolved.Config.Model, SmallModel: resolved.Config.SmallModel, ConfigFile: paths.ConfigFile, Workspace: cwd, Tools: tools, JoinTimeout: joinTimeout, Rules: rules, Unattended: !fullscreen, Mode: mode, Effort: effort, Files: ws,
+		Model: resolved.Config.Model, SmallModel: resolved.Config.SmallModel, Workspace: cwd, Tools: tools, JoinTimeout: joinTimeout, Rules: rules, Unattended: !fullscreen, Mode: mode, Effort: effort, Files: ws,
 		SandboxDirs: setDirs, ValidateSandboxDirs: validateSandboxDirs, TrustFile: paths.TrustFile, Home: tool.Dir{Given: userHome, Real: canonicalHome}, InstructionFallbacks: resolved.Config.InstructionFallbacks,
 		Errors: slices.Concat(set.Errs, instructionErrs, skillErrs), Instructions: instructions, Tasks: tasks, Wake: fullscreen, Classifier: review, Outputs: outputs,
 		Skills: skills, SkillPrefix: resolved.Config.Skills.Prefix,
@@ -520,13 +520,13 @@ func run(cmd *cobra.Command, args []string, printOnly bool, flagRules []policy.S
 	if fullscreen {
 		// Created before Start so the TUI shows the events Start emits.
 		f = tui.New(c, cmd.InOrStdin(), cmd.OutOrStdout(), tui.Options{
-			Version:      kopiVersion(),
-			Keys:         resolved.Config.Keys,
-			StatusLine:   resolved.Config.StatusLine,
-			SubagentLine: resolved.Config.SubagentLine,
-			ImageDir:     paths.ImageDir,
-			Themes:       themes,
-			Terminal:     resolved.Config.Terminal,
+			Version:    kopiVersion(),
+			Keys:       resolved.Config.Keys,
+			StatusLine: resolved.Config.StatusLine,
+			Rows:       resolved.Config.Rows,
+			ImageDir:   paths.ImageDir,
+			Themes:     themes,
+			Terminal:   resolved.Config.Terminal,
 		})
 	} else {
 		f = headless.New(c, prompt, cmd.OutOrStdout())

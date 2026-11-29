@@ -27,6 +27,10 @@ func TestSubagentSegmentsMatchConfig(t *testing.T) {
 	assert.ElementsMatch(t, config.SubagentSegments, slices.Collect(maps.Keys(subagentSegments)))
 }
 
+func TestWorkflowSegmentsMatchConfig(t *testing.T) {
+	assert.ElementsMatch(t, config.WorkflowSegments, slices.Collect(maps.Keys(workflowSegments)))
+}
+
 // explorer is a busy subagent with a context in use.
 func explorer(id string) app.AgentStatus {
 	return app.AgentStatus{
@@ -38,10 +42,10 @@ func explorer(id string) app.AgentStatus {
 var mainAgent = app.AgentStatus{ID: app.Main, Model: "mock/model-1", ContextTokens: 850}
 
 // subagentLineModel lists main and agents under line.
-func subagentLineModel(t *testing.T, width int, line config.SubagentLine, agents ...app.AgentStatus) (*model, *fakeController) {
+func subagentLineModel(t *testing.T, width int, line config.Line, agents ...app.AgentStatus) (*model, *fakeController) {
 	t.Helper()
 	opts := testOptions()
-	opts.SubagentLine = line
+	opts.Rows.Subagent = line
 	m, c := newTestModelWith(t, width, 20, opts)
 	c.agents = append([]app.AgentStatus{mainAgent}, agents...)
 	for _, a := range agents {
@@ -57,24 +61,24 @@ func lastRows(m *model, n int) []string {
 	return s[len(s)-n:]
 }
 
-func lineOf(left []string, right ...string) config.SubagentLine {
-	return config.SubagentLine{Left: left, Right: right, Separator: " · "}
+func lineOf(left []string, right ...string) config.Line {
+	return config.Line{Left: left, Right: right, Separator: " · "}
 }
 
 func TestAgentRowsAreAbsentWithoutASubagent(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, config.DefaultSubagentLine())
+	m, _ := subagentLineModel(t, 60, config.DefaultRows().Subagent)
 	assert.Equal(t, 20-chromeRows-m.composer.height(), m.transcriptHeight())
 	assert.Equal(t, statusText(m), screen(m)[len(screen(m))-1])
 	assert.NotContains(t, strings.Join(screen(m), "\n"), "main ·")
 }
 
 func TestAgentRowsFollowTheStatusLine(t *testing.T) {
-	m, _ := subagentLineModel(t, 70, config.DefaultSubagentLine(), explorer("t1"))
+	m, _ := subagentLineModel(t, 70, config.DefaultRows().Subagent, explorer("t1"))
 
 	assert.Equal(t, 20-chromeRows-m.composer.height()-2, m.transcriptHeight())
 	assert.Equal(t, []string{
 		"  ● main",
-		"  ○ explorer › Find the config loader · gpt-5.6 · 22.1k tokens",
+		"  ○ explorer › Find the config loader · gpt-5.6         22.1k tokens",
 	}, lastRows(m, 2))
 	assert.Equal(t, statusText(m), screen(m)[len(screen(m))-3])
 }
@@ -246,7 +250,7 @@ func TestActivitySegment(t *testing.T) {
 func TestMultilineActivityStaysOnOneAgentRow(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		line config.SubagentLine
+		line config.Line
 	}{
 		{"left", lineOf([]string{"$activity"})},
 		{"right", lineOf(nil, "$activity")},
@@ -282,7 +286,7 @@ func TestAgentRowsShrinkToTheHeightThatIsLeft(t *testing.T) {
 	// short is a screen with room for free agent row lines under the working row.
 	short := func(free int) *model {
 		opts := testOptions()
-		opts.SubagentLine = lineOf([]string{"$id"})
+		opts.Rows.Subagent = lineOf([]string{"$id"})
 		probe, _ := newTestModelWith(t, 40, 20, opts)
 		height := chromeRows + probe.composer.height() + busyRows + free
 		m, c := newTestModelWith(t, 40, height, opts)
@@ -324,7 +328,7 @@ func TestAgentRowsTakeSpaceOnlyFromTheTranscript(t *testing.T) {
 	}
 	build := func(height int, agents []app.AgentStatus, events ...event.Event) *model {
 		opts := testOptions()
-		opts.SubagentLine = lineOf([]string{"$id"})
+		opts.Rows.Subagent = lineOf([]string{"$id"})
 		m, c := newTestModelWith(t, 40, height, opts)
 		c.agents = append([]app.AgentStatus{mainAgent}, agents...)
 		for _, a := range agents {
@@ -406,11 +410,13 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		width int
-		line  config.SubagentLine
+		line  config.Line
 		want  []string
 	}{
-		{"drops left segments from the right end", 40, config.DefaultSubagentLine(), []string{"  ● main", "  ○ explorer › Find the config loader"}},
-		{"keeps what fits", 60, config.DefaultSubagentLine(), []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6"}},
+		{"drops left segments from the right end", 40, lineOf([]string{"$agent", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader"}},
+		{"keeps what fits", 60, lineOf([]string{"$agent", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6"}},
+		{"keeps the right side of the default row", 40, config.DefaultRows().Subagent, []string{"  ● main", "  ○" + strings.Repeat(" ", 23) + "22.1k tokens"}},
+		{"shows the default row whole", 70, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6" + strings.Repeat(" ", 9) + "22.1k tokens"}},
 		{"aligns the right segments", 60, lineOf([]string{"$agent"}, "$model"), []string{"  ● main", "  ○ explorer › Find the config loader" + strings.Repeat(" ", 14) + "gpt-5.6"}},
 		{"drops left segments for the right ones", 28, lineOf([]string{"$agent", "$tokens"}, "$model"), []string{"  ● main", "  ○" + strings.Repeat(" ", 16) + "gpt-5.6"}},
 		{"truncates to the width", 10, lineOf([]string{"$agent"}, "$model"), []string{"  ● main", "  ○  gpt-5"}},
@@ -466,7 +472,7 @@ func TestDownDoesNotEnterWhileANewerHistoryEntryExists(t *testing.T) {
 }
 
 func TestDownDoesNotEnterWithoutRows(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, config.DefaultSubagentLine())
+	m, _ := subagentLineModel(t, 60, config.DefaultRows().Subagent)
 	press(m, down)
 	assert.False(t, m.focus.on)
 }
@@ -697,7 +703,7 @@ func TestAWorkflowRowDrawsAloneWithoutAMainRow(t *testing.T) {
 		m, _ := workflowModel(t, 100)
 
 		assert.Equal(t, 1, m.geo.agents)
-		assert.Equal(t, "  ○ workflow › audit route handlers  ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  1/4 · 1 failed · Review · 2m 10s", lastRows(m, 1)[0])
+		assert.Equal(t, "  ○ workflow › audit route handlers · Review             ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  1/4 · 1 failed · 2m 10s", lastRows(m, 1)[0])
 		assert.NotContains(t, strings.Join(screen(m), "\n"), "main")
 	})
 }
@@ -709,7 +715,7 @@ func TestWorkflowRowsFollowTheAgentEntries(t *testing.T) {
 		rows := lastRows(m, 3)
 		assert.Equal(t, "  ● main", rows[0])
 		assert.Equal(t, "  ○ explorer › Find the config loader", rows[1])
-		assert.True(t, strings.HasPrefix(rows[2], "  ○ workflow › audit route handlers  "), rows[2])
+		assert.True(t, strings.HasPrefix(rows[2], "  ○ workflow › audit route handlers · Review  "), rows[2])
 	})
 }
 

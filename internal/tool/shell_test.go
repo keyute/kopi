@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -200,6 +203,133 @@ func TestOutputBufferReadsWhileWritten(t *testing.T) {
 			_ = b.String()
 		}
 	}
+}
+
+func TestOutputBufferRecent(t *testing.T) {
+	const text = "aé日本語😀z "
+	for _, total := range []int{200, maxOutputPart - 1, maxOutputPart, 2*maxOutputPart + 10} {
+		for _, chunk := range []int{3, 7, 4999} {
+			t.Run(fmt.Sprintf("%d bytes in %d", total, chunk), func(t *testing.T) {
+				written := strings.Repeat(text, total/len(text)+1)[:total]
+				var b outputBuffer
+				assert.Empty(t, b.recent())
+				for start := 0; start < total; start += chunk {
+					end := min(start+chunk, total)
+					_, _ = b.Write([]byte(written[start:end]))
+					got := b.recent()
+					require.True(t, utf8.ValidString(got))
+					require.NotContains(t, got, "�")
+					require.LessOrEqual(t, len(got), maxOutputPart)
+					require.True(t, slices.ContainsFunc([]int{0, 1, 2, 3}, func(k int) bool {
+						return end-k >= 0 && strings.HasSuffix(written[:end-k], got)
+					}), "recent is not the newest output at %d bytes", end)
+				}
+			})
+		}
+	}
+}
+
+func TestOutputBufferRecentKeepsAnInvalidLeadingByteOfUncutOutput(t *testing.T) {
+	var b outputBuffer
+	_, _ = b.Write([]byte("\x80abc"))
+
+	assert.Equal(t, "�abc", b.recent())
+}
+
+func TestOutputBufferRecentCutBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, boundary, want string
+	}{
+		{"malformed", "a\x80\x80\x80", "�"},
+		{"valid", "😀", ""},
+		{"replacement rune", "�x", "x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b outputBuffer
+			_, _ = b.Write([]byte(strings.Repeat("x", 2*maxOutputPart)))
+			_, _ = b.Write([]byte(tc.boundary))
+			_, _ = b.Write([]byte(strings.Repeat("a", maxOutputPart-3)))
+
+			assert.Equal(t, tc.want+strings.Repeat("a", maxOutputPart-3), b.recent())
+		})
+	}
+}
+
+func TestOutputBufferRecentSettledIncompleteRune(t *testing.T) {
+	var b outputBuffer
+	_, _ = b.Write([]byte("\xe2"))
+	assert.Empty(t, b.recent())
+
+	b.close()
+	assert.Equal(t, "�", b.recent())
+}
+
+func TestOutputBufferRecentCapsRepairedOutput(t *testing.T) {
+	var b outputBuffer
+	_, _ = b.Write([]byte(strings.Repeat("a\xff", maxOutputPart/2)))
+
+	got := b.recent()
+	want := strings.Repeat("a�", maxOutputPart/2)
+	assert.True(t, utf8.ValidString(got))
+	assert.LessOrEqual(t, len(got), maxOutputPart)
+	assert.True(t, strings.HasSuffix(want, got))
+	assert.Greater(t, len(got), maxOutputPart-utf8.UTFMax)
+}
+
+func TestShellCanceledResultUsesReceivedBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		want string
+	}{
+		{"empty", "", "context canceled"},
+		{"incomplete rune", "\xe2", "�\ncontext canceled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b outputBuffer
+			_, _ = b.Write([]byte(tc.data))
+			b.close()
+			p := process{out: &b, reason: context.Canceled}
+
+			out, err := p.result()
+			assert.Empty(t, out)
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Equal(t, tc.want, err.Error())
+		})
+	}
+}
+
+func TestOutputBufferFollowReportsChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var b outputBuffer
+		got := make(chan string, 8)
+		stop := b.follow(func(s string) { got <- s })
+
+		time.Sleep(2 * outputEvery)
+		assert.Empty(t, got, "nothing before the first byte")
+
+		_, _ = b.Write([]byte("a"))
+		time.Sleep(outputEvery)
+		assert.Equal(t, "a", <-got)
+
+		time.Sleep(2 * outputEvery)
+		assert.Empty(t, got, "nothing when nothing changed")
+
+		_, _ = b.Write([]byte("b"))
+		time.Sleep(outputEvery)
+		assert.Equal(t, "ab", <-got)
+
+		stop()
+		_, _ = b.Write([]byte("c"))
+		time.Sleep(2 * outputEvery)
+		assert.Empty(t, got, "nothing after stop")
+	})
+}
+
+func TestOutputBufferFollowsNothingWithoutOutput(t *testing.T) {
+	var b outputBuffer
+
+	assert.NotPanics(t, b.follow(nil))
 }
 
 func TestRefusedNote(t *testing.T) {
