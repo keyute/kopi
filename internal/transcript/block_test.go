@@ -1,6 +1,8 @@
 package transcript
 
 import (
+	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -69,6 +71,26 @@ func group(key string, sealed bool, ids ...string) Group {
 	return g
 }
 
+// groupOf is a group of calls in the states given, in order.
+func groupOf(key string, sealed bool, calls ...Call) Group {
+	return Group{key: "group:" + key, Sealed: sealed, Calls: calls}
+}
+
+var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+func began(id string) event.ToolBegan { return event.ToolBegan{CallID: id, At: t0} }
+
+func waiting(id string, on policy.Wait) event.ToolWaiting {
+	return event.ToolWaiting{CallID: id, On: on, Since: t0}
+}
+
+// runningCall is a running call with its start's fields and f applied.
+func runningCall(id string, f func(*Call)) Call {
+	c := call(id, Running)
+	f(&c)
+	return c
+}
+
 func TestBlocks(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -96,9 +118,81 @@ func TestBlocks(t *testing.T) {
 			want:   []Block{row("a", OK), Assistant{key: "item:1", Text: "x"}},
 		},
 		{
-			name:   "running row below a live group",
+			name:   "second call starting turns the row into a group",
+			events: []event.Event{start("a"), end("a"), start("b")},
+			want:   []Block{groupOf("a", false, call("a", OK), call("b", Running))},
+		},
+		{
+			name:   "running call stays in its group below the settled ones",
 			events: []event.Event{start("a"), end("a"), start("b"), end("b"), start("c")},
-			want:   []Block{group("a", false, "a", "b"), row("c", Running)},
+			want:   []Block{groupOf("a", false, call("a", OK), call("b", OK), call("c", Running))},
+		},
+		{
+			name:   "running member in the middle keeps start order",
+			events: []event.Event{start("a"), start("b"), end("a"), start("c"), end("c")},
+			want:   []Block{groupOf("a", false, call("a", OK), call("b", Running), call("c", OK))},
+		},
+		{
+			name:   "running member succeeds in place",
+			events: []event.Event{start("a"), start("b"), end("a"), start("c"), end("c"), end("b")},
+			want:   []Block{group("a", false, "a", "b", "c")},
+		},
+		{
+			name:   "running member fails and leaves the group",
+			events: []event.Event{start("a"), end("a"), start("b"), end("b"), start("c"), fail("c")},
+			want:   []Block{group("a", true, "a", "b"), row("c", Failed)},
+		},
+		{
+			name:   "member fails with one other call and the group is a row again",
+			events: []event.Event{start("a"), end("a"), start("b"), fail("b")},
+			want:   []Block{row("a", OK), row("b", Failed)},
+		},
+		{
+			name:   "two running calls with none finished are two rows",
+			events: []event.Event{start("a"), start("b")},
+			want:   []Block{row("a", Running), row("b", Running)},
+		},
+		{
+			name:   "member waiting for approval stays in the group",
+			events: []event.Event{start("a"), end("a"), start("b"), waiting("b", policy.WaitApproval)},
+			want: []Block{groupOf("a", false, call("a", OK), runningCall("b", func(c *Call) {
+				c.Waiting, c.WaitingSince = policy.WaitApproval, t0
+			}))},
+		},
+		{
+			name:   "member that began carries its start",
+			events: []event.Event{start("a"), end("a"), start("b"), began("b"), event.ToolOutput{CallID: "b", Text: "line"}},
+			want: []Block{groupOf("a", false, call("a", OK), runningCall("b", func(c *Call) {
+				c.Began, c.Live = t0, "line"
+			}))},
+		},
+		{
+			name:   "group with a running member stays unsealed under a notice",
+			events: []event.Event{start("a"), end("a"), start("b"), event.Notice{Text: "n"}},
+			want:   []Block{groupOf("a", false, call("a", OK), call("b", Running)), Notice{key: "item:2", Text: "n"}},
+		},
+		{
+			name:   "group seals once its running member ends under a notice",
+			events: []event.Event{start("a"), end("a"), start("b"), event.Notice{Text: "n"}, end("b")},
+			want:   []Block{group("a", true, "a", "b"), Notice{key: "item:2", Text: "n"}},
+		},
+		{
+			name:   "solo call splits a stretch with a running member",
+			events: []event.Event{start("a"), end("a"), start("b"), soloStart("c")},
+			want:   []Block{groupOf("a", false, call("a", OK), call("b", Running)), soloRow("c", Running)},
+		},
+		{
+			name:   "retry counts only while last",
+			events: []event.Event{event.Retry{Attempt: 1, Max: 3, Until: t0, Reason: "overloaded"}},
+			want:   []Block{Retry{key: "item:0", Attempt: 1, Max: 3, Until: t0, Reason: "overloaded", Counting: true}},
+		},
+		{
+			name:   "retry stops counting once something follows",
+			events: []event.Event{event.Retry{Attempt: 1, Max: 3, Until: t0, Reason: "overloaded"}, event.TextDelta{Text: "x"}},
+			want: []Block{
+				Retry{key: "item:0", Attempt: 1, Max: 3, Until: t0, Reason: "overloaded"},
+				Assistant{key: "item:1", Text: "x"},
+			},
 		},
 		{
 			name:   "running call joins the group on success",
@@ -144,7 +238,7 @@ func TestBlocks(t *testing.T) {
 		{
 			name:   "parallel starts before either settles",
 			events: []event.Event{start("a"), start("b"), end("b")},
-			want:   []Block{row("b", OK), row("a", Running)},
+			want:   []Block{groupOf("a", false, call("a", Running), call("b", OK))},
 		},
 		{
 			name:   "whitespace text between calls is invisible",
@@ -265,5 +359,80 @@ func TestBlockKeysStable(t *testing.T) {
 	}
 	for _, key := range []string{"item:0", "item:1", "group:a", "call:c", "item:5", "call:d", "item:7", "item:8", "item:9", "call:e"} {
 		assert.True(t, final[key], "missing key %s", key)
+	}
+}
+
+// liveRun is a random run over a few calls: live holds every event as the
+// session sends it, plain only the starts, ends and notices a saved session keeps.
+func liveRun(r *rand.Rand) (live, plain []event.Event) {
+	ids := []string{"a", "b", "c", "d"}
+	state := map[string]int{} // 0 unstarted, 1 running, 2 ended
+	both := func(ev event.Event) { live, plain = append(live, ev), append(plain, ev) }
+	ends := []func(string) event.ToolEnd{end, fail, func(id string) event.ToolEnd { return endKind(id, event.EndDenied) }}
+	for range 40 {
+		id := ids[r.IntN(len(ids))]
+		switch state[id] {
+		case 0:
+			state[id] = 1
+			both(start(id))
+		case 2:
+			both(event.Notice{Text: "n"})
+		default:
+			switch r.IntN(5) {
+			case 0:
+				live = append(live, began(id))
+			case 1:
+				live = append(live, event.ToolOutput{CallID: id, Text: "out"})
+			case 2:
+				live = append(live, waiting(id, policy.Wait(1+r.IntN(2))))
+			case 3:
+				live = append(live, waiting(id, policy.NotWaiting))
+			default:
+				state[id] = 2
+				both(ends[r.IntN(len(ends))](id))
+			}
+		}
+	}
+	for _, id := range ids {
+		if state[id] == 1 {
+			both(end(id))
+		}
+	}
+	return live, plain
+}
+
+func TestBlocksSettledLiveEqualRestored(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 200 {
+		live, plain := liveRun(r)
+		var a, b Transcript
+		for _, ev := range live {
+			a.Apply(ev)
+		}
+		for _, ev := range plain {
+			b.Apply(ev)
+		}
+		assert.Equal(t, b.Blocks(), a.Blocks())
+		assert.False(t, a.Live())
+	}
+}
+
+func TestGroupMembersStayInStartOrder(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	for range 200 {
+		live, _ := liveRun(r)
+		var tr Transcript
+		order := map[string]int{}
+		for _, ev := range live {
+			if s, ok := ev.(event.ToolStart); ok {
+				order[s.CallID] = len(order)
+			}
+			tr.Apply(ev)
+			for _, b := range tr.Blocks() {
+				if g, ok := b.(Group); ok {
+					assert.True(t, slices.IsSortedFunc(g.Calls, func(x, y Call) int { return order[x.ID] - order[y.ID] }))
+				}
+			}
+		}
 	}
 }

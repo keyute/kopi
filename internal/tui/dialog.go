@@ -256,7 +256,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 	cut, windowed := false, false
 	if len(d.body) > 0 {
 		// The view follows the end until it is scrolled off it.
-		if d.tail && d.scroll.below == 0 && d.scroll.off >= d.scroll.last {
+		if d.tail && d.scroll.atEnd() {
 			d.scroll.off = len(d.body)
 		}
 		for _, r := range d.scroll.window(d.body, min(limit, rest), th) {
@@ -655,6 +655,10 @@ type scroller struct {
 
 // cut reports whether the last window left rows out.
 func (s *scroller) cut() bool { return s.off > 0 || s.below > 0 }
+
+// atEnd reports that nothing is below the last window and it has not been
+// scrolled up since.
+func (s *scroller) atEnd() bool { return s.below == 0 && s.off >= s.last }
 
 // page moves the offset n pages, a page being the rows of content the last
 // window gave.

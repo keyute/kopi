@@ -496,7 +496,7 @@ func TestPendingBackgroundKeyYieldsToADialog(t *testing.T) {
 func TestPendingRunningCommandWithoutOutputDrawsNoTail(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := newTestModel(t, 60, 30)
-		c.commandOutput = noOutputNotice
+		c.commandOutput = ""
 		running := queuedCommand("sleep 30", event.CommandRunning)
 		running.Command.Started = time.Now()
 		send(m, event.QueueChanged{Pending: []event.Queued{running}})

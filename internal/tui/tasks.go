@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -22,11 +23,9 @@ type taskDialog struct {
 	list []tool.TaskInfo
 	open string
 	info tool.TaskInfo
-	// width, th and at are what the title and options were drawn for; at is the
-	// displayed second.
+	// width and th are what the title and options were drawn for.
 	width int
 	th    theme
-	at    time.Time
 	// out is info's output as body rows for outWidth and outTheme, kept
 	// across renders.
 	out      []string
@@ -95,7 +94,8 @@ func (t *taskDialog) key(m *model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		if _, ok := m.agent(info.ID); ok && info.Agent != "" {
-			return m.show(info.ID), false
+			m.show(info.ID)
+			return nil, false
 		}
 		return nil, t.openTask(m, info.ID)
 	case t.stoppable() && t.d.sel == 0:
@@ -107,10 +107,40 @@ func (t *taskDialog) key(m *model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, t.taskList(m, t.open)
 }
 
+// taskReading reports that a /tasks dialog shows a running task, whose time and
+// output change with the clock.
+func (m *model) taskReading() bool {
+	return slices.ContainsFunc(m.prompts, func(h held) bool {
+		t, ok := h.prompt.(*taskDialog)
+		return ok && t.running()
+	})
+}
+
+// running reports whether the dialog shows a running task: the open one, or one
+// in the list.
+func (t *taskDialog) running() bool {
+	if t.open != "" {
+		return t.stoppable()
+	}
+	return slices.ContainsFunc(t.list, func(i tool.TaskInfo) bool { return i.Status == tool.TaskRunning })
+}
+
 // seen ends the dialog with a session switch. A change of tasks has it read what
-// it shows again, keeping the selected task.
+// it shows again, keeping the selected task. A tick draws the times anew and,
+// while the output of an open running task is shown at its end, reads it again;
+// scrolled off its end the output holds still.
 func (t *taskDialog) seen(m *model, msg tea.Msg) bool {
 	switch msg.(type) {
+	case spinner.TickMsg:
+		if !t.running() {
+			break
+		}
+		if t.open != "" && t.d.scroll.atEnd() {
+			if info, err := m.c.TaskOutput(t.open); err == nil {
+				t.load(info)
+			}
+		}
+		t.setOptions()
 	case event.SessionChanged:
 		return false
 	case event.TasksChanged:
@@ -134,7 +164,11 @@ func (t *taskDialog) openTask(m *model, id string) bool {
 	if id != t.open {
 		t.d.sel, t.d.scroll = 0, scroller{}
 	}
-	t.open, t.info, t.out = id, info, nil
+	if id == t.open && t.stoppable() && info.Status == tool.TaskRunning && !t.d.scroll.atEnd() {
+		info.Output = t.info.Output
+	}
+	t.open = id
+	t.load(info)
 	t.setOptions()
 	return true
 }
@@ -160,15 +194,15 @@ func (m *model) showError(err error) {
 
 func (t *taskDialog) stoppable() bool { return t.info.Status == tool.TaskRunning }
 
-// setOptions draws the title and options for the dialog's width and theme at
-// this second: the list's rows, running tasks first and the others under a
-// heading, or an open task's choices.
+// setOptions draws the title and options for the dialog's width and theme as of
+// now: the list's rows, running tasks first and the others under a heading, or
+// an open task's choices.
 func (t *taskDialog) setOptions() {
 	d := t.d
 	d.options = d.options[:0]
-	t.at = time.Now().Truncate(time.Second)
+	now := time.Now()
 	if t.open != "" {
-		d.title = cut(taskLine(t.info, t.at), t.width-2)
+		d.title = cut(taskLine(t.info, now), t.width-2)
 		if t.stoppable() {
 			d.options = append(d.options, option{label: "Stop"})
 		}
@@ -181,7 +215,7 @@ func (t *taskDialog) setOptions() {
 			if !running && (i == 0 || t.list[i-1].Status == tool.TaskRunning) {
 				rows = append(rows, "  "+fg(t.th.muted).Render("Finished"))
 			}
-			d.options = append(d.options, option{drawn: append(rows, taskRow(info, t.at, t.width, t.th))})
+			d.options = append(d.options, option{drawn: append(rows, taskRow(info, now, t.width, t.th))})
 		}
 	}
 	d.sel = min(d.sel, len(d.options)-1)
@@ -190,7 +224,7 @@ func (t *taskDialog) setOptions() {
 // dialog is the task list or, for an open task, its output, which fills what
 // the other rows leave, from its end until it is scrolled.
 func (t *taskDialog) dialog(width int, th theme) *dialog {
-	if width != t.width || th != t.th || !time.Now().Truncate(time.Second).Equal(t.at) {
+	if width != t.width || th != t.th {
 		t.width, t.th = width, th
 		t.setOptions()
 	}
@@ -205,6 +239,15 @@ func (t *taskDialog) dialog(width int, th theme) *dialog {
 	}
 	t.d.hints = append(t.d.hints, binding(t.km.dismiss, "close"))
 	return t.d
+}
+
+// load holds info as the open task, drawing its output again only when that
+// changed.
+func (t *taskDialog) load(info tool.TaskInfo) {
+	if info.ID != t.info.ID || info.Output != t.info.Output {
+		t.out = nil
+	}
+	t.info = info
 }
 
 // wrapped is the output as body rows for width and th.

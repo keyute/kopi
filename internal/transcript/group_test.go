@@ -28,7 +28,7 @@ func TestGroupSentence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var g Group
 			for _, a := range tc.actions {
-				g.Calls = append(g.Calls, Call{Action: a})
+				g.Calls = append(g.Calls, Call{Action: a, State: OK})
 			}
 			assert.Equal(t, tc.want, g.Sentence())
 		})
@@ -40,21 +40,30 @@ func TestGroupSentenceCountsASubjectOnce(t *testing.T) {
 	ran := tool.Action{Verb: "Ran", One: "command", Many: "commands"}
 	plan := tool.Action{Verb: "Edited", One: "the plan"}
 	g := Group{Calls: []Call{
-		{Action: edited, Subject: "a.go"},
-		{Action: edited, Subject: "b.go"},
-		{Action: edited, Subject: "a.go"},
-		{Action: readAction, Subject: "a.go"},
-		{Action: readAction, Subject: "a.go"},
-		{Action: ran},
-		{Action: ran},
-		{Action: plan, Subject: "plan"},
-		{Action: plan, Subject: "plan"},
+		{Action: edited, Subject: "a.go", State: OK},
+		{Action: edited, Subject: "b.go", State: OK},
+		{Action: edited, Subject: "a.go", State: OK},
+		{Action: readAction, Subject: "a.go", State: OK},
+		{Action: readAction, Subject: "a.go", State: OK},
+		{Action: ran, State: OK},
+		{Action: ran, State: OK},
+		{Action: plan, Subject: "plan", State: OK},
+		{Action: plan, Subject: "plan", State: OK},
 	}}
 	assert.Equal(t, "Edited 2 files, read 1 file, ran 2 commands, edited the plan 2 times", g.Sentence())
 }
 
 func TestGroupSentenceCountsUnsandboxed(t *testing.T) {
 	ran := tool.Action{Verb: "Ran", One: "command", Many: "commands"}
-	g := Group{Calls: []Call{{Action: readAction}, {Action: ran}, {Action: ran, Unsandboxed: true}, {Action: ran}}}
+	g := Group{Calls: []Call{{Action: readAction, State: OK}, {Action: ran, State: OK}, {Action: ran, Unsandboxed: true, State: OK}, {Action: ran, State: OK}}}
 	assert.Equal(t, "Read 1 file, ran 3 commands (1 unsandboxed)", g.Sentence())
+}
+
+func TestGroupSentenceCountsOnlySucceededCalls(t *testing.T) {
+	g := Group{Calls: []Call{
+		{Action: readAction, State: OK},
+		{Action: readAction, State: Running},
+		{Action: tool.Action{Verb: "Ran", One: "command", Many: "commands"}, State: Running, Unsandboxed: true},
+	}}
+	assert.Equal(t, "Read 1 file", g.Sentence())
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 )
 
@@ -32,6 +33,7 @@ const (
 	turnItem
 	taskItem
 	commandItem
+	retryItem
 )
 
 type item struct {
@@ -42,6 +44,7 @@ type item struct {
 	elapsed time.Duration
 	task    event.TaskEnded
 	command event.UserCommand
+	retry   event.Retry
 }
 
 // visible reports whether the item draws a block; whitespace-only assistant
@@ -86,11 +89,35 @@ func (t *Transcript) Apply(ev event.Event) {
 			done:        ev.Done,
 			change:      ev.Change,
 		}})
+	case event.ToolBegan:
+		if c := t.running(ev.CallID); c != nil && !c.solo {
+			if c.Began.IsZero() {
+				c.Began = ev.At
+			}
+			c.Waiting, c.WaitingSince = policy.NotWaiting, time.Time{}
+		}
+	case event.ToolOutput:
+		if c := t.running(ev.CallID); c != nil {
+			c.Live = ev.Text
+		}
+	case event.ToolWaiting:
+		c := t.running(ev.CallID)
+		switch {
+		case c == nil || c.solo:
+		case ev.On == policy.NotWaiting:
+			c.Waiting, c.WaitingSince = policy.NotWaiting, time.Time{}
+		default:
+			if c.Waiting == policy.NotWaiting {
+				c.WaitingSince = ev.Since
+			}
+			c.Waiting = ev.On
+		}
 	case event.ToolEnd:
 		c := t.running(ev.CallID)
 		if c == nil {
 			return
 		}
+		c.clearLive()
 		done, change := c.done, c.change
 		c.done, c.change = "", ""
 		c.Body = ev.Body
@@ -120,6 +147,8 @@ func (t *Transcript) Apply(ev event.Event) {
 		}
 		c.Summary = ev.Summary
 		c.Preview = nil
+	case event.Retry:
+		t.items = append(t.items, item{kind: retryItem, retry: ev})
 	case event.Notice:
 		t.items = append(t.items, item{kind: noticeItem, text: ev.Text})
 	case event.Error:
@@ -176,10 +205,34 @@ func (t *Transcript) Running() (title string, ok bool) {
 	return "", false
 }
 
+// Live reports whether the transcript draws something that depends on the
+// clock: a retry that is the last thing shown, or a clocked call of the turn
+// in progress.
+func (t *Transcript) Live() bool {
+	last := true
+	for i := len(t.items) - 1; i >= t.boundary; i-- {
+		it := t.items[i]
+		if it.kind == turnItem {
+			return false
+		}
+		if last && it.visible() {
+			if it.kind == retryItem {
+				return true
+			}
+			last = false
+		}
+		if it.kind == callItem && it.call.Clocked() {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Transcript) settleUnfinished() {
 	for i := range t.items {
 		if t.items[i].kind == callItem && t.items[i].call.State == Running {
 			t.items[i].call.State = Unfinished
+			t.items[i].call.clearLive()
 		}
 	}
 }

@@ -169,7 +169,7 @@ func (m *model) elapsedTicks() bool {
 // ticks.
 func (m *model) tickWanted() bool {
 	_, working := m.workingText()
-	return working || m.elapsedTicks() || len(m.workflows) > 0 || m.queuedRunning()
+	return working || m.elapsedTicks() || len(m.workflows) > 0 || m.queuedRunning() || m.view().tr.Live() || m.taskReading()
 }
 
 // queuedRunning reports whether the shown view's queue holds a running user
@@ -385,7 +385,8 @@ func (m *model) agentKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case key.Matches(msg, km.submit):
 		m.focus.at = at
 		if at < len(es) {
-			return m.show(ids[at]), true
+			m.show(ids[at])
+			return nil, true
 		}
 		m.openWorkflow(ids[at])
 		return nil, true

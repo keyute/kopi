@@ -165,7 +165,7 @@ func TestLongFailureOpensByClickAndByCtrlO(t *testing.T) {
 		}
 		out := strings.Join(lines, "\n")
 		send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Summary: "exit code 1 · 12 lines", Output: out, Body: out})
-		collapsed := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines", "      l1", "      l2", "      … 8 more lines", "      l11", "      l12"}
+		collapsed := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines", "      … 7 earlier lines", "      l8", "      l9", "      l10", "      l11", "      l12"}
 		require.Equal(t, collapsed, body(m))
 
 		open := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines"}
@@ -276,19 +276,19 @@ func TestClickAfterScrollingUpMapsToTheRightLine(t *testing.T) {
 	})
 }
 
-func TestFoldsOfARowHaveStateOnceItIsNotRunning(t *testing.T) {
-	f := newFolds()
-	f.expanded["a"] = true
-	for state, want := range map[transcript.State]bool{
-		transcript.Running: false, transcript.OK: true, transcript.Failed: true, transcript.Unfinished: true,
-		transcript.Denied: true, transcript.Rejected: true,
-	} {
-		got := f.of(transcript.Row{Call: transcript.Call{ID: "a", State: state}})
-		if want {
-			assert.Equal(t, []bool{true}, got.expanded, "state %d", state)
-		} else {
-			assert.Empty(t, got.expanded, "state %d", state)
+func TestFoldsOfARowAreNeverOpenWhileItRuns(t *testing.T) {
+	for _, all := range []bool{false, true} {
+		f := newFolds()
+		f.expanded["a"], f.all = true, all
+		for state, want := range map[transcript.State]bool{
+			transcript.Running: false, transcript.OK: true, transcript.Failed: true, transcript.Unfinished: true,
+			transcript.Denied: true, transcript.Rejected: true,
+		} {
+			got := f.of(transcript.Row{Call: transcript.Call{ID: "a", State: state}})
+			assert.Equal(t, []bool{want}, got.expanded, "state %d, all %v", state, all)
 		}
+		got := f.of(transcript.Group{Calls: []transcript.Call{{ID: "a", State: transcript.Running}, {ID: "a", State: transcript.OK}}})
+		assert.Equal(t, []bool{false, true}, got.expanded, "a member, all %v", all)
 	}
 }
 

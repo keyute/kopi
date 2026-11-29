@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/MichaelKinsy/PiG/agent"
 	"github.com/MichaelKinsy/PiG/ai"
@@ -31,21 +33,46 @@ func (a agentTool) Schema() ai.ToolSchema {
 // Execute admits the call against the grant recorded by the before-tool hook:
 // PiG runs every hook of a parallel batch before executing any call, so the
 // mode may have changed in between.
-func (a agentTool) Execute(ctx context.Context, toolCallID string, params json.RawMessage, _ agent.ToolUpdateCallback) (agent.AgentToolResult, error) {
-	return a.run(ctx, toolCallID, params), nil
+func (a agentTool) Execute(ctx context.Context, toolCallID string, params json.RawMessage, onUpdate agent.ToolUpdateCallback) (agent.AgentToolResult, error) {
+	return a.run(ctx, toolCallID, params, onUpdate), nil
 }
 
-func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMessage) agent.AgentToolResult {
+func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMessage, onUpdate agent.ToolUpdateCallback) agent.AgentToolResult {
 	defer a.gate.Finish(toolCallID)
-	res, err := a.tool.Run(ctx, params, func(target policy.Target) (policy.Mode, error) {
+	admit := func(target policy.Target) (policy.Mode, error) {
 		var path *policy.Target
 		if a.tool.Target != nil {
 			path = &target
 		}
-		return a.gate.Admit(toolCallID, a.tool.Name, params, path)
-	})
+		mode, err := a.gate.Admit(toolCallID, a.tool.Name, params, path)
+		if err == nil && onUpdate != nil {
+			// PiG v0.8.0 emits a call's start event before its before-tool hook
+			// runs, so it cannot time the call; an update that carries the time
+			// marks admission instead. Updates are accepted only while Execute
+			// runs, reach listeners before the end event and are not saved to the
+			// session file (agent/tool_execution.go executePreparedToolCall;
+			// coding/session_boundaries.go handleAgentEvent; recheck on a bump).
+			onUpdate(agent.AgentToolResult{Details: time.Now()})
+		}
+		return mode, err
+	}
+	var res tool.Result
+	var err error
+	if a.tool.Stream != nil {
+		res, err = a.tool.Stream(ctx, params, admit, func(text string) {
+			if onUpdate != nil {
+				onUpdate(agent.AgentToolResult{Content: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}})
+			}
+		})
+	} else {
+		res, err = a.tool.Run(ctx, params, admit)
+	}
 	if err != nil {
-		return errorResult(err)
+		result := errorResult(err)
+		if a.tool.Name == "Bash" && errors.Is(err, context.Canceled) {
+			result.Details = map[string]any{"kopiInterrupted": true}
+		}
+		return result
 	}
 	// PiG sends an image it fails to process unchanged, which the provider
 	// rejects, so one that does not decode here is left out. The original is
@@ -84,12 +111,12 @@ func registration(t tool.Tool) (extension.RegisteredTool, error) {
 		Parameters:    parameters,
 		Exposure:      extension.ToolExposureDeferred,
 		ExecutionMode: string(agentTool{tool: t}.ExecutionMode()),
-		Execute: func(ctx context.Context, toolCallID string, params json.RawMessage, _ extension.AgentToolUpdateCallback) (extension.AgentToolResult, error) {
+		Execute: func(ctx context.Context, toolCallID string, params json.RawMessage, onUpdate extension.AgentToolUpdateCallback) (extension.AgentToolResult, error) {
 			s, ok := ctx.Value(turnSessionKey{}).(*Session)
 			if !ok {
 				return errorResult(fmt.Errorf("failed to call %s: %w", t.Name, ErrNoTurn)), nil
 			}
-			return agentTool{tool: t, gate: s.gate}.run(ctx, toolCallID, params), nil
+			return agentTool{tool: t, gate: s.gate}.run(ctx, toolCallID, params, onUpdate), nil
 		},
 	}}, nil
 }

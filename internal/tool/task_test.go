@@ -117,12 +117,12 @@ func TestTasksRunPassesForegroundResult(t *testing.T) {
 	sh := NewShell(t.TempDir(), nil)
 	m, events := newTasks(t)
 
-	out, moved, err := m.Run(t.Context(), sh, "echo hi", testTimeout)
+	out, moved, err := m.Run(t.Context(), sh, "echo hi", testTimeout, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "hi\n", out)
 	assert.Equal(t, Moved{}, moved)
 
-	_, moved, err = m.Run(t.Context(), sh, "echo oops; exit 3", testTimeout)
+	_, moved, err = m.Run(t.Context(), sh, "echo oops; exit 3", testTimeout, nil)
 	require.ErrorIs(t, err, ErrExitStatus)
 	assert.Equal(t, "oops\n\ncommand failed: exit code 3", err.Error())
 	assert.Equal(t, Moved{}, moved)
@@ -138,7 +138,7 @@ func TestTasksDoNotStartCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	out, moved, err := m.Run(ctx, sh, "echo unexpected", testTimeout)
+	out, moved, err := m.Run(ctx, sh, "echo unexpected", testTimeout, nil)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, out)
 	assert.Equal(t, Moved{}, moved)

@@ -434,7 +434,8 @@ func (w *workflowDialog) key(m *model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if w.watching {
 		switch {
 		case key.Matches(msg, m.keys.dismiss):
-			return w.leave(m), true
+			w.leave(m)
+			return nil, true
 		case key.Matches(msg, m.keys.expandAll):
 			m.holdTop(m.view().folds.toggleAll)
 		}
@@ -494,19 +495,19 @@ func (w *workflowDialog) watchSelected(m *model) tea.Cmd {
 	w.watchWhat = agentWhat(a)
 	w.watchID = a.ID
 	w.hint.hints = []string{binding(m.keys.dismiss, "go back")}
-	return m.show(a.ID)
+	m.show(a.ID)
+	return nil
 }
 
 // leave ends watching: the view shown before comes back, and the watched one
 // goes if its session had closed.
-func (w *workflowDialog) leave(m *model) tea.Cmd {
+func (w *workflowDialog) leave(m *model) {
 	id := w.watchID
 	w.watching, w.stale, w.watchID = false, true, ""
-	cmd := m.show(w.prev)
+	m.show(w.prev)
 	if v := m.views[id]; v != nil && v.closed {
 		delete(m.views, id)
 	}
-	return cmd
 }
 
 // seen has a change of session close the dialog. A change of the run has it

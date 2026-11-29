@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -262,8 +263,157 @@ func TestBashCancelKillsForegroundCommand(t *testing.T) {
 
 	r := waitBash(t, result)
 	require.ErrorIs(t, r.err, context.Canceled)
+	assert.Equal(t, context.Canceled.Error(), r.err.Error())
 	waitFor(t, dead, "the grandchild to die")
 	assert.Empty(t, tasks.List())
+}
+
+func TestBashCancelKeepsOutput(t *testing.T) {
+	for name, newTool := range map[string]func(dir string) Tool{
+		"tasks": func(dir string) Tool {
+			tool, _ := newTaskBash(t, dir)
+			return tool
+		},
+		"foreground": func(dir string) Tool {
+			return NewBash(NewShell(dir, nil), NewShell(dir, nil), nil, true, true)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tool := newTool(dir)
+			command, started, _ := holdFIFO(t, dir)
+			args, err := json.Marshal(map[string]any{"command": "echo partial; " + command})
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			result := runBashAsync(ctx, tool, string(args))
+			waitFor(t, started, "the command to start")
+			cancel()
+
+			r := waitBash(t, result)
+			require.ErrorIs(t, r.err, context.Canceled)
+			assert.Equal(t, "partial\n\n"+context.Canceled.Error(), r.err.Error())
+		})
+	}
+}
+
+func TestBashCancelKeepsOutputThatReadsAsTheNoOutputNotice(t *testing.T) {
+	dir := t.TempDir()
+	tool := NewBash(NewShell(dir, nil), NewShell(dir, nil), nil, true, true)
+	command, started, _ := holdFIFO(t, dir)
+	args, err := json.Marshal(map[string]any{"command": "printf '" + noOutputNotice + "'; " + command})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	result := runBashAsync(ctx, tool, string(args))
+	waitFor(t, started, "the command to start")
+	cancel()
+
+	r := waitBash(t, result)
+	require.ErrorIs(t, r.err, context.Canceled)
+	assert.Equal(t, noOutputNotice+"\n"+context.Canceled.Error(), r.err.Error())
+}
+
+// streamed delivers what a Stream call reports to output, and fails the test
+// if output is called once the call has returned.
+func streamed(t *testing.T) (output func(string), texts <-chan string, returned func()) {
+	t.Helper()
+	ch := make(chan string, 64)
+	var done atomic.Bool
+	return func(s string) {
+			if done.Load() {
+				t.Errorf("output called after Stream returned: %q", s)
+				return
+			}
+			ch <- s
+		}, ch, func() {
+			done.Store(true)
+		}
+}
+
+func waitOutput(t *testing.T, texts <-chan string, want string) {
+	t.Helper()
+	for {
+		select {
+		case got := <-texts:
+			if got == want {
+				return
+			}
+		case <-time.After(waitLimit):
+			t.Fatalf("timed out waiting for output %q", want)
+		}
+	}
+}
+
+func TestBashStreamReportsOutputWhileRunning(t *testing.T) {
+	dir := t.TempDir()
+	tool, _ := newTaskBash(t, dir)
+	gate := mkfifo(t, dir, "gate")
+	args, err := json.Marshal(map[string]any{"command": "echo first; read x <'" + gate + "'; echo second"})
+	require.NoError(t, err)
+	output, texts, returned := streamed(t)
+	type result struct {
+		res Result
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := tool.Stream(t.Context(), args, allowTarget, output)
+		returned()
+		done <- result{res, err}
+	}()
+
+	waitOutput(t, texts, "first\n")
+	writeLine(t, openWriter(t, gate), "go\n")
+
+	select {
+	case r := <-done:
+		require.NoError(t, r.err)
+		assert.Equal(t, "first\nsecond\n", r.res.Text)
+	case <-time.After(waitLimit):
+		t.Fatal("timed out waiting for Bash to return")
+	}
+}
+
+func TestBashStreamStopsReportingWhenCommandLeavesTheForeground(t *testing.T) {
+	for name, move := range map[string]func(tasks *Tasks, args map[string]any){
+		"timeout": func(_ *Tasks, args map[string]any) { args["timeout"] = 1 },
+		"detach":  func(tasks *Tasks, _ map[string]any) { require.True(t, tasks.Detach()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tool, tasks := newTaskBash(t, dir)
+			command, started, _ := holdFIFO(t, dir)
+			params := map[string]any{"command": "echo first; " + command}
+			if name == "timeout" {
+				move(tasks, params)
+			}
+			args, err := json.Marshal(params)
+			require.NoError(t, err)
+			output, texts, returned := streamed(t)
+			done := make(chan error, 1)
+			go func() {
+				_, err := tool.Stream(t.Context(), args, allowTarget, output)
+				returned()
+				done <- err
+			}()
+
+			waitFor(t, started, "the command to start")
+			if name == "detach" {
+				waitOutput(t, texts, "first\n")
+				move(tasks, nil)
+			}
+
+			select {
+			case err := <-done:
+				require.NoError(t, err)
+			case <-time.After(waitLimit):
+				t.Fatal("timed out waiting for Bash to return")
+			}
+		})
+	}
 }
 
 func TestForegroundBashStopsCommandAtTimeout(t *testing.T) {
@@ -297,6 +447,7 @@ func TestForegroundBashCancelKillsCommand(t *testing.T) {
 
 	r := waitBash(t, result)
 	require.ErrorIs(t, r.err, context.Canceled)
+	assert.Equal(t, context.Canceled.Error(), r.err.Error())
 	waitFor(t, dead, "the grandchild to die")
 }
 

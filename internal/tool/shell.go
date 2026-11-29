@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/keyute/kopi/internal/sandbox"
 )
@@ -24,6 +25,8 @@ const (
 	// waitDelay bounds the wait for output after the shell exits, so a
 	// process that inherited the pipe cannot hold the call open.
 	waitDelay = time.Second
+	// outputEvery is how often a running command's output so far is reported.
+	outputEvery = 100 * time.Millisecond
 
 	noOutputNotice = "(no output)"
 )
@@ -201,7 +204,10 @@ func (p *process) result() (string, error) {
 	text := p.out.String()
 	switch {
 	case errors.Is(p.reason, context.Canceled), errors.Is(p.reason, context.DeadlineExceeded):
-		return "", p.reason
+		if p.out.total == 0 {
+			return "", p.reason
+		}
+		return "", fmt.Errorf("%s\n%w", text, p.reason)
 	case p.reason != nil:
 		return "", fmt.Errorf("%s\n%w", text, p.reason)
 	}
@@ -224,12 +230,13 @@ func exitReason(e *exec.ExitError) string {
 }
 
 // outputBuffer keeps the first maxOutputPart bytes written and a sliding
-// window of the last maxOutputPart, so memory stays bounded however much a
-// command prints. With a dir, the output is also saved to a file from the first
+// window of the last maxOutputPart, plus boundary context for live output, so
+// memory stays bounded however much a command prints. With a dir, output is saved from the first
 // write that would cut it, or from keep. The zero value saves nothing.
 type outputBuffer struct {
 	mu         sync.Mutex
 	head, tail []byte
+	window     []byte
 	total      int
 
 	// dir is where the file is created, "" once there is nothing left to try.
@@ -256,6 +263,15 @@ func (b *outputBuffer) Write(p []byte) (int, error) {
 	}
 	b.save(p)
 	b.total += len(p)
+	const windowSize = maxOutputPart + utf8.UTFMax - 1
+	if len(p) >= windowSize {
+		b.window = append(b.window[:0], p[len(p)-windowSize:]...)
+	} else {
+		if drop := len(b.window) + len(p) - windowSize; drop > 0 {
+			b.window = append(b.window[:0], b.window[drop:]...)
+		}
+		b.window = append(b.window, p...)
+	}
 	n := min(len(p), maxOutputPart-len(b.head))
 	b.head = append(b.head, p[:n]...)
 	rest := p[n:]
@@ -366,6 +382,73 @@ func (b *outputBuffer) file() string {
 // can point into it.
 func (b *outputBuffer) saved() bool {
 	return b.path != "" && (!b.partial || b.written > len(b.head))
+}
+
+// recent is the newest maxOutputPart bytes written, "" before any: what a
+// running command shows, with no notice in it.
+func (b *outputBuffer) recent() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	start := max(0, len(b.window)-maxOutputPart)
+	// Drop a split rune only when the bytes before the window prove it is valid.
+	for i := max(0, start-(utf8.UTFMax-1)); i < start; i++ {
+		r, size := utf8.DecodeRune(b.window[i:])
+		if (r != utf8.RuneError || size > 1) && i+size > start {
+			start = i + size
+			break
+		}
+	}
+	s := string(b.window[start:])
+	// A read between two writes may split a rune at the end.
+	if !b.closed {
+		for i := len(s) - 1; i >= max(0, len(s)-utf8.UTFMax); i-- {
+			if utf8.RuneStart(s[i]) {
+				if !utf8.FullRuneInString(s[i:]) {
+					s = s[:i]
+				}
+				break
+			}
+		}
+	}
+	s = strings.ToValidUTF8(s, "�")
+	if len(s) > maxOutputPart {
+		s = s[len(s)-maxOutputPart:]
+		for len(s) > 0 && !utf8.RuneStart(s[0]) {
+			s = s[1:]
+		}
+	}
+	return s
+}
+
+// follow reports the newest output to output every outputEvery in which it
+// changed; after stop returns, output is not called again. A nil output
+// follows nothing.
+func (b *outputBuffer) follow(output func(string)) (stop func()) {
+	if output == nil {
+		return func() {}
+	}
+	quit, exited := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(exited)
+		ticker := time.NewTicker(outputEvery)
+		defer ticker.Stop()
+		last := ""
+		for {
+			select {
+			case <-quit:
+				return
+			case <-ticker.C:
+				if s := b.recent(); s != "" && s != last {
+					last = s
+					output(s)
+				}
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-exited
+	}
 }
 
 func (b *outputBuffer) String() string {

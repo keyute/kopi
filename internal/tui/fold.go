@@ -14,8 +14,8 @@ type folds struct {
 }
 
 // blockFolds is the part of the view state one block's lines depend on.
-// expanded is per call: a group's calls in order, or a row's one call. verb
-// is a turn's.
+// expanded is per call: a group's calls in order, or a row's one call; a
+// running call is never expanded. verb is a turn's.
 type blockFolds struct {
 	open     bool
 	expanded []bool
@@ -31,13 +31,11 @@ func (f *folds) of(b transcript.Block) blockFolds {
 	case transcript.Group:
 		bf := blockFolds{open: f.all || f.open[b.Key()]}
 		for _, c := range b.Calls {
-			bf.expanded = append(bf.expanded, f.all || f.expanded[c.ID])
+			bf.expanded = append(bf.expanded, c.State != transcript.Running && (f.all || f.expanded[c.ID]))
 		}
 		return bf
 	case transcript.Row:
-		if b.Call.State != transcript.Running {
-			return blockFolds{expanded: []bool{f.all || f.expanded[b.Call.ID]}}
-		}
+		return blockFolds{expanded: []bool{b.Call.State != transcript.Running && (f.all || f.expanded[b.Call.ID])}}
 	case transcript.Task:
 		if bodyText(b.Result) != "" {
 			return blockFolds{expanded: []bool{f.all || f.expanded[b.Key()]}}

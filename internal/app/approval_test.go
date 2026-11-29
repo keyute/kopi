@@ -80,6 +80,26 @@ func TestApprovalYesRunsEdit(t *testing.T) {
 	assert.Equal(t, "beta\n", fileText(t, sb, "a.txt"))
 }
 
+func TestApprovalWaitIsReportedBareFromAskToAnswer(t *testing.T) {
+	h, _ := editHarness(t, Config{})
+	approvals, waits := subscribeTo[event.ApprovalRequested](h.c), subscribeTo[event.ToolWaiting](h.c)
+	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(editCall("call-1", "a.txt")), pigruntimetest.Text("done")})
+
+	w, err := h.c.Submit(t.Context(), Main, "edit a.txt")
+	require.NoError(t, err)
+	req := receiveEvent(t, approvals)
+	began := receiveEvent(t, waits)
+	assert.Equal(t, "call-1", began.CallID)
+	assert.Equal(t, policy.WaitApproval, began.On)
+	assert.False(t, began.Since.IsZero())
+	assert.True(t, h.c.Answer(req.Token, policy.Decision{Answer: policy.Allow}))
+	wait(t, w.Done())
+
+	over := receiveEvent(t, waits)
+	assert.Equal(t, "call-1", over.CallID)
+	assert.Equal(t, policy.NotWaiting, over.On)
+}
+
 func TestApprovalReadRefusesRemovedDirectory(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	cfg, _, _ := dirConfig(t, sb, Config{})

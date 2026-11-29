@@ -116,6 +116,10 @@ type model struct {
 	// barBeat is the bar's value, flipped on each so Bubble Tea writes it again.
 	barBeating bool
 	barBeat    int
+	// spinning is set while a spinner tick is due, so one chain runs at a time.
+	spinning bool
+	// stale is set when relayout was held back by a drag in the transcript.
+	stale bool
 	// readsStatus is set once the terminal answers the OSC 7501 query. records
 	// holds the child records the terminal has, by id, with their titles.
 	readsStatus    bool
@@ -231,10 +235,13 @@ func (m *model) statusInput() statusInput {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	held, was := m.holding(), m.attention()
 	cmd := m.update(msg)
-	cmd = tea.Batch(cmd, m.syncInput(held), m.attend(msg, was), m.syncRecords(), m.beat(), m.usageWake())
+	cmd = tea.Batch(cmd, m.syncInput(held), m.attend(msg, was), m.syncRecords(), m.beat(), m.usageWake(), m.tick())
 	m.syncFocus()
 	m.arrange()
 	m.syncFocus()
+	if m.stale && m.drag.region != regionTranscript {
+		m.relayout()
+	}
 	return m, cmd
 }
 
@@ -274,8 +281,13 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case eventsMsg:
 		return m.applyBatch(msg)
 	case spinner.TickMsg:
+		m.sweep(msg)
 		if !m.tickWanted() {
+			m.spinning = false
 			return nil
+		}
+		if m.view().tr.Live() {
+			m.relayout()
 		}
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
@@ -288,9 +300,9 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return m.cancel()
 	case editorDoneMsg:
 		return m.editorDone(msg)
-	case hintMsg:
-		if m.tickWanted() {
-			return m.spinner.Tick
+	case tea.BlurMsg:
+		if m.drag.region == regionTranscript {
+			m.clearSelection()
 		}
 	case barMsg:
 		m.barBeating = false
@@ -463,6 +475,16 @@ func (m *model) beat() tea.Cmd {
 	return tea.Tick(barEvery, func(time.Time) tea.Msg { return barMsg{} })
 }
 
+// tick starts the spinner's tick when something on screen changes with time and
+// none is due. Nothing else starts it.
+func (m *model) tick() tea.Cmd {
+	if m.spinning || !m.tickWanted() {
+		return nil
+	}
+	m.spinning = true
+	return m.spinner.Tick
+}
+
 // flash shows text as the notice for flashFor: on the status line, or with the
 // key hints of the prompt in front.
 func (m *model) flash(text string) tea.Cmd {
@@ -539,10 +561,10 @@ func (m *model) editQueue() {
 
 func isPrompt(q event.Queued) bool { return q.Command == nil }
 
-// applyBatch applies events in order, refreshes the status when one of them
-// can change it, and starts the spinner when the working row appears.
+// applyBatch applies events in order and refreshes the status when one of them
+// can change it.
 func (m *model) applyBatch(evs eventsMsg) tea.Cmd {
-	wasShown, wasSince := m.tickWanted(), m.activitySince
+	wasSince := m.activitySince
 	refresh, redraw, respan := false, false, false
 	dropped := 0
 	pureThinking := len(evs) > 0
@@ -581,9 +603,6 @@ func (m *model) applyBatch(evs eventsMsg) tea.Cmd {
 	cmds := []tea.Cmd{m.bridge.wait()}
 	if dropped > 0 {
 		cmds = append(cmds, m.flash(droppedText(dropped)))
-	}
-	if m.tickWanted() && !wasShown {
-		cmds = append(cmds, m.spinner.Tick)
 	}
 	if m.activity != "" && !m.activitySince.Equal(wasSince) {
 		cmds = append(cmds, tea.Tick(hintDelay, func(time.Time) tea.Msg { return hintMsg{} }))
@@ -770,19 +789,27 @@ func (m *model) holdTop(change func()) {
 
 // relayout rebuilds the transcript's lines: the header, then each block
 // that draws anything with one blank line above it. A selection, which holds
-// line indices, is dropped once any line up to its end changes.
+// line indices, is dropped once any line up to its end changes. While a drag is
+// held in the transcript the lines stay as they are and stale is set; Update
+// lays out once the drag has ended.
 func (m *model) relayout() {
 	if m.width == 0 {
 		return
 	}
+	if m.drag.region == regionTranscript {
+		m.stale = true
+		return
+	}
+	m.stale = false
 	v := m.view()
+	now := time.Now()
 	blocks := v.tr.Blocks()
 	v.folds.settle(blocks)
 	spans := func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }
 	old := v.lines
 	v.lines = header(m.version, m.th)
 	for _, b := range blocks {
-		ls := v.cache.lines(b, v.folds.of(b), spans, m.width, m.th)
+		ls := v.cache.lines(b, v.folds.of(b), spans, now, m.width, m.th)
 		if len(ls) == 0 {
 			continue
 		}
@@ -910,9 +937,12 @@ func (m *model) maxOffset() int {
 	return max(0, len(m.view().lines)-m.transcriptHeight())
 }
 
-// top is the first visible transcript line. It is derived rather than stored
+// top is the first visible transcript line. Outside a drag it is derived
 // while following, so the composer growing keeps the bottom in view.
 func (m *model) top() int {
+	if m.drag.region == regionTranscript {
+		return m.drag.top
+	}
 	v := m.view()
 	if v.follow {
 		return m.maxOffset()
@@ -925,6 +955,9 @@ func (m *model) scroll(n int) {
 	v := m.view()
 	v.offset = min(max(0, m.top()+n), m.maxOffset())
 	v.follow = v.offset == m.maxOffset()
+	if m.drag.region == regionTranscript {
+		m.drag.top = v.offset
+	}
 }
 
 // selected is line i of space r with the part of it the selection covers
