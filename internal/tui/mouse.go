@@ -41,9 +41,9 @@ type drag struct {
 	// unit is what the press selected; a drag extends from it.
 	unit  selection
 	moved bool
-	// x is the pointer's last column; edge is -1 or 1 while it is held at the
-	// transcript's top or bottom row, else 0.
-	x, edge int
+	// x is the pointer's last column and y its last screen row in the transcript; edge is -1 or 1
+	// while it is held at the transcript's top or bottom row, else 0.
+	x, y, edge int
 	// top holds the first visible transcript line until the drag ends.
 	top int
 }
@@ -116,8 +116,13 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		case tea.MouseWheelDown:
 			m.scroll(wheelStep)
 		}
-		if m.top() != top && m.drag.region == regionTranscript && m.drag.count == 1 && !m.drag.moved {
-			m.drag = drag{}
+		if m.top() != top && m.drag.region == regionTranscript {
+			switch {
+			case m.drag.count == 1 && !m.drag.moved:
+				m.drag.hit = hit{}
+			case m.drag.moved:
+				m.extend(min(max(0, m.drag.y), m.transcriptHeight()-1))
+			}
 		}
 	}
 	return nil
@@ -167,7 +172,7 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 	if h != displayed {
 		h = hit{}
 	}
-	m.drag = drag{region: r, at: mo, press: p, count: n, hit: h, unit: unit, x: mo.X, top: m.top()}
+	m.drag = drag{region: r, at: mo, press: p, count: n, hit: h, unit: unit, x: mo.X, y: mo.Y, top: m.top()}
 	return nil
 }
 
@@ -184,7 +189,7 @@ func (m *model) motion(mo tea.Mouse) tea.Cmd {
 	switch m.drag.region {
 	case regionTranscript:
 		h := m.transcriptHeight()
-		m.drag.x = max(0, mo.X)
+		m.drag.x, m.drag.y = max(0, mo.X), mo.Y
 		m.extend(min(max(0, mo.Y), h-1))
 		switch {
 		case mo.Y <= 0:

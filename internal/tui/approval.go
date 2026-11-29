@@ -123,20 +123,27 @@ func (p *approvalPreview) lines(preview []tool.PreviewLine, width int, th theme)
 // added or removed, each line takes a sign column instead: "+ " and "- " in
 // the success and error colours, two spaces and dim for context.
 func previewRows(preview []tool.PreviewLine, width int, th theme) []string {
+	return texts(previewLines(preview, width, th))
+}
+
+// previewLines is previewRows with the text recorded; the sign column is
+// decoration.
+func previewLines(preview []tool.PreviewLine, width int, th theme) []line {
 	signed := slices.ContainsFunc(preview, func(l tool.PreviewLine) bool { return l.Kind != tool.Context })
-	rows := make([]string, 0, len(preview))
+	rows := make([]line, 0, len(preview))
 	for _, l := range preview {
 		switch {
 		case !signed:
-			for _, s := range wrap(l.Text, width) {
-				rows = append(rows, fg(th.muted).Render(s))
+			for _, r := range wrapLines(l.Text, width) {
+				r.text = fg(th.muted).Render(r.text)
+				rows = append(rows, r)
 			}
 		case l.Kind == tool.Removed:
-			rows = append(rows, hang("- ", fg(th.error), l.Text, fg(th.error), width)...)
+			rows = append(rows, hangLines("- ", fg(th.error), l.Text, fg(th.error), width)...)
 		case l.Kind == tool.Added:
-			rows = append(rows, hang("+ ", fg(th.success), l.Text, fg(th.success), width)...)
+			rows = append(rows, hangLines("+ ", fg(th.success), l.Text, fg(th.success), width)...)
 		default:
-			rows = append(rows, hang("  ", fg(th.dim), l.Text, fg(th.dim), width)...)
+			rows = append(rows, hangLines("  ", fg(th.dim), l.Text, fg(th.dim), width)...)
 		}
 	}
 	return rows

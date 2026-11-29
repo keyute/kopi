@@ -22,20 +22,20 @@ var (
 // header is the transcript's opening lines: the art, a blank, then the name
 // and version two in.
 func header(version string, th theme) []line {
-	var out []line
+	var out []string
 	for _, s := range stringArt {
-		out = append(out, line{text: fg(th.accent).Render(s)})
+		out = append(out, fg(th.accent).Render(s))
 	}
 	out = append(out,
-		line{text: fg(th.dim).Render(bagArt)},
-		line{text: fg(th.dim).Render(iceLeft) + fg(th.link).Render(iceArt) + fg(th.dim).Render(iceRight)},
+		fg(th.dim).Render(bagArt),
+		fg(th.dim).Render(iceLeft)+fg(th.link).Render(iceArt)+fg(th.dim).Render(iceRight),
 	)
 	for _, s := range kopiArt {
-		out = append(out, line{text: fg(th.heading).Render(s)})
+		out = append(out, fg(th.heading).Render(s))
 	}
 	out = append(out,
-		line{},
-		line{text: "  " + fg(th.accent).Bold(true).Render("kopi") + " " + fg(th.dim).Render(version)},
+		"",
+		"  "+fg(th.accent).Bold(true).Render("kopi")+" "+fg(th.dim).Render(version),
 	)
-	return out
+	return plain(out)
 }

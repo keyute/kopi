@@ -789,7 +789,7 @@ func (m *model) holdTop(change func()) {
 
 // relayout rebuilds the transcript's lines: the header, then each block
 // that draws anything with one blank line above it. A selection, which holds
-// line indices, is dropped once any line up to its end changes. While a drag is
+// line indices, is dropped once a line it covers changes. While a drag is
 // held in the transcript the lines stay as they are and stale is set; Update
 // lays out once the drag has ended.
 func (m *model) relayout() {
@@ -813,15 +813,17 @@ func (m *model) relayout() {
 		if len(ls) == 0 {
 			continue
 		}
-		v.lines = append(v.lines, line{})
+		v.lines = append(v.lines, blank())
 		v.lines = append(v.lines, ls...)
 	}
 	if m.selIn != regionTranscript {
 		return
 	}
-	n := max(m.sel.anchor.line, m.sel.head.line) + 1
+	// Only the selected rows count: a row above that ticks leaves it alone.
+	from, to := m.sel.ordered()
+	rows := func(ls []line) []line { return ls[min(max(from.line, 0), len(ls)):min(to.line+1, len(ls))] }
 	sameText := func(a, b line) bool { return a.text == b.text }
-	if !slices.EqualFunc(old[:min(n, len(old))], v.lines[:min(n, len(v.lines))], sameText) {
+	if from.line >= len(v.lines) || !slices.EqualFunc(rows(old), rows(v.lines), sameText) {
 		m.clearSelection()
 	}
 }
@@ -920,10 +922,7 @@ func (m *model) place() {
 		rows = append(rows, statusLine(m.statusInput(), m.layout, m.width, m.th))
 		rows = append(rows, agentRows...)
 	}
-	m.below = make([]line, len(rows))
-	for i, r := range rows {
-		m.below[i] = line{text: r}
-	}
+	m.below = plain(rows)
 }
 
 func (m *model) transcriptHeight() int { return m.geo.transcript }
@@ -953,25 +952,41 @@ func (m *model) top() int {
 // scroll moves the view by n lines; reaching the bottom resumes following.
 func (m *model) scroll(n int) {
 	v := m.view()
-	v.offset = min(max(0, m.top()+n), m.maxOffset())
-	v.follow = v.offset == m.maxOffset()
+	limit := m.maxOffset()
+	if m.drag.region == regionTranscript {
+		// The held view may lie past the bottom of lines that grew under it.
+		limit = max(limit, m.drag.top)
+	}
+	v.offset = min(max(0, m.top()+n), limit)
+	v.follow = v.offset >= m.maxOffset()
 	if m.drag.region == regionTranscript {
 		m.drag.top = v.offset
 	}
 }
 
-// selected is line i of space r with the part of it the selection covers
+// lit is the cells of each line of space r that the selection covers, to be
 // reversed.
-func (m *model) selected(r region, i int) string {
-	lines, _ := m.space(r)
-	text := lines[i].text
+func (m *model) lit(r region) map[int][]lipgloss.Range {
 	if m.selIn != r {
-		return text
+		return nil
 	}
-	if from, to := m.sel.span(i, ansi.StringWidth(text)); from < to {
-		return lipgloss.StyleRanges(text, lipgloss.NewRange(from, to, lipgloss.NewStyle().Reverse(true)))
+	lines, _ := m.space(r)
+	out := map[int][]lipgloss.Range{}
+	for _, p := range m.sel.pieces(lines) {
+		if p.from < p.to {
+			out[p.line] = append(out[p.line], lipgloss.NewRange(p.from, p.to, lipgloss.NewStyle().Reverse(true)))
+		}
 	}
-	return text
+	return out
+}
+
+// selected is line i of space r with the cells in lit reversed.
+func (m *model) selected(r region, i int, lit map[int][]lipgloss.Range) string {
+	lines, _ := m.space(r)
+	if rs := lit[i]; len(rs) > 0 {
+		return lipgloss.StyleRanges(lines[i].text, rs...)
+	}
+	return lines[i].text
 }
 
 func (m *model) View() tea.View {
@@ -991,15 +1006,16 @@ func (m *model) View() tea.View {
 	lines := m.view().lines
 	h, top := m.transcriptHeight(), m.top()
 	rows := make([]string, 0, h+len(m.below))
+	litTranscript, litBelow := m.lit(regionTranscript), m.lit(regionRows)
 	for i := top; i < top+h; i++ {
 		if i < len(lines) {
-			rows = append(rows, m.selected(regionTranscript, i))
+			rows = append(rows, m.selected(regionTranscript, i, litTranscript))
 		} else {
 			rows = append(rows, "")
 		}
 	}
 	for i := range m.below {
-		rows = append(rows, m.selected(regionRows, i))
+		rows = append(rows, m.selected(regionRows, i, litBelow))
 	}
 	v.SetContent(strings.Join(rows, "\n"))
 	return v

@@ -22,7 +22,34 @@ import (
 type line struct {
 	text string
 	hit  hit
+	// spans are the cells that hold text, left to right; every other cell is
+	// decoration, which is never selected or copied. A row with none is
+	// decoration.
+	spans []span
 }
+
+// span is cells [from, to) of a row; an empty one is an empty line of text.
+type span struct {
+	from, to int
+	// join is what the wrap took between this text and the row above's.
+	join join
+	// cell is the table cell the text is in.
+	cell cell
+}
+
+type join int
+
+const (
+	// joinLine is a row that starts a line.
+	joinLine join = iota
+	// joinSpace is a row the wrap broke off at whitespace.
+	joinSpace
+	// joinNone is a row cut inside a word.
+	joinNone
+)
+
+// cell is a table cell, counted from 1; the zero value is not in a table.
+type cell struct{ row, col int }
 
 type hitKind int
 
@@ -119,16 +146,16 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 	width, th := c.width, c.th
 	switch b := b.(type) {
 	case transcript.User:
-		return plain(shadedBox("❯ ", shade(th), b.Text, spans, width, th))
+		return shadedLines("❯ ", shade(th), b.Text, spans, width, th)
 	case transcript.Assistant:
-		return plain(c.md.lines(b.Key(), b.Text))
+		return c.md.rows(b.Key(), b.Text)
 	case transcript.Row:
 		o := renderRow(b.Call, f, now, width, th)
 		if b.Call.Plan != "" && (b.Call.State == transcript.Running || f.expanded[0]) {
 			if w := max(1, o.bodyWidth()); c.planMD == nil || c.planMD.width != w {
 				c.planMD = newMarkdown(w, th)
 			}
-			o.body(plain(c.planMD.lines(b.Key(), b.Call.Plan)))
+			o.body(c.planMD.rows(b.Key(), b.Call.Plan))
 		}
 		return o.rows
 	case transcript.Group:
@@ -137,11 +164,11 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 		}
 		return renderGroup(b, f, now, width, th, callBody)
 	case transcript.Notice:
-		return plain(hang("κ ", fg(th.muted), b.Text, fg(th.muted), width))
+		return hangLines("κ ", fg(th.muted), b.Text, fg(th.muted), width)
 	case transcript.Retry:
 		return renderRetry(b, now, width, th)
 	case transcript.Error:
-		return plain(hang("κ ", fg(th.error), b.Text, fg(th.error), width))
+		return hangLines("κ ", fg(th.error), b.Text, fg(th.error), width)
 	case transcript.Turn:
 		return renderTurn(b, f.verb, width, th)
 	case transcript.Task:
@@ -168,12 +195,12 @@ type outline struct {
 }
 
 func (o *outline) title(glyph string, gs lipgloss.Style, text string, ts lipgloss.Style, h hit) {
-	o.rows = append(o.rows, withHit(h, hang(glyph, gs, text, ts, o.width))...)
+	o.rows = append(o.rows, hitRows(h, hangLines(glyph, gs, text, ts, o.width))...)
 	o.col = lipgloss.Width(glyph)
 }
 
 func (o *outline) under(text string, style lipgloss.Style, h hit) {
-	o.rows = append(o.rows, withHit(h, under(text, style, o.width))...)
+	o.rows = append(o.rows, hitRows(h, underLines(text, style, o.width))...)
 	o.col = step + lipgloss.Width("↳ ")
 }
 
@@ -183,8 +210,9 @@ func (o *outline) bodyWidth() int { return max(1, o.width-o.col-step) }
 // body appends rows drawn flush left, step past the text above.
 func (o *outline) body(rows []line) {
 	pad := strings.Repeat(" ", max(0, o.width-o.bodyWidth()))
-	for _, r := range rows {
-		o.rows = append(o.rows, line{text: pad + r.text, hit: r.hit})
+	for _, r := range shift(rows, len(pad)) {
+		r.text = pad + r.text
+		o.rows = append(o.rows, r)
 	}
 }
 
@@ -357,19 +385,24 @@ func tailRows(text string, n, width int, th theme) []line {
 		return nil
 	}
 	lines := strings.Split(text, "\n")
-	var rows []string
+	var rows []line
 	shown := 0
 	for i := len(lines) - 1; i >= 0 && len(rows) < n; i-- {
-		rows = append(wrap(lines[i], width), rows...)
+		rows = append(wrapLines(lines[i], width), rows...)
 		shown++
 	}
 	rows = rows[max(0, len(rows)-n):]
+	if len(rows) > 0 {
+		// The cut may leave the rest of a line, which is now the first.
+		rows[0].spans[0].join = joinLine
+	}
 	var out []line
 	if omitted := len(lines) - shown; omitted > 0 {
 		out = bodyLines(fmt.Sprintf("… %d earlier lines", omitted), fg(th.dim), width)
 	}
 	for _, r := range rows {
-		out = append(out, line{text: fg(th.muted).Render(r)})
+		r.text = fg(th.muted).Render(r.text)
+		out = append(out, r)
 	}
 	return out
 }
@@ -384,7 +417,7 @@ func renderRetry(b transcript.Retry, now time.Time, width int, th theme) []line 
 	if b.Reason != "" {
 		text += ": " + b.Reason
 	}
-	return plain(hang("κ ", fg(th.muted), text, fg(th.muted), width))
+	return hangLines("κ ", fg(th.muted), text, fg(th.muted), width)
 }
 
 // openHit makes a successful call's line toggle what it opens to; a call that
@@ -417,7 +450,11 @@ func failedHit(c transcript.Call) hit {
 // under is the line below a row: its arrow sits step in, and wrapped text
 // hangs under the text.
 func under(text string, style lipgloss.Style, width int) []string {
-	return hang(strings.Repeat(" ", step)+"↳ ", style, text, style, width)
+	return texts(underLines(text, style, width))
+}
+
+func underLines(text string, style lipgloss.Style, width int) []line {
+	return hangLines(strings.Repeat(" ", step)+"↳ ", style, text, style, width)
 }
 
 // opened is what a successful call opens to, drawn flush left: its command when
@@ -427,7 +464,7 @@ func opened(c transcript.Call, width int, th theme) []line {
 	if len(c.Preview) == 0 {
 		return append(out, bodyLines(bodyText(c.Body), fg(th.muted), width)...)
 	}
-	return append(out, plain(previewRows(c.Preview, width, th))...)
+	return append(out, previewLines(c.Preview, width, th)...)
 }
 
 // commandLines is the whole command after a "$", nil when the title shows it
@@ -437,7 +474,7 @@ func commandLines(c transcript.Call, width int, th theme) []line {
 	if c.Command == "" {
 		return nil
 	}
-	return plain(hang("$ ", fg(th.dim), c.Command, fg(th.text), width))
+	return hangLines("$ ", fg(th.dim), c.Command, fg(th.text), width)
 }
 
 // bodyLines draws text flush left.
@@ -445,7 +482,7 @@ func bodyLines(text string, style lipgloss.Style, width int) []line {
 	if text == "" {
 		return nil
 	}
-	return plain(hang("", style, text, style, width))
+	return hangLines("", style, text, style, width)
 }
 
 // bodyText prepares a command's output for drawing: escape sequences go first,
@@ -552,7 +589,7 @@ type commandOptions struct {
 func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []line {
 	ps := commandShade(th).Foreground(th.error)
 	out := &outline{width: width}
-	out.rows = append(plain(shadedBox("! ", ps, c.Command, nil, width, th)), line{})
+	out.rows = append(shadedLines("! ", ps, c.Command, nil, width, th), line{})
 
 	output := bodyText(c.Output)
 	h := hit{}
@@ -634,16 +671,23 @@ func formatDuration(d time.Duration) string {
 
 // hang wraps text after prefix, aligning continuation lines under the text.
 func hang(prefix string, ps lipgloss.Style, text string, ts lipgloss.Style, width int) []string {
+	return texts(hangLines(prefix, ps, text, ts, width))
+}
+
+// hangLines is hang with the cells of the text recorded; the prefix and the
+// indent are decoration.
+func hangLines(prefix string, ps lipgloss.Style, text string, ts lipgloss.Style, width int) []line {
 	pw := lipgloss.Width(prefix)
 	indent := strings.Repeat(" ", pw)
-	segs := wrap(text, width-pw)
-	out := make([]string, len(segs))
+	segs := wrapLines(text, width-pw)
+	out := make([]line, len(segs))
 	for i, s := range segs {
 		p := indent
 		if i == 0 {
 			p = ps.Render(prefix)
 		}
-		out[i] = p + ts.Render(s)
+		s.text = p + ts.Render(s.text)
+		out[i] = shiftLine(s, pw)
 	}
 	return out
 }
@@ -654,9 +698,15 @@ func hang(prefix string, ps lipgloss.Style, text string, ts lipgloss.Style, widt
 // colour. spans,
 // when not nil, gives the runs of the cleaned text to highlight.
 func shadedBox(prefix string, ps lipgloss.Style, text string, spans func(string) []app.Span, width int, th theme) []string {
+	return texts(shadedLines(prefix, ps, text, spans, width, th))
+}
+
+// shadedLines is shadedBox with the cells of the text recorded; the prefix, the
+// padding and the blank rows are decoration.
+func shadedLines(prefix string, ps lipgloss.Style, text string, spans func(string) []app.Span, width int, th theme) []line {
 	st := ps.Foreground(th.text)
-	blank := st.Render(strings.Repeat(" ", width))
-	out := []string{blank}
+	blank := line{text: st.Render(strings.Repeat(" ", width))}
+	out := []line{blank}
 	text = clean(text)
 	var runs []app.Span
 	if spans != nil {
@@ -666,19 +716,20 @@ func shadedBox(prefix string, ps lipgloss.Style, text string, spans func(string)
 	for n, l := range strings.Split(text, "\n") {
 		// Wrap only drops whitespace at a break, so the rows are in-order substrings of l.
 		cursor := 0
-		for _, s := range strings.Split(lipgloss.Wrap(l, max(1, width-2), ""), "\n") {
+		for i, s := range strings.Split(lipgloss.Wrap(l, max(1, width-2), ""), "\n") {
 			p := st.Render("  ")
 			if first {
 				p = ps.Render(prefix)
 				first = false
 			}
 			pad := strings.Repeat(" ", max(0, width-2-lipgloss.Width(s)))
-			row := p + st.Render(s+pad)
-			if at := strings.Index(l[cursor:], s); at >= 0 {
-				start := utf8.RuneCountInString(l[:cursor+at])
-				cursor += at + len(s)
-				row = styleRuns(row, runs, n, start, s, th)
+			row := line{text: p + st.Render(s+pad)}
+			j, at, next := joinAt(l, cursor, s, i == 0)
+			if at >= 0 {
+				cursor = next
+				row.text = styleRuns(row.text, runs, n, utf8.RuneCountInString(l[:at]), s, th)
 			}
+			row.spans = []span{{from: 2, to: 2 + lipgloss.Width(s), join: j}}
 			out = append(out, row)
 		}
 	}
@@ -696,16 +747,19 @@ func commandShade(th theme) lipgloss.Style {
 
 // wrap breaks text into lines no wider than width, except one cell wider than
 // width itself. Tabs become spaces because they have no fixed width.
-func wrap(text string, width int) []string {
+func wrap(text string, width int) []string { return texts(wrapLines(text, width)) }
+
+// wrapLines is wrap with the cells of each row recorded.
+func wrapLines(text string, width int) []line {
 	w := max(1, width)
-	var out []string
+	var out []line
 	for _, l := range strings.Split(clean(text), "\n") {
 		rows := strings.Split(ansi.Hardwrap(lipgloss.Wrap(l, w, ""), w, true), "\n")
 		// Hardwrap leaves an empty row beside a cell wider than the width.
 		if strings.TrimSpace(l) != "" {
 			rows = slices.DeleteFunc(rows, func(r string) bool { return r == "" })
 		}
-		out = append(out, rows...)
+		out = append(out, spanned(l, rows)...)
 	}
 	return out
 }
@@ -723,12 +777,88 @@ func clean(text string) string {
 	return strings.ReplaceAll(text, "\t", "    ")
 }
 
+// spanned makes rows of the rows a wrap made from text, which clean returned:
+// each is one span over all of it, joined as the text between it and the row
+// above says.
+func spanned(text string, rows []string) []line {
+	out := make([]line, len(rows))
+	cursor := 0
+	for i, r := range rows {
+		j, _, next := joinAt(text, cursor, ansi.Strip(r), i == 0)
+		cursor = next
+		out[i] = line{text: r, spans: []span{{to: lipgloss.Width(r), join: j}}}
+	}
+	return out
+}
+
+// joinAt finds row in text from cursor on and says how it joins the row before
+// it, where it starts and where it ends; start is -1 when row is not there.
+func joinAt(text string, cursor int, row string, first bool) (j join, start, next int) {
+	if row == "" {
+		return joinLine, cursor, cursor
+	}
+	at := strings.Index(text[cursor:], row)
+	if at < 0 {
+		return joinLine, -1, cursor
+	}
+	gap := text[cursor : cursor+at]
+	switch {
+	case first || strings.Contains(gap, "\n"):
+		j = joinLine
+	case gap == "":
+		j = joinNone
+	case strings.TrimSpace(gap) == "":
+		j = joinSpace
+	}
+	return j, cursor + at, cursor + at + len(row)
+}
+
+// texts are the drawn text of rows.
+func texts(rows []line) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.text
+	}
+	return out
+}
+
+// shift is rows n cells to the right. It copies the spans: the rows of a
+// block are cached and shared.
+func shift(rows []line, n int) []line {
+	out := make([]line, len(rows))
+	for i, r := range rows {
+		out[i] = shiftLine(r, n)
+	}
+	return out
+}
+
+func shiftLine(r line, n int) line {
+	if r.spans == nil {
+		return r
+	}
+	r.spans = slices.Clone(r.spans)
+	for i := range r.spans {
+		r.spans[i].from += n
+		r.spans[i].to += n
+	}
+	return r
+}
+
+// plain is rows whose text is all of what they draw.
 func plain(ss []string) []line { return withHit(hit{}, ss) }
 
 func withHit(h hit, ss []string) []line {
 	out := make([]line, len(ss))
 	for i, s := range ss {
-		out[i] = line{text: s, hit: h}
+		out[i] = line{text: s, hit: h, spans: []span{{to: lipgloss.Width(s)}}}
 	}
 	return out
+}
+
+// hitRows sets what a click on rows acts on.
+func hitRows(h hit, rows []line) []line {
+	for i := range rows {
+		rows[i].hit = h
+	}
+	return rows
 }

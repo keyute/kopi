@@ -15,3 +15,9 @@ func TestHeaderNamesVersion(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(ansi.Strip(ls[len(ls)-1].text), "v"), version)
 	}
 }
+
+func TestHeaderRowsAreTextAsDrawn(t *testing.T) {
+	for _, l := range header("dev", mocha()) {
+		assert.Equal(t, []span{{to: ansi.StringWidth(l.text)}}, l.spans)
+	}
+}

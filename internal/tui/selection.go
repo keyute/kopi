@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -55,48 +57,216 @@ func stretch(unit, under selection) selection {
 	return unit
 }
 
-// unitAt is what an n-th press at p selects in lines: the point itself, its
-// word or its line.
+// unitAt is what an n-th press at p selects in lines: the point itself, the
+// word inside the span under it, or the logical line of the span nearest it.
+// Decoration has no word and no line.
 func unitAt(lines []line, p point, n int) selection {
 	if n == 1 || p.line >= len(lines) {
 		return selection{anchor: p, head: p}
 	}
-	text := lines[p.line].text
-	if n == 2 {
-		from, to := wordAt(text, p.col)
-		return selection{anchor: point{p.line, from}, head: point{p.line, to}}
+	if n == 3 {
+		return lineAt(lines, p)
 	}
-	return selection{anchor: point{p.line, 0}, head: point{p.line, ansi.StringWidth(text)}}
+	l := lines[p.line]
+	for _, sp := range l.spans {
+		if sp.from <= p.col && p.col < sp.to {
+			from, to := wordAt(l.text, p.col)
+			if from, to = max(from, sp.from), min(to, sp.to); from < to {
+				return selection{anchor: point{p.line, from}, head: point{p.line, to}}
+			}
+		}
+	}
+	return selection{anchor: p, head: p}
 }
 
-// span is the cells [from, to) that s covers of line i, width cells wide;
-// from == to when it covers none.
-func (s selection) span(i, width int) (from, to int) {
-	a, b := s.ordered()
-	if i < a.line || i > b.line {
-		return 0, 0
+// lineAt is the logical line of the span nearest p: the rows that join, from
+// the one that starts it. In a table it is the cell's own spans.
+func lineAt(lines []line, p point) selection {
+	i := lines[p.line].nearest(p.col)
+	if i < 0 {
+		return selection{anchor: p, head: p}
 	}
-	from, to = 0, width
-	if i == a.line {
-		from = min(a.col, width)
+	in := lines[p.line].spans[i].cell
+	// row is the text of row r that belongs to the line: a cell's span, or
+	// all of a row outside a table.
+	row := func(r int) (sp span, ok bool) {
+		if r < 0 || r >= len(lines) {
+			return span{}, false
+		}
+		for _, s := range lines[r].spans {
+			if s.cell == in {
+				if in != (cell{}) {
+					return s, true
+				}
+				sp = span{from: lines[r].spans[0].from, to: lines[r].spans[len(lines[r].spans)-1].to, join: lines[r].spans[0].join}
+				return sp, true
+			}
+		}
+		return span{}, false
 	}
-	if i == b.line {
-		to = min(b.col, width)
+	first, last := p.line, p.line
+	for sp, _ := row(first); sp.join != joinLine; sp, _ = row(first) {
+		if _, ok := row(first - 1); !ok {
+			break
+		}
+		first--
 	}
-	return from, max(from, to)
+	for {
+		next, ok := row(last + 1)
+		if !ok || next.join == joinLine {
+			break
+		}
+		last++
+	}
+	head, _ := row(last)
+	start, _ := row(first)
+	return selection{anchor: point{first, start.from}, head: point{last, head.to}}
 }
 
-// text is the plain text s covers in lines, each line's trailing spaces
-// trimmed, joined by newlines.
-func (s selection) text(lines []line) string {
+// nearest is the span of l nearest cell col, the left one on a tie, or -1 when
+// l has none.
+func (l line) nearest(col int) int {
+	best, dist := -1, 0
+	for i, s := range l.spans {
+		last := max(s.to-1, s.from)
+		d := 0
+		switch {
+		case col < s.from:
+			d = s.from - col
+		case col > last:
+			d = col - last
+		}
+		if best < 0 || d < dist {
+			best, dist = i, d
+		}
+	}
+	return best
+}
+
+// piece is the part of a span that a selection covers, cells [from, to) of
+// line.
+type piece struct {
+	line     int
+	span     span
+	from, to int
+}
+
+// pieces are the spans s covers in lines in reading order, each clipped to the
+// points on the end rows. When both points are in one table cell only that
+// cell's spans are covered.
+func (s selection) pieces(lines []line) []piece {
 	a, b := s.ordered()
-	var out []string
+	if s.empty() {
+		return nil
+	}
+	only := within(lines, a, b)
+	var out []piece
 	for i := max(a.line, 0); i <= b.line && i < len(lines); i++ {
-		plain := ansi.Strip(lines[i].text)
-		from, to := s.span(i, ansi.StringWidth(plain))
-		out = append(out, strings.TrimRight(ansi.Cut(plain, from, to), " "))
+		for _, sp := range lines[i].spans {
+			if only != (cell{}) && sp.cell != only {
+				continue
+			}
+			from, to := sp.from, sp.to
+			if i == a.line {
+				from = max(from, a.col)
+			}
+			if i == b.line {
+				to = min(to, b.col)
+			}
+			// An empty span is an empty line, which a clip to nothing is not.
+			if from > to || (from == to && sp.from != sp.to) {
+				continue
+			}
+			out = append(out, piece{line: i, span: sp, from: from, to: to})
+		}
+	}
+	return out
+}
+
+// within is the table cell that holds both ends of a selection from a to b
+// and every row between, else the zero cell.
+func within(lines []line, a, b point) cell {
+	if a.line < 0 || b.line >= len(lines) {
+		return cell{}
+	}
+	i, j := lines[a.line].nearest(a.col), lines[b.line].nearest(b.col)
+	if i < 0 || j < 0 {
+		return cell{}
+	}
+	c := lines[a.line].spans[i].cell
+	if c == (cell{}) || c != lines[b.line].spans[j].cell {
+		return cell{}
+	}
+	for r := a.line + 1; r < b.line; r++ {
+		if !slices.ContainsFunc(lines[r].spans, func(s span) bool { return s.cell == c }) {
+			return cell{}
+		}
+	}
+	return c
+}
+
+// text is the plain text s covers in lines. A row the wrap joined to the one
+// above is joined to its line by a space or nothing, and a table's cells are
+// put in a row by tabs and newlines. Trailing spaces are trimmed per line.
+func (s selection) text(lines []line) string {
+	cut := func(p piece) string { return ansi.Cut(ansi.Strip(lines[p.line].text), p.from, p.to) }
+	ps := s.pieces(lines)
+	var out []string
+	for k := 0; k < len(ps); {
+		if ps[k].span.cell != (cell{}) {
+			// A rule always lies between two tables, so a gap in the rows ends
+			// the run; inside one table it only splits rows that come out in order.
+			end := k + 1
+			for end < len(ps) && ps[end].span.cell != (cell{}) && ps[end].line <= ps[end-1].line+1 {
+				end++
+			}
+			out = append(out, tableRows(ps[k:end], cut)...)
+			k = end
+			continue
+		}
+		p, t := ps[k], cut(ps[k])
+		switch last := len(out) - 1; {
+		case k > 0 && ps[k-1].line == p.line:
+			out[last] += t
+		case last < 0 || p.span.join == joinLine:
+			out = append(out, t)
+		case p.span.join == joinSpace:
+			out[last] += " " + t
+		default:
+			out[last] += t
+		}
+		k++
+	}
+	for i := range out {
+		out[i] = strings.TrimRight(out[i], " ")
 	}
 	return strings.Join(out, "\n")
+}
+
+// tableRows is the lines of a table's covered spans: its cells ordered by
+// row, column and screen row, a cell's rows joined by their joins, columns by
+// a tab.
+func tableRows(ps []piece, cut func(piece) string) []string {
+	ps = slices.Clone(ps)
+	slices.SortStableFunc(ps, func(x, y piece) int {
+		return cmp.Or(cmp.Compare(x.span.cell.row, y.span.cell.row), cmp.Compare(x.span.cell.col, y.span.cell.col), cmp.Compare(x.line, y.line))
+	})
+	var rows []string
+	for k, p := range ps {
+		t := cut(p)
+		last := len(rows) - 1
+		switch {
+		case k == 0 || p.span.cell.row != ps[k-1].span.cell.row:
+			rows = append(rows, t)
+		case p.span.cell.col != ps[k-1].span.cell.col:
+			rows[last] += "\t" + t
+		case p.span.join != joinNone && t != "":
+			rows[last] += " " + t
+		default:
+			rows[last] += t
+		}
+	}
+	return rows
 }
 
 // wordAt is the cells [from, to) of the maximal run of non-space runes in
