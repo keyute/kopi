@@ -1231,20 +1231,35 @@ func TestDragOverTwoTablesKeepsThemApart(t *testing.T) {
 	assertCopied(t, m, cmd, "a\n1\nb\n2")
 }
 
-func TestDragOverAJSONPreviewCopiesItAsGiven(t *testing.T) {
+func TestDragOverAnArgumentsPreviewCopiesValuesAndBlocksWithoutTheirFrame(t *testing.T) {
 	m, _ := newTestModel(t, 40, 30)
-	json := []string{"{", `  "title": "x",`, `  "body": "a long body that wraps around it"`, "}"}
-	a := event.ApprovalRequested{Token: 1, CallID: "c1", Title: "github/create_issue"}
-	for _, l := range json {
-		a.Preview = append(a.Preview, tool.PreviewLine{Kind: tool.Context, Text: l})
-	}
+	body := "a long body that wraps around it and goes on"
+	a := event.ApprovalRequested{Token: 1, CallID: "c1", Title: "github/create_issue", Preview: []tool.PreviewLine{
+		{Label: "title:", Text: "x"},
+		{Label: "body:", Text: body},
+		{Label: "notes:"},
+		{Depth: 1, Text: "line one"},
+		{Depth: 1, Text: "line two"},
+		{Label: "reviewers:"},
+		{Depth: 1, Label: "- login:", Text: "ann"},
+		{Depth: 2, Label: "role:", Text: "lead"},
+	}}
 	send(m, event.TurnStart{}, a)
-	top, bottom := rowOf(t, m, "  {"), rowOf(t, m, "  }")
-	require.Greater(t, bottom-top, len(json)-1, "a value wraps")
+	title, bodyTop := rowWith(t, m, "title: x"), rowWith(t, m, "body: a long")
+	require.Greater(t, rowWith(t, m, "notes:")-bodyTop, 1, "the value wraps")
 
-	cmd := dragBetween(m, 0, top, 39, bottom)
+	assertCopied(t, m, dragBetween(m, 0, title, 39, rowWith(t, m, "notes:")-1), "title: x\nbody: "+body)
 
-	assertCopied(t, m, cmd, strings.Join(json, "\n"))
+	one, two := rowWith(t, m, "│ line one"), rowWith(t, m, "│ line two")
+	assertCopied2 := func(cmd tea.Cmd, want string) {
+		t.Helper()
+		m.clip.(*fakeClipboard).written = nil
+		assertCopied(t, m, cmd, want)
+	}
+	assertCopied2(dragBetween(m, 0, one, 39, two), "line one\nline two")
+
+	login, role := rowWith(t, m, "- login: ann"), rowWith(t, m, "role: lead")
+	assertCopied2(dragBetween(m, 0, login, 39, role), "  - login: ann\n    role: lead")
 }
 
 func TestDragOverTwoOptionRowsCopiesTheirLabels(t *testing.T) {

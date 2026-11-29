@@ -6,6 +6,7 @@ import (
 	"html"
 	"image/color"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -640,9 +641,13 @@ func TestMarkdownProperties(t *testing.T) {
 				require.False(t, strings.ContainsAny(copied, boxGlyphs), "a rule or a bar is copied at width %d for %q: %q", width, src, copied)
 				require.False(t, strings.ContainsAny(held, boxGlyphs), "a rule or a bar is in a span at width %d for %q: %q", width, src, held)
 			}
-			if got := cellTexts(marked); len(got) > 0 {
+			inCells := cellTexts(marked)
+			if !boxed && slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(ansi.Strip(r), "┌") }) {
+				require.NotEmpty(t, inCells, "a drawn table has no cell spans at width %d for %q", width, src)
+			}
+			if len(inCells) > 0 {
 				for c, want := range cells {
-					require.Equal(t, want, strings.Join(strings.Fields(got[c]), " "), "cell %v at width %d for %q", c, width, src)
+					require.Equal(t, want, strings.Join(strings.Fields(inCells[c]), " "), "cell %v at width %d for %q", c, width, src)
 				}
 			}
 

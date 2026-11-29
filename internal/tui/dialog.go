@@ -298,18 +298,22 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 		if beside {
 			room = min(limit, maxRows-first-len(footRows)-4)
 		}
-		if room >= 1 {
+		box := s.width - 2
+		if beside {
+			cw := p.width
+			if p.most > room {
+				cw = max(cw, ansi.StringWidth(elided(p.most, "earlier")))
+			}
+			box = min(max(cw+4, minPreviewBox), s.width-p.list-previewGap)
+		}
+		// A box narrower than its frame and one cell of text cannot be drawn.
+		if room >= 1 && box >= 5 {
 			cut, windowed = len(p.lines) > room, true
 			switch {
 			case !beside:
-				under = append([]line{blank()}, d.previewBox(p.lines, s.width-2, room, 2, th)...)
+				under = append([]line{blank()}, d.previewBox(p.lines, box, room, 2, th)...)
 			default:
-				cw := p.width
-				if p.most > room {
-					cw = max(cw, ansi.StringWidth(elided(p.most, "earlier")))
-				}
-				space := s.width - p.list - previewGap
-				for i, b := range d.previewBox(p.lines, min(max(cw+4, minPreviewBox), space), room, previewGap, th) {
+				for i, b := range d.previewBox(p.lines, box, room, previewGap, th) {
 					if i == len(all) {
 						all = append(all, line{})
 					}
@@ -589,9 +593,9 @@ func (s fieldSlot) rows(width, fieldMax int, th theme) []line {
 	if s.f.secret {
 		row := secretRow(s.f, width-s.indent, th)
 		if s.head != "" {
-			return []line{inset(s.head+row, 2)}
+			return []line{{text: s.head + row}}
 		}
-		return []line{inset(strings.Repeat(" ", s.indent)+row, s.indent)}
+		return []line{{text: strings.Repeat(" ", s.indent) + row}}
 	}
 	rows := strings.Split(s.f.ta.View(), "\n")
 	if s.tail != "" {

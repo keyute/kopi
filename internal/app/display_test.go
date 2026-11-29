@@ -85,10 +85,19 @@ func TestDisplayReadsAnMCPCallWithoutItsTool(t *testing.T) {
 	start := d.apply(event.ToolStart{CallID: "c1", Name: "mcp__gh__get_issue", Args: `{"n":1}`}).(event.ToolStart)
 	end := d.apply(event.ToolEnd{CallID: "c1", Name: "mcp__gh__get_issue", Output: "one\ntwo\n"}).(event.ToolEnd)
 
-	assert.Equal(t, `gh/get_issue {"n":1}`, start.Title)
-	assert.Equal(t, `Called gh/get_issue {"n":1}`, start.Done)
+	assert.Equal(t, "gh/get_issue n: 1", start.Title)
+	assert.Equal(t, "Called gh/get_issue n: 1", start.Done)
 	assert.Equal(t, tool.Action{Verb: "Called", One: "MCP tool", Many: "MCP tools"}, start.Action)
 	assert.Equal(t, "2 lines", end.Summary)
+}
+
+func TestDisplayApprovesAnMCPCallWithoutItsTool(t *testing.T) {
+	d := newDisplay(nil)
+
+	got := d.approval(policy.Request{CallID: "c1", Tool: "mcp__gh__get_issue", Args: json.RawMessage(`{"n":1}`)})
+
+	assert.Equal(t, "gh/get_issue", got.Title)
+	assert.Equal(t, []tool.PreviewLine{{Kind: tool.Context, Label: "n:", Text: "1"}}, got.Preview)
 }
 
 func TestDisplayFailedCall(t *testing.T) {
@@ -245,7 +254,12 @@ func TestDisplayApprovalCarriesTitleAndPreview(t *testing.T) {
 			return []tool.PreviewLine{{Kind: tool.Removed, Text: "old"}, {Kind: tool.Added, Text: string(args)}}
 		},
 	}
-	d := newDisplay([]tool.Tool{changed, testTool("Plain", policy.Exec, nil)})
+	labelled := testTool("Labelled", policy.Exec, nil)
+	labelled.Label = "Pretty"
+	silent := testTool("Silent", policy.Exec, nil)
+	silent.Label = "Quiet"
+	silent.Display.Preview = func(json.RawMessage) []tool.PreviewLine { return nil }
+	d := newDisplay([]tool.Tool{changed, testTool("Plain", policy.Exec, nil), labelled, silent})
 
 	got := d.approval(policy.Request{CallID: "c1", Tool: "Change", Args: json.RawMessage(`{"x":1}`), Rule: "Change(x) (test)", Edits: true})
 	plain := d.approval(policy.Request{CallID: "c2", Tool: "Plain"})
@@ -256,6 +270,11 @@ func TestDisplayApprovalCarriesTitleAndPreview(t *testing.T) {
 		Rule:    "Change(x) (test)", Edits: true,
 	}, got)
 	assert.Equal(t, event.ApprovalRequested{CallID: "c2", Title: "Plain"}, plain)
+
+	withArgs := d.approval(policy.Request{CallID: "c3", Tool: "Labelled", Args: json.RawMessage(`{"x":1}`)})
+	assert.Equal(t, event.ApprovalRequested{CallID: "c3", Title: "Pretty", Preview: []tool.PreviewLine{{Kind: tool.Context, Label: "x:", Text: "1"}}}, withArgs)
+	own := d.approval(policy.Request{CallID: "c4", Tool: "Silent", Args: json.RawMessage(`{"x":1}`)})
+	assert.Equal(t, event.ApprovalRequested{CallID: "c4", Title: "Quiet"}, own)
 }
 
 func TestDisplayApprovalCopiesReview(t *testing.T) {

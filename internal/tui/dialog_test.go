@@ -845,7 +845,7 @@ func TestDialogLinesSpansStayInsideTheirRowsAtEveryWidth(t *testing.T) {
 	th := mocha()
 	for width := 1; width <= 80; width++ {
 		for _, p := range []*pane{nil, {lines: wrapLines("one two three four five six seven", 12), width: 12, most: 6}, {lines: plain([]string{"a", "b", "c"}), width: 3, most: 3, list: 20}} {
-			if p != nil && (width < 7 || p.list > 0 && width < besideWidth) {
+			if p != nil && p.list > 0 && width < besideWidth {
 				continue
 			}
 			for _, height := range []int{3, 4, 5, 6, 8, 10, 14, 30} {
@@ -938,4 +938,29 @@ func TestDialogSideIsEmptyWithoutABoxBesideTheOptions(t *testing.T) {
 	require.NotEmpty(t, d.side.rows)
 	d.lines(40, 2, 5, th)
 	assert.Empty(t, d.side.rows, "no room for more than the rules")
+}
+
+func TestFieldSlotRowOfASecretHasNoSpan(t *testing.T) {
+	km := newKeyMap(config.DefaultKeys())
+	f := newField(mocha(), km.newline, "key")
+	f.secret = true
+	f.paste("sk-secret")
+	for _, head := range []string{"", "❭ "} {
+		rows := fieldSlot{f: &f, head: head, indent: 2}.rows(40, 3, mocha())
+		require.Len(t, rows, 1)
+		assert.Empty(t, rows[0].spans, "head %q", head)
+	}
+}
+
+func TestDialogLeavesOutAPaneTooNarrowForItsBox(t *testing.T) {
+	th := mocha()
+	for width := 1; width < 7; width++ {
+		d := &dialog{
+			title:   "Pick",
+			options: []option{{label: "Yes"}},
+			pane:    &pane{lines: plain([]string{"a", "b", "c", "d", "e", "f"}), width: 1, most: 6},
+		}
+		assert.NotPanics(t, func() { d.lines(width, 30, 4, th) }, "width %d", width)
+		assert.Equal(t, scroller{}, d.scroll, "a pane left out advertises no scroll at width %d", width)
+	}
 }

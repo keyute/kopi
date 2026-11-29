@@ -94,7 +94,8 @@ type Display struct {
 	Command func(args json.RawMessage) string
 	// Solo reports that the row records a human decision: it never joins a group.
 	Solo bool
-	// Preview is what an approval prompt shows of the change a call would make.
+	// Preview is what an approval prompt shows of the change a call would make;
+	// nil shows the tool's label and the arguments.
 	Preview func(args json.RawMessage) []PreviewLine
 	// Action is how a group counts calls: "Read 3 files". With no Many the
 	// clause is not counted: "Searched the web", "Searched the web 3 times".
@@ -122,4 +123,9 @@ const (
 type PreviewLine struct {
 	Kind PreviewKind
 	Text string
+	// Label, when set, is drawn before Text and names it: an argument's "title:", a list item's "-".
+	Label string
+	// Depth is how many values the line is nested in. A line with a Depth and no Label is a line
+	// of the value named above it.
+	Depth int
 }

@@ -118,7 +118,7 @@ func NewStructuredOutput(schema map[string]any, record func(json.RawMessage)) To
 		Display: Display{
 			Done: func(json.RawMessage) string { return "Returned result" },
 			Change: func(raw json.RawMessage) (string, []PreviewLine) {
-				return "", jsonPreview(raw)
+				return "", ArgsPreview(raw)
 			},
 			Action: Action{Verb: "Returned", One: "result", Many: "results"},
 		},
