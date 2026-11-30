@@ -20,8 +20,8 @@ var (
 )
 
 // header is the transcript's opening lines: the art, a blank, then the name
-// and version two in.
-func header(version string, th theme) []line {
+// and version two in, cut to width.
+func header(version string, width int, th theme) []line {
 	var out []string
 	for _, s := range stringArt {
 		out = append(out, fg(th.accent).Render(s))
@@ -35,7 +35,7 @@ func header(version string, th theme) []line {
 	}
 	out = append(out,
 		"",
-		"  "+fg(th.accent).Bold(true).Render("kopi")+" "+fg(th.dim).Render(version),
+		cut("  "+fg(th.accent).Bold(true).Render("kopi")+" "+fg(th.dim).Render(version), width),
 	)
 	return plain(out)
 }

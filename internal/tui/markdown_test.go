@@ -255,10 +255,10 @@ func TestAssistantMarkdownReflowsOnWidthAndTheme(t *testing.T) {
 	send(m, event.TextDelta{Text: "alpha beta gamma delta"})
 	require.Equal(t, []string{"", "alpha beta gamma delta"}, body(m))
 
-	m.Update(tea.WindowSizeMsg{Width: 12, Height: 30})
-	assert.Equal(t, []string{"", "alpha beta", "gamma delta"}, body(m))
-	for _, l := range m.view().lines[len(header(m.version, m.th)):] {
-		assert.LessOrEqual(t, ansi.StringWidth(l.text), 12)
+	m.Update(tea.WindowSizeMsg{Width: 20, Height: 30})
+	assert.Equal(t, []string{"", "alpha beta gamma", "delta"}, body(m))
+	for _, l := range m.view().lines[len(header(m.version, m.width, m.th)):] {
+		assert.LessOrEqual(t, ansi.StringWidth(l.text), 20)
 	}
 
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})

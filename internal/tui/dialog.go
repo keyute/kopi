@@ -283,7 +283,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 		if d.tail && d.scroll.atEnd() {
 			d.scroll.off = len(d.body)
 		}
-		body = shift(d.scroll.window(d.body, min(limit, rest), th), 2)
+		body = shift(d.scroll.window(d.body, min(limit, rest), s.width-2, th), 2)
 		for i := range body {
 			body[i].text = "  " + body[i].text
 		}
@@ -306,8 +306,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 			}
 			box = min(max(cw+4, minPreviewBox), s.width-p.list-previewGap)
 		}
-		// A box narrower than its frame and one cell of text cannot be drawn.
-		if room >= 1 && box >= 5 {
+		if room >= 1 {
 			cut, windowed = len(p.lines) > room, true
 			switch {
 			case !beside:
@@ -453,13 +452,9 @@ func (d *dialog) previewBox(lines []line, bw, room, indent int, th theme) []line
 	frame, pad := fg(th.frame), strings.Repeat(" ", indent)
 	bar := strings.Repeat("─", inner)
 	out := []line{{text: pad + frame.Render("┌"+bar+"┐")}}
-	for _, l := range d.scroll.window(lines, room, th) {
-		switch {
-		case ansi.StringWidth(l.text) <= text:
-		case text >= 1:
+	for _, l := range d.scroll.window(lines, room, text, th) {
+		if ansi.StringWidth(l.text) > text {
 			l = cutPieces(l, text)[0]
-		default:
-			l = line{text: ansi.Truncate(l.text, text, "")}
 		}
 		row := shiftLine(l, indent+2)
 		row.text = pad + frame.Render("│") + " " + l.text + strings.Repeat(" ", text-ansi.StringWidth(l.text)+1) + frame.Render("│")
@@ -722,9 +717,9 @@ func (s *scroller) atEnd() bool { return s.below == 0 && s.off >= s.last }
 func (s *scroller) page(n int) { s.off += n * s.visible }
 
 // window is lines within room rows from the offset; the last row counts the
-// lines left out below and, once scrolled, the first those above. The first
-// row after the count above starts a line.
-func (s *scroller) window(lines []line, room int, th theme) []line {
+// lines left out below and, once scrolled, the first those above, each cut to
+// width. The first row after the count above starts a line.
+func (s *scroller) window(lines []line, room, width int, th theme) []line {
 	defer func() { s.last = s.off }()
 	s.below = 0
 	if room < 1 {
@@ -748,14 +743,14 @@ func (s *scroller) window(lines []line, room int, th theme) []line {
 	s.below = len(lines) - s.off - content
 	var rows []line
 	if s.off > 0 {
-		rows = append(rows, plain([]string{fg(th.dim).Render(elided(s.off, "earlier"))})...)
+		rows = append(rows, plain([]string{ansi.Truncate(fg(th.dim).Render(elided(s.off, "earlier")), width, "")})...)
 	}
 	rows = append(rows, lines[s.off:s.off+content]...)
 	if s.off > 0 && content > 0 {
 		rows[1] = startsLine(rows[1])
 	}
 	if s.below > 0 {
-		rows = append(rows, plain([]string{fg(th.dim).Render(elided(s.below, "more"))})...)
+		rows = append(rows, plain([]string{ansi.Truncate(fg(th.dim).Render(elided(s.below, "more")), width, "")})...)
 	}
 	return rows[:min(len(rows), room)]
 }

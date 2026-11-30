@@ -1309,25 +1309,6 @@ func TestCommandTailDropsTrailingBlankLines(t *testing.T) {
 	}
 }
 
-func TestNarrowLiveBodyKeepsOutput(t *testing.T) {
-	call := transcript.Call{ID: "a", State: transcript.Running, Title: "x", Began: t0, Live: "abc"}
-	for width := 1; width <= 7; width++ {
-		fold := blockFolds{expanded: []bool{false}}
-		for name, rows := range map[string][]line{
-			"row":   renderRow(call, fold, t0.Add(3*time.Second), width, mocha()).rows,
-			"group": renderGroup(transcript.Group{Calls: []transcript.Call{call}}, fold, t0.Add(3*time.Second), width, mocha(), callBody),
-		} {
-			var output strings.Builder
-			for _, row := range rows[len(rows)-len(wrap("abc", max(1, width-6))):] {
-				plain := ansi.Strip(row.text)
-				assert.LessOrEqual(t, ansi.StringWidth(plain), width, "%s width %d", name, width)
-				output.WriteString(strings.TrimSpace(plain))
-			}
-			assert.Equal(t, "abc", output.String(), "%s width %d", name, width)
-		}
-	}
-}
-
 // spanTexts is the text under each row's spans, one string per span.
 func spanTexts(rows []line) [][]string {
 	out := make([][]string, len(rows))

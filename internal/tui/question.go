@@ -228,7 +228,7 @@ func (q *questionDialog) strip(width int, th theme) string {
 	for i := start; i < len(cells); i++ {
 		b.WriteString(styles[i].Render(cells[i]))
 	}
-	return "  " + ansi.Truncate(b.String(), max(0, width-2), "…")
+	return "  " + ansi.Truncate(b.String(), width-2, "…")
 }
 
 // dialog is the shown page with its tab strip, key hints and preview or

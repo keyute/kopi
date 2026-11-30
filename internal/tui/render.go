@@ -154,7 +154,7 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 	case transcript.Row:
 		o := renderRow(b.Call, f, now, width, th)
 		if b.Call.Plan != "" && (b.Call.State == transcript.Running || f.expanded[0]) {
-			if w := max(1, o.bodyWidth()); c.planMD == nil || c.planMD.width != w {
+			if w := o.bodyWidth(); c.planMD == nil || c.planMD.width != w {
 				c.planMD = newMarkdown(w, th)
 			}
 			o.body(c.planMD.rows(b.Key(), b.Call.Plan))
@@ -207,11 +207,11 @@ func (o *outline) under(text string, style lipgloss.Style, h hit) {
 }
 
 // bodyWidth is the width for drawing rows that body places.
-func (o *outline) bodyWidth() int { return max(1, o.width-o.col-step) }
+func (o *outline) bodyWidth() int { return o.width - o.col - step }
 
 // body appends rows drawn flush left, step past the text above.
 func (o *outline) body(rows []line) {
-	pad := strings.Repeat(" ", max(0, o.width-o.bodyWidth()))
+	pad := strings.Repeat(" ", o.width-o.bodyWidth())
 	for _, r := range shift(rows, len(pad)) {
 		r.text = pad + r.text
 		o.rows = append(o.rows, r)

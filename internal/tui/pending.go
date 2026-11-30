@@ -237,13 +237,13 @@ func (c *pendingCache) head(end, n int) []line {
 }
 
 func (c *pendingCache) more(hidden int) line {
-	return inset(fg(c.th.dim).Render(fmt.Sprintf("  … %d more lines", hidden)), 2)
+	return inset(cut(fg(c.th.dim).Render(fmt.Sprintf("  … %d more lines", hidden)), c.width), 2)
 }
 
 // shadedCut keeps the rows from start up to keep, then a shaded row counting
 // hidden and the box's closing row.
 func (c *pendingCache) shadedCut(start, keep int, b [2]int, hidden int) []line {
-	more := fmt.Sprintf("  … %d more lines", hidden)
+	more := cut(fmt.Sprintf("  … %d more lines", hidden), c.width)
 	pad := strings.Repeat(" ", max(0, c.width-lipgloss.Width(more)))
 	row := inset(more, 2)
 	row.text = shade(c.th).Foreground(c.th.dim).Render(more + pad)

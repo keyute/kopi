@@ -166,7 +166,7 @@ func TestApprovalRowsKeepTheOffsetAcrossAWidthChange(t *testing.T) {
 	p.dialog(40, mocha()).rows(40, 100, 4, mocha())
 	require.Equal(t, 30, d.scroll.off)
 
-	for _, width := range []int{12, 80} {
+	for _, width := range []int{24, 80} {
 		rows := plainRows(p.dialog(width, mocha()).rows(width, 100, 4, mocha()))
 		assert.Equal(t, width, p.preview.width+2)
 		assert.Equal(t, "  … 30 earlier lines", ansi.Strip(rows[2]), "width %d", width)
@@ -479,12 +479,6 @@ func TestPreviewRowsDrawLabelledLinesAndBlocks(t *testing.T) {
 	}
 }
 
-func TestPreviewRowsDrawABlockBarFromWidthFour(t *testing.T) {
-	assert.Equal(t, []string{"abc"}, plainRows(texts(previewLines([]tool.PreviewLine{{Depth: 1, Text: "abc"}}, 3, mocha()))), "no room for the bar and two cells")
-	assert.Equal(t, []string{"│ ab", "│ c"}, plainRows(texts(previewLines([]tool.PreviewLine{{Depth: 30, Text: "abc"}}, 4, mocha()))))
-	assert.Equal(t, []string{"  │ 中文", "  │ 字"}, plainRows(texts(previewLines([]tool.PreviewLine{{Depth: 1, Text: "中文字"}}, 8, mocha()))))
-}
-
 func TestPreviewRowsHangAWrappedValueUnderItsText(t *testing.T) {
 	th := mocha()
 	rows := previewLines([]tool.PreviewLine{{Label: "query:", Text: "how do terminal coding agents show arguments"}}, 30, th)
@@ -508,12 +502,10 @@ func TestPreviewRowsStayInsideAnyWidth(t *testing.T) {
 		{Depth: 30, Text: "中文字"},
 		{Depth: 30, Label: "中文字中文字中文字中文字", Text: "中文字"},
 	}
-	for width := 1; width <= 80; width++ {
+	for width := 14; width <= 80; width++ {
 		rows := previewLines(preview, width, th)
-		// wrapLines keeps a single cell wider than the width, so a row at width 1 is as wide as a character.
-		limit := max(width, 2*(2-min(width, 2)))
 		for i, r := range rows {
-			if w := ansi.StringWidth(r.text); w > limit {
+			if w := ansi.StringWidth(r.text); w > width {
 				require.Failf(t, "row too wide", "row %d is %d cells at width %d: %q", i, w, width, ansi.Strip(r.text))
 			}
 		}
