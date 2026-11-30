@@ -55,7 +55,7 @@ Permission rules in `config.json` allow, ask about or deny calls:
 
 The fullscreen interface asks before a call that needs approval.
 
-- It shows the command or the change; a tool with neither shows the tool's name and its arguments one per line as `name: value`, nested ones indented under their name and a multi-line one as a block. It scrolls when needed. An `unsandboxed` call's title reads `Bash (unsandboxed) …`.
+- It shows the command or the change; a tool with neither shows the tool's name and its arguments one per line as `name: value`, nested ones indented under their name and a multi-line one as a block. A string is in quotes when it would otherwise read as another value (`"false"`, `"42"`, `"{}"`) or starts or ends with whitespace. It scrolls when needed. An `unsandboxed` call's title reads `Bash (unsandboxed) …`.
 - Options:
   - `Yes`
   - `Yes, allow all edits this session` (for `Write` and `Edit` when no rule asked)

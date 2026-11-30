@@ -125,8 +125,18 @@ func lineAt(lines []line, p point) selection {
 }
 
 // nearest is the span of l nearest cell col, the left one on a tie, or -1 when
-// l has none.
+// l has none. On a table row it is the cell whose column holds col, the last
+// one past the table.
 func (l line) nearest(col int) int {
+	if len(l.spans) > 0 && l.spans[0].cell != (cell{}) {
+		for i, s := range l.spans {
+			// The rule that ends a column counts as that column.
+			if col <= s.edge {
+				return i
+			}
+		}
+		return len(l.spans) - 1
+	}
 	best, dist := -1, 0
 	for i, s := range l.spans {
 		last := max(s.to-1, s.from)

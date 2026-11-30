@@ -66,14 +66,19 @@ func readArgValue(raw json.RawMessage) (argValue, bool) {
 
 func (v argValue) multiline() bool { return v.kind == 's' && strings.Contains(v.text, "\n") }
 
-// scalarText is how a value that fits on its label's line reads there.
+// scalarText is how a value that fits on its label's line reads there. A
+// string is quoted when bare it would read as something else: empty, padded
+// with whitespace, opening with a quote, holding a line break, or valid JSON.
 func (v argValue) scalarText() string {
-	switch {
-	case v.kind == 's' && v.text == "":
-		return `""`
-	case v.kind == 'o':
+	switch v.kind {
+	case 's':
+		s := v.text
+		if s == "" || s != strings.TrimSpace(s) || strings.HasPrefix(s, `"`) || strings.Contains(s, "\n") || json.Valid([]byte(s)) {
+			return strconv.Quote(s)
+		}
+	case 'o':
 		return "{}"
-	case v.kind == 'a':
+	case 'a':
 		return "[]"
 	}
 	return shown(v.text)

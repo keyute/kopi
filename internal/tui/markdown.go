@@ -271,6 +271,9 @@ func cutPieces(r line, width int) []line {
 				s.join = joinNone
 			}
 			s.from, s.to = max(s.from, at)-at, min(s.to, end)-at
+			if s.edge != 0 {
+				s.edge -= at
+			}
 			out[i].spans = append(out[i].spans, s)
 		}
 		at = end
@@ -608,7 +611,7 @@ func tableLines(drawn []string, grid [][][]line, aligns []east.Alignment, fits b
 			case east.AlignCenter:
 				from += (widths[j] - w) / 2
 			}
-			out[k].spans = append(out[k].spans, span{from: from, to: from + w, join: j2, cell: cell{r.row + 1, j + 1}})
+			out[k].spans = append(out[k].spans, span{from: from, to: from + w, join: j2, cell: cell{r.row + 1, j + 1}, edge: at[j] + widths[j] + 1})
 		}
 	}
 	return out

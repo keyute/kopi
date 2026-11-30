@@ -152,7 +152,7 @@ func TestMCPDisplay(t *testing.T) {
 	for _, tc := range []struct{ name, args, want string }{
 		{"no args", `{}`, "gh/get_issue"},
 		{"invalid", `{"a":`, "gh/get_issue"},
-		{"pairs", "{\n  \"n\": 1,\n  \"s\": \"a\\nb\"\n}", "gh/get_issue n: 1, s: a …"},
+		{"pairs", "{\n  \"n\": 1,\n  \"s\": \"a\\nb\"\n}", `gh/get_issue n: 1, s: "a\nb"`},
 		{"cut", `{"s":"` + strings.Repeat("x", 100) + `"}`, "gh/get_issue s: " + strings.Repeat("x", 80-len("gh/get_issue s: ")) + " …"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

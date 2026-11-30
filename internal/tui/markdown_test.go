@@ -41,6 +41,12 @@ func TestMarkdownHeadingAndParagraphAtEdge(t *testing.T) {
 	assert.Equal(t, []string{"Title", "", "Some text."}, renderMarkdown("## Title\n\nSome text.\n", 40))
 }
 
+func TestMarkdownSelectionInWrappedCellStaysInIt(t *testing.T) {
+	rows := newMarkdown(30, mocha()).rows("k", "| name | note |\n|---|---|\n| one two three four five six seven eight nine | zz |\n| b | y |\n")
+	got := selection{point{3, 6}, point{4, 20}}.text(rows)
+	assert.Equal(t, "two three four five six seven", got)
+}
+
 func TestMarkdownListUsesDash(t *testing.T) {
 	assert.Equal(t, []string{"- one", "- two"}, renderMarkdown("* one\n* two", 40))
 }

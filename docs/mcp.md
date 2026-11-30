@@ -38,7 +38,7 @@
 
 ## Tool names
 
-- A server's tools are named `mcp__<server>__<tool>`, characters outside `A-Z`, `a-z`, `0-9`, `_` and `-` becoming `_`. Rows read `<server>/<tool>` followed by the arguments as `name: value`; approvals read `<server>/<tool>`.
+- A server's tools are named `mcp__<server>__<tool>`, characters outside `A-Z`, `a-z`, `0-9`, `_` and `-` becoming `_`. Rows read `<server>/<tool>` followed by the arguments as `name: value`, a string in quotes when it would read as another value, starts or ends with whitespace or holds a line break; approvals read `<server>/<tool>`.
 - A server name that normalizes to nothing, contains `__` or ends in `_` fails before connecting.
 - A tool name over 64 characters or shared by two tools is skipped and reported.
 

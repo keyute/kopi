@@ -32,6 +32,7 @@ func paragraph() []line {
 func grid() []line {
 	row := func(text string, r int, a, b span, extra ...span) line {
 		a.cell, b.cell = cell{r, 1}, cell{r, 2}
+		a.edge, b.edge = 5, 10
 		return line{text: text, spans: append([]span{a, b}, extra...)}
 	}
 	return []line{
@@ -81,6 +82,10 @@ func TestNearestSpan(t *testing.T) {
 	}
 	assert.Equal(t, -1, line{text: "───"}.nearest(1), "decoration has none")
 	assert.Equal(t, 0, line{spans: []span{{from: 0, to: 2}, {from: 5, to: 7}}}.nearest(3), "a tie goes left")
+	cells := line{spans: []span{{from: 2, to: 4, cell: cell{1, 1}, edge: 5}, {from: 7, to: 9, cell: cell{1, 2}, edge: 10}}}
+	for col, want := range map[int]int{0: 0, 4: 0, 5: 0, 6: 1, 10: 1, 20: 1} {
+		assert.Equal(t, want, cells.nearest(col), "table col %d", col)
+	}
 }
 
 func TestUnitAtReadsSpans(t *testing.T) {
@@ -134,6 +139,7 @@ func TestSelectionInOneCellStaysInIt(t *testing.T) {
 		{"inside a cell", selection{point{2, 7}, point{2, 9}}, "gh"},
 		{"from a cell's gap to its far end", selection{point{3, 6}, point{4, 20}}, "kl"},
 		{"a short cell beside a taller one", selection{point{3, 7}, point{4, 9}}, "kl"},
+		{"to a cell's padding past its text", selection{point{3, 2}, point{3, 6}}, "ij"},
 		{"a tall cell", selection{point{3, 2}, point{4, 4}}, "ij mn"},
 		{"out of the cell sideways", selection{point{2, 8}, point{2, 3}}, "f\tg"},
 		{"out of the cell downwards", selection{point{2, 8}, point{3, 3}}, "h\ni"},

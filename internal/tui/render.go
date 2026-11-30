@@ -35,6 +35,8 @@ type span struct {
 	join join
 	// cell is the table cell the text is in.
 	cell cell
+	// edge is the column of the rule that ends the cell's column; zero outside a table.
+	edge int
 }
 
 type join int
@@ -825,6 +827,9 @@ func shiftLine(r line, n int) line {
 	for i := range r.spans {
 		r.spans[i].from += n
 		r.spans[i].to += n
+		if r.spans[i].edge != 0 {
+			r.spans[i].edge += n
+		}
 	}
 	return r
 }
