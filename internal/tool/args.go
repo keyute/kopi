@@ -76,7 +76,16 @@ func (v argValue) scalarText() string {
 	case v.kind == 'a':
 		return "[]"
 	}
-	return v.text
+	return shown(v.text)
+}
+
+// shown is a string value as drawn: quoted when it holds a rune that would
+// not draw as itself, since the screen strips controls and obeys format runes.
+func shown(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsGraphic(r) && r != '\n' && r != '\t' }) {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // argName is name as a label: quoted unless it is plain, so a name cannot
@@ -162,6 +171,7 @@ func itemPreview(out []PreviewLine, item argValue, d int) []PreviewLine {
 func linesPreview(out []PreviewLine, text string, d int) []PreviewLine {
 	for _, l := range previewLines(Context, text) {
 		l.Depth = d
+		l.Text = shown(l.Text)
 		out = append(out, l)
 	}
 	return out
