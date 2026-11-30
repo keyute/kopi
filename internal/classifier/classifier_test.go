@@ -100,7 +100,7 @@ func TestReviewPrivateReasonForFinalStage(t *testing.T) {
 		t.Run(decision, func(t *testing.T) {
 			filter := &fakeStage{reply: reply(decision, "detail")}
 			judge := &fakeStage{reply: reply(decision, "detail")}
-			got, err := New(filter.answer, judge.answer, nil, []string{"/synthetic/secret"}).Review(t.Context(), Conversation{}, bashCall)
+			got, err := New(filter.answer, judge.answer, nil, func() []string { return []string{"/synthetic/secret"} }).Review(t.Context(), Conversation{}, bashCall)
 			require.NoError(t, err)
 			assert.True(t, got.PrivateReason)
 			assert.Equal(t, "detail", got.Reason)
@@ -189,7 +189,7 @@ func TestReviewMessage(t *testing.T) {
 	run := func(t *testing.T, conv Conversation, r policy.Request, denied []string) (string, msg) {
 		t.Helper()
 		filter := &fakeStage{reply: reply("allow", "")}
-		_, err := New(filter.answer, nil, nil, denied).Review(t.Context(), conv, r)
+		_, err := New(filter.answer, nil, nil, func() []string { return denied }).Review(t.Context(), conv, r)
 		require.NoError(t, err)
 		var m msg
 		require.NoError(t, json.Unmarshal([]byte(filter.calls[0].prompt), &m))
@@ -235,4 +235,15 @@ func TestReviewMessage(t *testing.T) {
 		_, m := run(t, Conversation{}, policy.Request{Tool: "Bash", Args: json.RawMessage(`not json`)}, nil)
 		assert.JSONEq(t, `"not json"`, string(m.Action.Args))
 	})
+}
+
+func TestReviewResolvesSecretsOnce(t *testing.T) {
+	filter, judge := &fakeStage{reply: reply("ask", "uncertain")}, &fakeStage{reply: reply("deny", "detail")}
+	calls := 0
+	c := New(filter.answer, judge.answer, nil, func() []string { calls++; return []string{"/synthetic/path"} })
+	got, err := c.Review(t.Context(), Conversation{}, bashCall)
+	require.NoError(t, err)
+	assert.True(t, got.PrivateReason)
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, filter.calls[0].prompt, judge.calls[0].prompt)
 }

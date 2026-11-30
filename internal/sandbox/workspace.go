@@ -91,6 +91,30 @@ func Expand(paths []string, cwd, home string) []string {
 	return out
 }
 
+// DenyReadPaths supplies the configured names and their resolved targets as the
+// sandbox sees them: at startup on macOS and at each review on Linux.
+func DenyReadPaths(entries []string, cwd, home string) func() []string {
+	paths := Expand(entries, cwd, home)
+	resolve := func() []string {
+		var out []string
+		seen := make(map[string]bool)
+		for _, path := range paths {
+			for _, name := range []string{path, policy.Resolve(path)} {
+				if !seen[name] {
+					seen[name] = true
+					out = append(out, name)
+				}
+			}
+		}
+		return out
+	}
+	if runtime.GOOS == "darwin" {
+		snapshot := resolve()
+		return func() []string { return slices.Clone(snapshot) }
+	}
+	return resolve
+}
+
 // workspacePolicy lets commands write only the start directory, temporary
 // directories and the paths the user allowed, never read Kopi's home, and
 // never write the git files that decide which config and hooks git runs (on

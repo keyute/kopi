@@ -806,7 +806,7 @@ func TestClassifierPrivateReason(t *testing.T) {
 				assert.Contains(t, prompt, secret)
 				return `{"decision":"deny","reason":"` + reason + `"}`, nil
 			}
-			h, _ := openHarness(t, Config{Unattended: unattended, Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(answer, answer, nil, []string{secret})})
+			h, _ := openHarness(t, Config{Unattended: unattended, Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(answer, answer, nil, func() []string { return []string{secret} })})
 			approvals := subscribeTo[event.ApprovalRequested](h.c)
 			requests := make(chan pigruntimetest.Request, 1)
 			calls := []pigruntimetest.Call{probeCall("call-1", 1)}
@@ -840,7 +840,7 @@ func TestClassifierPrivateReason(t *testing.T) {
 		answer := func(context.Context, string, string) (string, error) {
 			return `{"decision":"ask","reason":"` + reason + `"}`, nil
 		}
-		h, _ := openHarness(t, Config{Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(answer, answer, nil, []string{secret})})
+		h, _ := openHarness(t, Config{Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(answer, answer, nil, func() []string { return []string{secret} })})
 		approvals := subscribeTo[event.ApprovalRequested](h.c)
 		h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(probeCall("call-1", 1)), pigruntimetest.Text("done")})
 		w, err := h.c.Submit(t.Context(), Main, "probe it")

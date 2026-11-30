@@ -36,14 +36,14 @@ type Answer func(ctx context.Context, system, prompt string) (string, error)
 type Classifier struct {
 	filter, judge Answer
 	system        string
-	secrets       []string
+	secrets       func() []string
 }
 
 // New returns a Classifier whose filter answers every reviewed call and whose
 // judge re-answers the ones the filter did not allow. instructions are the
 // user's own rules; denied are the paths the sandbox keeps commands from
 // reading, which a call outside it can reach.
-func New(filter, judge Answer, instructions, denied []string) *Classifier {
+func New(filter, judge Answer, instructions []string, denied func() []string) *Classifier {
 	var b strings.Builder
 	b.WriteString(systemPrompt)
 	if len(instructions) > 0 {
@@ -78,20 +78,24 @@ type message struct {
 // Review answers whether r may run. A filter allow is final; any other filter
 // outcome, an error included, is replaced by the judge's.
 func (c *Classifier) Review(ctx context.Context, conv Conversation, r policy.Request) (policy.Review, error) {
-	prompt, err := c.buildMessage(conv, r)
+	var secrets []string
+	if c.secrets != nil {
+		secrets = c.secrets()
+	}
+	prompt, err := c.buildMessage(conv, r, secrets)
 	if err != nil {
 		return policy.Review{}, fmt.Errorf("failed to review the call: %w", err)
 	}
-	if rv, err := c.stage(ctx, "filter", c.filter, prompt); err == nil && rv.Verdict == policy.VerdictAllow {
+	if rv, err := c.stage(ctx, "filter", c.filter, prompt, len(secrets) > 0); err == nil && rv.Verdict == policy.VerdictAllow {
 		return rv, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return policy.Review{}, err
 	}
-	return c.stage(ctx, "judge", c.judge, prompt)
+	return c.stage(ctx, "judge", c.judge, prompt, len(secrets) > 0)
 }
 
-func (c *Classifier) stage(ctx context.Context, name string, answer Answer, prompt string) (policy.Review, error) {
+func (c *Classifier) stage(ctx context.Context, name string, answer Answer, prompt string, private bool) (policy.Review, error) {
 	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
 	defer cancel()
 	reply, err := answer(ctx, c.system, prompt)
@@ -100,12 +104,12 @@ func (c *Classifier) stage(ctx context.Context, name string, answer Answer, prom
 		return policy.Review{}, fmt.Errorf("failed to review the call: %w", err)
 	}
 	rv := parse(reply)
-	rv.PrivateReason = len(c.secrets) > 0
+	rv.PrivateReason = private
 	return rv, nil
 }
 
-func (c *Classifier) buildMessage(conv Conversation, r policy.Request) (string, error) {
-	m := message{Task: conv.Task, Assigned: conv.Assigned, History: make([]historyEntry, 0, len(conv.History)), Action: action{Tool: r.Tool}, Mode: r.Mode.String(), Secrets: c.secrets}
+func (c *Classifier) buildMessage(conv Conversation, r policy.Request, secrets []string) (string, error) {
+	m := message{Task: conv.Task, Assigned: conv.Assigned, History: make([]historyEntry, 0, len(conv.History)), Action: action{Tool: r.Tool}, Mode: r.Mode.String(), Secrets: secrets}
 	for _, h := range conv.History {
 		m.History = append(m.History, historyEntry(h))
 	}

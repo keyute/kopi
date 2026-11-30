@@ -117,7 +117,7 @@ With `classifier.enabled`:
   - its last 20 tool calls with their arguments (each cut to 2,000 bytes) and whether each failed
   - the call under review
   - the session's mode
-  - your `sandbox.denyRead` paths, as full paths: their names, not their contents
+  - your configured `sandbox.denyRead` paths, as full paths, including distinct resolved names: these path names go to the classifier provider, not their contents
 - It is not sent the model's text, tool output or the text of skills a prompt loads.
 - A review is up to two requests, each limited to 30 seconds: one at the lowest reasoning level the model supports and, unless that allows the call, one at medium whose answer stands.
 

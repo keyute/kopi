@@ -136,7 +136,7 @@ func TestPreambleHasNoToolListAndNoRefusalOrClassifierSentence(t *testing.T) {
 	assert.Equal(t, "You are Kopi, a coding agent working in /w.\n"+
 		"The session has a plan mode and an execute mode; only the user can switch between them.\n"+
 		"Read-only tools work in both modes, the others only in execute mode, and any tool call may need the user's approval; in plan mode Probe runs too, but sandboxed calls cannot write the workspace.\n"+
-		"One response's calls run in parallel only if all are read-only.", text)
+		"Calls in one response may run concurrently. If one call needs another to finish first, send them in separate responses.", text)
 }
 
 func TestSubagentPromptStatesItsRoleThenBodyInstructionsAndItsServers(t *testing.T) {
@@ -150,7 +150,7 @@ func TestSubagentPromptStatesItsRoleThenBodyInstructionsAndItsServers(t *testing
 	assert.Equal(t, "You are Kopi, a coding agent working in /w.\n"+
 		"You are the subagent explorer: another agent gave you your task and may message you as you work. Only your final message is returned to that agent, and it is your whole result.\n"+
 		"The session has a plan mode and an execute mode; only the user can switch between them.\n"+
-		"One response's calls run in parallel only if all are read-only.", parts[0].Text)
+		"Calls in one response may run concurrently. If one call needs another to finish first, send them in separate responses.", parts[0].Text)
 	assert.Equal(t, "Explore only.", parts[1].Text)
 	assert.NotContains(t, partNames(parts), "tools")
 	assert.NotContains(t, partNames(parts), "rules")
