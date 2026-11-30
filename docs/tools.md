@@ -79,7 +79,6 @@
 - Esc or Ctrl+C dismisses the questions and stops the turn; the model sees that. There is no time limit.
 - Fullscreen only; `kopi -p` has no `AskUserQuestion`.
 - A response containing a question runs its tool calls one at a time. A subagent's approval request arriving meanwhile is shown first.
-
 - Keys while a question is open; Enter, Tab, Esc, Up, Down, PgUp, PgDn, Ctrl+V and the newline keys follow [`keys`](configuration.md#keys):
 
 | Where | Key | Action |
