@@ -377,7 +377,7 @@ func run(cmd *cobra.Command, args []string, printOnly bool, flagRules []policy.S
 				return c.SideAnswer(ctx, cmp.Or(resolved.Config.Classifier.Model, c.Model()), effort, system, prompt)
 			}
 		}
-		review = classifier.New(stage(pigruntime.LowestEffort), stage(pigruntime.MediumEffort), resolved.Config.Classifier.Instructions)
+		review = classifier.New(stage(pigruntime.LowestEffort), stage(pigruntime.MediumEffort), resolved.Config.Classifier.Instructions, sandbox.Expand(resolved.Config.Sandbox.DenyRead, cwd, userHome))
 	}
 	// rules is set below; the search tools consult it only when they run.
 	var rules *policy.Rules

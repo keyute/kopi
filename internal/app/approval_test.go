@@ -725,7 +725,7 @@ func reviewing(reply string, prompts chan<- string) *classifier.Classifier {
 		prompts <- prompt
 		return reply, nil
 	}
-	return classifier.New(answer, answer, nil)
+	return classifier.New(answer, answer, nil, nil)
 }
 
 // probeTool is a Read tool that asks by default, counting its runs.
@@ -938,7 +938,7 @@ func TestClassifierInterruptWhileReviewingEndsTurnWithoutApproval(t *testing.T) 
 		<-ctx.Done()
 		return "", ctx.Err()
 	}
-	h, _ := openHarness(t, Config{Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(block, block, nil)})
+	h, _ := openHarness(t, Config{Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(block, block, nil, nil)})
 	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(probeCall("call-1", 1)), pigruntimetest.Text("unreached")})
 
 	w, err := h.c.Submit(t.Context(), Main, "probe it")

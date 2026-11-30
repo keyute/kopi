@@ -79,6 +79,7 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 		}
 		lines = append(lines, line)
 	}
+	lines = append(lines, "One response's calls run in parallel only if all are read-only.")
 	if userShell {
 		if slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Unsandboxed != nil }) {
 			lines = append(lines, "If the OS sandbox blocks a command, retry it with `unsandboxed` before handing it to the user.")

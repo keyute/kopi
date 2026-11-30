@@ -72,6 +72,25 @@ func OpenWorkspace(ctx context.Context, w Workspace) (execute, plan *Sandbox, se
 	return sandboxes[0], sandboxes[1], setDirs, validateDirs, nil
 }
 
+// Expand resolves sandbox paths as written in the config: an absolute path
+// stays, `~` and `~/x` are under home, and anything else is under cwd.
+func Expand(paths []string, cwd, home string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		switch {
+		case filepath.IsAbs(p):
+		case p == "~":
+			p = home
+		case strings.HasPrefix(p, "~/"):
+			p = home + string(filepath.Separator) + p[2:]
+		default:
+			p = cwd + string(filepath.Separator) + p
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // workspacePolicy lets commands write only the start directory, temporary
 // directories and the paths the user allowed, never read Kopi's home, and
 // never write the git files that decide which config and hooks git runs (on
@@ -79,28 +98,12 @@ func OpenWorkspace(ctx context.Context, w Workspace) (execute, plan *Sandbox, se
 // workspace directory's .mcp.json resolves to, either of which would run code
 // outside the sandbox.
 func workspacePolicy(w Workspace) Policy {
-	expand := func(paths []string) []string {
-		out := make([]string, 0, len(paths))
-		for _, p := range paths {
-			switch {
-			case filepath.IsAbs(p):
-			case p == "~":
-				p = w.UserHome
-			case strings.HasPrefix(p, "~/"):
-				p = w.UserHome + string(filepath.Separator) + p[2:]
-			default:
-				p = w.CWD + string(filepath.Separator) + p
-			}
-			out = append(out, p)
-		}
-		return out
-	}
 	denyWrite := protectedWrites(w.CWD)
 	write := []string{w.CWD, "/tmp", os.TempDir()}
-	write = append(write, expand(w.AllowWrite)...)
+	write = append(write, Expand(w.AllowWrite, w.CWD, w.UserHome)...)
 	return Policy{
 		Write:          write,
-		DenyRead:       append([]string{w.KopiHome}, expand(w.DenyRead)...),
+		DenyRead:       append([]string{w.KopiHome}, Expand(w.DenyRead, w.CWD, w.UserHome)...),
 		DenyWrite:      denyWrite,
 		DenyWriteNames: []string{policy.ProjectMCPFile},
 		Network:        w.Network,
