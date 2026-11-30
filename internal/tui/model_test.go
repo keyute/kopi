@@ -879,6 +879,31 @@ func TestEnterWhileBusyQueuesAndClears(t *testing.T) {
 	assert.Equal(t, "⠋ Working… 0s", s[len(s)-6], "no hint on the working row")
 }
 
+func TestWorkingRowOnShortScreen(t *testing.T) {
+	for _, height := range []int{4, 5} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			m, _ := newTestModel(t, 40, height)
+			send(m, event.TurnStart{Prompt: "go"})
+			typeText(m, "draft")
+
+			rows := strings.Split(m.View().Content, "\n")
+			require.Len(t, rows, height)
+			for _, row := range rows {
+				assert.LessOrEqual(t, ansi.StringWidth(row), 40)
+			}
+			assert.Equal(t, m.composer.view(40, m.th), rows[height-4:height-1])
+			assert.Equal(t, statusLine(m.statusInput(), m.layout, 40, m.th), rows[height-1])
+			assert.Contains(t, ansi.Strip(rows[height-3]), "❯ draft")
+			if height == 4 {
+				assert.Equal(t, -1, m.geo.working)
+			} else {
+				assert.Equal(t, 0, m.geo.working)
+				assert.Contains(t, ansi.Strip(rows[0]), "Working…")
+			}
+		})
+	}
+}
+
 func TestBusyRefusalKeepsDraftAndFlashes(t *testing.T) {
 	m, c := newTestModel(t, 60, 20)
 	c.submitErr = app.ErrBusy

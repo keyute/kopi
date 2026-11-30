@@ -903,7 +903,8 @@ func (m *model) place() {
 		status = whole(1)
 		framed = whole(2)
 	}
-	shown = shown && whole(busyRows)
+	shown = shown && whole(1)
+	spacer := shown && whole(1)
 	gap := whole(1)
 	if d == nil {
 		m.geo.menu = take(m.menu.want())
@@ -931,7 +932,10 @@ func (m *model) place() {
 	rows = append(rows, m.pending...)
 	if shown {
 		m.geo.working = len(rows)
-		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.workingHint(), m.width, m.th), ""})...)
+		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.workingHint(), m.width, m.th)})...)
+		if spacer {
+			rows = append(rows, blank())
+		}
 	}
 	// The screen row of the shaded row that the composer and the prompt both draw first.
 	top := m.geo.transcript + len(rows)
