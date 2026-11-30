@@ -70,7 +70,7 @@ func TestParse(t *testing.T) {
 
 func TestReviewFilterAllowSkipsJudge(t *testing.T) {
 	filter, judge := &fakeStage{reply: reply("allow", "fine")}, &fakeStage{}
-	got, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+	got, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 	require.NoError(t, err)
 	assert.Equal(t, policy.Review{Verdict: policy.VerdictAllow, Reason: "fine"}, got)
 	assert.Empty(t, judge.calls)
@@ -88,7 +88,7 @@ func TestReviewJudgeReplacesFilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			filter, judge := &fakeStage{reply: tt.filter}, &fakeStage{reply: tt.judge}
-			got, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+			got, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -97,7 +97,7 @@ func TestReviewJudgeReplacesFilter(t *testing.T) {
 
 func TestReviewFilterErrorStillRunsJudge(t *testing.T) {
 	filter, judge := &fakeStage{err: errors.New("down")}, &fakeStage{reply: reply("deny", "no")}
-	got, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+	got, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 	require.NoError(t, err)
 	assert.Equal(t, policy.Review{Verdict: policy.VerdictDeny, Reason: "no"}, got)
 }
@@ -105,14 +105,14 @@ func TestReviewFilterErrorStillRunsJudge(t *testing.T) {
 func TestReviewJudgeErrorIsReturned(t *testing.T) {
 	boom := errors.New("down")
 	filter, judge := &fakeStage{reply: reply("ask", "")}, &fakeStage{err: boom}
-	_, err := New(filter.answer, judge.answer, nil).Review(t.Context(), Conversation{}, bashCall)
+	_, err := New(filter.answer, judge.answer, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 	require.ErrorIs(t, err, boom)
 	assert.Contains(t, err.Error(), "failed to review the call")
 }
 
 func TestReviewStagesShareInput(t *testing.T) {
 	filter, judge := &fakeStage{reply: reply("ask", "")}, &fakeStage{reply: reply("ask", "")}
-	_, err := New(filter.answer, judge.answer, []string{"no pushes"}).Review(t.Context(), Conversation{Task: "t"}, bashCall)
+	_, err := New(filter.answer, judge.answer, []string{"no pushes"}, nil).Review(t.Context(), Conversation{Task: "t"}, bashCall)
 	require.NoError(t, err)
 	require.Len(t, filter.calls, 1)
 	require.Len(t, judge.calls, 1)
@@ -126,7 +126,7 @@ func TestReviewStageTimesOut(t *testing.T) {
 			return "", ctx.Err()
 		}
 		start := time.Now()
-		_, err := New(block, block, nil).Review(t.Context(), Conversation{}, bashCall)
+		_, err := New(block, block, nil, nil).Review(t.Context(), Conversation{}, bashCall)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Equal(t, 2*stageTimeout, time.Since(start))
 	})
@@ -139,19 +139,20 @@ func TestReviewCancelledDuringFilterSkipsJudge(t *testing.T) {
 		return "", ctx.Err()
 	}
 	judge := &fakeStage{}
-	_, err := New(filter, judge.answer, nil).Review(ctx, Conversation{}, bashCall)
+	_, err := New(filter, judge.answer, nil, nil).Review(ctx, Conversation{}, bashCall)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, judge.calls)
 }
 
 func TestNewSystemPrompt(t *testing.T) {
-	assert.Equal(t, systemPrompt, New(nil, nil, nil).system)
-	assert.Equal(t, systemPrompt+"\n\nRules from the user, which win over the rules above; one lifts the plan-mode rule only if it names plan mode:\n- a\n- b", New(nil, nil, []string{"a", "b"}).system)
+	assert.Equal(t, systemPrompt, New(nil, nil, nil, nil).system)
+	assert.Equal(t, systemPrompt+"\n\nRules from the user, which win over the rules above; one lifts the plan-mode rule only if it names plan mode:\n- a\n- b", New(nil, nil, []string{"a", "b"}, nil).system)
 }
 
 func TestClassifierSystemPromptReviewsUnsandboxedRequest(t *testing.T) {
 	assert.Contains(t, systemPrompt, "Leaving the sandbox, or rerunning a command it blocked, is not suspicious by itself: judge what the command does.")
 	assert.Contains(t, systemPrompt, "Judge a shell command in full, including substitutions, interpreters, network use and the processes it starts.")
+	assert.Contains(t, systemPrompt, "mode is the session's mode; secrets, when present, lists paths that count as secrets. Only task says")
 	assert.Contains(t, systemPrompt, "Ask only when you cannot tell whether a rule here denies the call.")
 	assert.Contains(t, systemPrompt, "In plan mode the user has approved no changes yet: allow investigation and the disposable local build or cache artifacts it leaves, but deny changes to versioned files, project inputs, user-maintained files or external state, and every other change, whatever the task asks and whatever the rules above allow.")
 }
@@ -169,12 +170,13 @@ func TestReviewMessage(t *testing.T) {
 			Tool string          `json:"tool"`
 			Args json.RawMessage `json:"args"`
 		} `json:"action"`
-		Mode string `json:"mode"`
+		Mode    string   `json:"mode"`
+		Secrets []string `json:"secrets"`
 	}
-	run := func(t *testing.T, conv Conversation, r policy.Request) (string, msg) {
+	run := func(t *testing.T, conv Conversation, r policy.Request, denied []string) (string, msg) {
 		t.Helper()
 		filter := &fakeStage{reply: reply("allow", "")}
-		_, err := New(filter.answer, nil, nil).Review(t.Context(), conv, r)
+		_, err := New(filter.answer, nil, nil, denied).Review(t.Context(), conv, r)
 		require.NoError(t, err)
 		var m msg
 		require.NoError(t, json.Unmarshal([]byte(filter.calls[0].prompt), &m))
@@ -182,35 +184,42 @@ func TestReviewMessage(t *testing.T) {
 	}
 
 	t.Run("empty history is an array", func(t *testing.T) {
-		raw, m := run(t, Conversation{Task: "do it"}, bashCall)
+		raw, m := run(t, Conversation{Task: "do it"}, bashCall, nil)
 		assert.Contains(t, raw, `"history":[]`)
 		assert.Equal(t, "do it", m.Task)
 		assert.Equal(t, "Bash", m.Action.Tool)
 		assert.JSONEq(t, `{"command":"ls"}`, string(m.Action.Args))
 	})
 	t.Run("history entries", func(t *testing.T) {
-		_, m := run(t, Conversation{History: []Call{{Tool: "Read", Args: `{"a":1}`, Failed: true}}}, bashCall)
+		_, m := run(t, Conversation{History: []Call{{Tool: "Read", Args: `{"a":1}`, Failed: true}}}, bashCall, nil)
 		require.Len(t, m.History, 1)
 		assert.Equal(t, "Read", m.History[0].Tool)
 		assert.Equal(t, `{"a":1}`, m.History[0].Args)
 		assert.True(t, m.History[0].Failed)
 	})
 	t.Run("assigned only for a session another agent prompts", func(t *testing.T) {
-		_, m := run(t, Conversation{Task: "do x"}, bashCall)
+		_, m := run(t, Conversation{Task: "do x"}, bashCall, nil)
 		assert.Nil(t, m.Assigned)
-		_, m = run(t, Conversation{Task: "do x", Assigned: "push it"}, bashCall)
+		_, m = run(t, Conversation{Task: "do x", Assigned: "push it"}, bashCall, nil)
 		assert.Equal(t, "do x", m.Task)
 		require.NotNil(t, m.Assigned)
 		assert.Equal(t, "push it", *m.Assigned)
 	})
 	t.Run("mode", func(t *testing.T) {
-		_, m := run(t, Conversation{}, bashCall)
+		_, m := run(t, Conversation{}, bashCall, nil)
 		assert.Equal(t, "plan", m.Mode)
-		_, m = run(t, Conversation{}, policy.Request{Tool: "Bash", Mode: policy.Execute})
+		_, m = run(t, Conversation{}, policy.Request{Tool: "Bash", Mode: policy.Execute}, nil)
 		assert.Equal(t, "execute", m.Mode)
 	})
+	t.Run("secrets", func(t *testing.T) {
+		raw, m := run(t, Conversation{}, bashCall, nil)
+		assert.NotContains(t, raw, `"secrets"`)
+		assert.Nil(t, m.Secrets)
+		_, m = run(t, Conversation{}, bashCall, []string{"/h/.ssh", "/w/.env"})
+		assert.Equal(t, []string{"/h/.ssh", "/w/.env"}, m.Secrets)
+	})
 	t.Run("invalid args become a string", func(t *testing.T) {
-		_, m := run(t, Conversation{}, policy.Request{Tool: "Bash", Args: json.RawMessage(`not json`)})
+		_, m := run(t, Conversation{}, policy.Request{Tool: "Bash", Args: json.RawMessage(`not json`)}, nil)
 		assert.JSONEq(t, `"not json"`, string(m.Action.Args))
 	})
 }
