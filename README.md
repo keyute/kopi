@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/banner.png" alt="A terminal prompt typing kopi, next to the Kopi mascot: a smiling bag of iced kopi tied with a purple string"></p>
+<p align="center"><img src="docs/assets/banner.png" width="640" alt="A terminal prompt typing kopi, next to the Kopi mascot: a smiling bag of iced kopi tied with a purple string"></p>
 
 # Kopi
 
