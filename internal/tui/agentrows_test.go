@@ -419,7 +419,7 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 		{"shows the default row whole", 70, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6" + strings.Repeat(" ", 9) + "22.1k tokens"}},
 		{"aligns the right segments", 60, lineOf([]string{"$agent"}, "$model"), []string{"  ● main", "  ○ explorer › Find the config loader" + strings.Repeat(" ", 14) + "gpt-5.6"}},
 		{"drops left segments for the right ones", 28, lineOf([]string{"$agent", "$tokens"}, "$model"), []string{"  ● main", "  ○" + strings.Repeat(" ", 16) + "gpt-5.6"}},
-		{"truncates to the width", 10, lineOf([]string{"$agent"}, "$model"), []string{"  ● main", "  ○  gpt-5"}},
+		{"truncates to the width", 20, lineOf([]string{"$agent"}, "$model", "$tokens"), []string{"  ● main", "  ○  gpt-5.6 · 22.1k"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := subagentLineModel(t, tc.width, tc.line, explorer("t1"))

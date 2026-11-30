@@ -395,9 +395,6 @@ func isSGR(params string) bool {
 // are dropped from its right end. At narrow widths the right side is
 // truncated, preserving the entry that names the mode when it fits.
 func statusLine(in statusInput, layout statusLayout, width int, th theme) string {
-	if width <= 0 {
-		return ""
-	}
 	sep := fg(th.dim).Render(layout.separator)
 	right := strings.Join(layout.render(layout.right, in, th), sep) + "  "
 

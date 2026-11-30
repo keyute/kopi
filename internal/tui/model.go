@@ -31,6 +31,9 @@ const (
 	// busyRows is what the working row adds: the row and the blank row
 	// below it.
 	busyRows = 2
+	// minWidth is the narrowest terminal Kopi lays out for: a narrower one is
+	// laid out as this wide and the terminal cuts what is past its edge.
+	minWidth = 20
 	flashFor = 2 * time.Second
 	// barEvery is under Ghostty's removal of a progress bar 15 s after its last
 	// report.
@@ -255,7 +258,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		m.width, m.height = max(msg.Width, minWidth), msg.Height
 		m.deselect()
 		m.drag = drag{}
 		m.composer.resize(m.width, m.height)
@@ -814,7 +817,7 @@ func (m *model) relayout() {
 	v.folds.settle(blocks)
 	spans := func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }
 	old := v.lines
-	v.lines = header(m.version, m.th)
+	v.lines = header(m.version, m.width, m.th)
 	for _, b := range blocks {
 		ls := v.cache.lines(b, v.folds.of(b), spans, now, m.width, m.th)
 		if len(ls) == 0 {
@@ -863,75 +866,109 @@ func (m *model) arrange() {
 	}
 }
 
-// place computes the heights and field areas and builds the lower rows.
+// place hands out the terminal's rows and builds the lower rows from them. A
+// part takes what it needs of what is left, in order of how little the screen
+// can do without it, and the transcript takes the rest, so the rows always
+// total the height.
 func (m *model) place() {
 	m.geo, m.prompt, m.pending, m.below, m.side = geometry{working: -1}, nil, nil, nil, nil
-	if m.width <= 0 {
+	if m.width <= 0 || m.height <= 0 {
 		return
 	}
-	free := m.height - chromeRows
-	working, shown := m.workingText()
-	if shown {
-		free -= busyRows
+	room := m.height
+	// take gives up to n rows; whole gives n or nothing.
+	take := func(n int) int {
+		n = min(n, room)
+		room -= n
+		return n
 	}
-	input := m.composer.height()
+	whole := func(n int) bool {
+		if n > room {
+			return false
+		}
+		room -= n
+		return true
+	}
+	working, shown := m.workingText()
 	var d *dialog
+	var input int
+	var status, framed bool
 	if front := m.front(); front != nil {
-		free++
 		d = front.dialog(m.width, m.th)
 		d.scrollHint, d.notice = scrollHint(&m.keys), m.flashText
-		m.prompt = d.lines(m.width, free+2, max(2, m.height/3), m.th)
-		// The prompt takes the composer's frame rows too.
-		input = len(m.prompt) - 2
+		m.prompt = d.lines(m.width, room, max(2, m.height/3), m.th)
+		room -= len(m.prompt)
 	} else {
-		m.geo.menu = max(0, min(m.menu.want(), free-input))
+		input = take(m.composer.height())
+		status = whole(1)
+		framed = whole(2)
 	}
-	free -= input + m.geo.menu
+	shown = shown && whole(busyRows)
+	gap := whole(1)
+	if d == nil {
+		m.geo.menu = take(m.menu.want())
+	}
 	m.pendingCache.tail = nil
-	m.pendingCache.backgroundable = m.front() == nil
+	m.pendingCache.backgroundable = d == nil
 	m.pendingCache.stoppable = m.pendingCache.backgroundable && m.shown == app.Main && !m.view().busy && (m.menuHeight() == 0 || m.holding())
 	if m.queuedRunning() {
 		m.pendingCache.tail = m.c.CommandOutput
 	}
-	m.pending = m.pendingCache.rows(m.view().queued, m.shown, func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }, &m.keys, m.width, max(2, m.height/3), free, m.th)
-	m.geo.transcript = max(0, free-len(m.pending))
-	// The rows take only what is left of the transcript.
+	m.pending = m.pendingCache.rows(m.view().queued, m.shown, func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }, &m.keys, m.width, max(2, m.height/3), room, m.th)
+	room -= len(m.pending)
 	var agentRows []string
 	if d == nil {
-		agentRows = m.agentRows(m.geo.transcript)
+		agentRows = m.agentRows(room)
 		m.geo.agents = len(agentRows)
-		m.geo.transcript -= m.geo.agents
+		room -= m.geo.agents
 	}
+	m.geo.transcript = room
 
-	rows := append([]line{blank()}, m.pending...)
+	var rows []line
+	if gap {
+		rows = append(rows, blank())
+	}
+	rows = append(rows, m.pending...)
 	if shown {
 		m.geo.working = len(rows)
-		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.workingHint(), m.th), ""})...)
+		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.workingHint(), m.width, m.th), ""})...)
 	}
-	// The +1 is the shaded top row that the composer and the prompt both draw.
-	m.geo.composerTop = m.geo.transcript + len(rows) + 1
+	// The screen row of the shaded row that the composer and the prompt both draw first.
+	top := m.geo.transcript + len(rows)
 	promptAt := len(rows)
 	if d != nil {
+		m.geo.composerTop = top + 1
 		rows = append(rows, m.prompt...)
 		// The prompt's first row is the composer's top shaded row.
 		for _, fa := range d.areas {
 			// A secret is never selectable, so it has no area.
 			if !fa.c.secret {
-				fa.y += m.geo.composerTop - 1
+				fa.y += top
 				m.geo.fields = append(m.geo.fields, fa)
 			}
 		}
 	} else {
-		rows = append(rows, plain(m.composer.view(m.width, m.th))...)
+		view := m.composer.view(m.width, m.th)
+		text := view[1 : len(view)-1]
+		m.geo.composerTop = top
+		if framed {
+			m.geo.composerTop++
+			rows = append(rows, plain(view[:1])...)
+		}
+		rows = append(rows, plain(text[:min(input, len(text))])...)
+		if framed {
+			rows = append(rows, plain(view[len(view)-1:])...)
+		}
 		rows = append(rows, plain(m.menuRows())...)
-		m.geo.fields = []fieldArea{{c: &m.composer, y: m.geo.composerTop, h: m.composer.height()}}
+		m.geo.fields = []fieldArea{{c: &m.composer, y: m.geo.composerTop, h: input}}
 	}
-	if d == nil {
-		rows = append(rows, plain(append([]string{statusLine(m.statusInput(), m.layout, m.width, m.th)}, agentRows...))...)
+	if status {
+		rows = append(rows, plain([]string{statusLine(m.statusInput(), m.layout, m.width, m.th)})...)
 	}
+	rows = append(rows, plain(agentRows)...)
 	m.below = rows
 	if d != nil && len(d.side.rows) > 0 {
-		m.placeSide(d, m.geo.composerTop-1, promptAt)
+		m.placeSide(d, top, promptAt)
 	}
 }
 
@@ -951,9 +988,9 @@ func (m *model) placeSide(d *dialog, top, start int) {
 
 func (m *model) transcriptHeight() int { return m.geo.transcript }
 
-// composerTop is the screen row of the composer's first text line, below
-// the transcript, the blank row, the pending rows, the busy rows and the
-// shaded row.
+// composerTop is the screen row of the composer's first text line: below the
+// transcript, the queue and the busy rows, and under the blank row and the
+// shaded row only when place() granted them.
 func (m *model) composerTop() int { return m.geo.composerTop }
 
 func (m *model) maxOffset() int {

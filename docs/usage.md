@@ -268,6 +268,12 @@ What Kopi sends:
 
 Focus comes from the terminal's focus reports; a terminal that sends none counts as focused and gets no notification. tmux needs `set -g focus-events on`, and gets the bell. Nothing is wrapped for tmux passthrough.
 
+### Small terminals
+
+- Kopi lays out for at least 20 columns. A narrower terminal is drawn 20 wide and shows the left part; what is past its edge, typed text included, is not shown.
+- A short terminal gives its rows out in order: with a dialog open, to the dialog, then the working row and queued input; otherwise to the input's text, the status line, the input's frame, the working row, the menu, queued input and the agent and workflow rows. The transcript gets what is left.
+- A dialog short of rows gives up its body before its options, so in a terminal of a few rows an approval can offer its choices without showing what it asks about. There is no "terminal too small" screen.
+
 ## Not implemented
 
 - `/usage` in print mode, and a `kopi usage` subcommand.

@@ -362,7 +362,7 @@ func TestScrollerWindow(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := scroller{off: tt.off, below: 99}
-			got := plainRows(texts(s.window(plain(lines), tt.room, th)))
+			got := plainRows(texts(s.window(plain(lines), tt.room, 80, th)))
 			if tt.want == nil {
 				assert.Empty(t, got)
 			} else {
@@ -378,12 +378,12 @@ func TestScrollerWindow(t *testing.T) {
 
 func TestScrollerWindowSingularMarkers(t *testing.T) {
 	s := scroller{off: 1}
-	assert.Equal(t, []string{"… 1 earlier line", "b", "… 2 more lines"}, plainRows(texts(s.window(plain([]string{"a", "b", "c", "d"}), 3, mocha()))))
+	assert.Equal(t, []string{"… 1 earlier line", "b", "… 2 more lines"}, plainRows(texts(s.window(plain([]string{"a", "b", "c", "d"}), 3, 80, mocha()))))
 }
 
 func TestScrollerWindowWithoutRoomResetsTheOffset(t *testing.T) {
 	s := scroller{off: 3}
-	assert.Nil(t, s.window(plain([]string{"a", "b", "c", "d", "e"}), 0, mocha()))
+	assert.Nil(t, s.window(plain([]string{"a", "b", "c", "d", "e"}), 0, 80, mocha()))
 	assert.False(t, s.cut())
 }
 
@@ -843,7 +843,7 @@ func assertSpansInside(t *testing.T, rows []line, where string) {
 
 func TestDialogLinesSpansStayInsideTheirRowsAtEveryWidth(t *testing.T) {
 	th := mocha()
-	for width := 1; width <= 80; width++ {
+	for width := minWidth; width <= 80; width++ {
 		for _, p := range []*pane{nil, {lines: wrapLines("one two three four five six seven", 12), width: 12, most: 6}, {lines: plain([]string{"a", "b", "c"}), width: 3, most: 3, list: 20}} {
 			if p != nil && p.list > 0 && width < besideWidth {
 				continue
@@ -949,18 +949,5 @@ func TestFieldSlotRowOfASecretHasNoSpan(t *testing.T) {
 		rows := fieldSlot{f: &f, head: head, indent: 2}.rows(40, 3, mocha())
 		require.Len(t, rows, 1)
 		assert.Empty(t, rows[0].spans, "head %q", head)
-	}
-}
-
-func TestDialogLeavesOutAPaneTooNarrowForItsBox(t *testing.T) {
-	th := mocha()
-	for width := 1; width < 7; width++ {
-		d := &dialog{
-			title:   "Pick",
-			options: []option{{label: "Yes"}},
-			pane:    &pane{lines: plain([]string{"a", "b", "c", "d", "e", "f"}), width: 1, most: 6},
-		}
-		assert.NotPanics(t, func() { d.lines(width, 30, 4, th) }, "width %d", width)
-		assert.Equal(t, scroller{}, d.scroll, "a pane left out advertises no scroll at width %d", width)
 	}
 }

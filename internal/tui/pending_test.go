@@ -565,3 +565,13 @@ func TestPendingRowsCarryTheirProducersSpans(t *testing.T) {
 	require.GreaterOrEqual(t, i, 0)
 	assert.Equal(t, span{from: 2, to: ansi.StringWidth(strings.TrimRight(ansi.Strip(cut[i].text), " "))}, cut[i].spans[0], "the count ends where its text does, not at the padding")
 }
+
+func TestQueueMoreRowsAreCutToTheWidth(t *testing.T) {
+	c := pendingCache{width: minWidth, th: mocha(), box: plain([]string{"a", "b", "c", "d"})}
+
+	rows := append(c.shadedCut(0, 1, [2]int{0, 4}, 1_000_000), c.more(1_000_000))
+
+	for _, r := range rows {
+		assert.LessOrEqual(t, ansi.StringWidth(r.text), minWidth, ansi.Strip(r.text))
+	}
+}

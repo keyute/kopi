@@ -133,7 +133,7 @@ func previewLines(preview []tool.PreviewLine, width int, th theme) []line {
 		switch {
 		case l.Label != "":
 			rows = append(rows, labelledLines(l, width, th)...)
-		case l.Depth > 0 && width >= blockBarWidth+2:
+		case l.Depth > 0:
 			rows = append(rows, blockLines(l, width, th)...)
 		case !signed:
 			for _, r := range wrapLines(l.Text, width) {

@@ -79,7 +79,7 @@ func (m *trustModel) Init() tea.Cmd { return tea.RequestBackgroundColor }
 func (m *trustModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		m.width, m.height = max(msg.Width, minWidth), msg.Height
 	case tea.BackgroundColorMsg:
 		if !msg.IsDark() {
 			m.th = m.themes.light

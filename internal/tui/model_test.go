@@ -351,7 +351,7 @@ func screen(m *model) []string {
 // body is the transcript's text below the header.
 func body(m *model) []string {
 	var out []string
-	for _, l := range m.view().lines[len(header(m.version, m.th)):] {
+	for _, l := range m.view().lines[len(header(m.version, m.width, m.th)):] {
 		out = append(out, strings.TrimRight(ansi.Strip(l.text), " "))
 	}
 	return out
@@ -476,21 +476,21 @@ func TestNoticeAndErrorContinueTwoIn(t *testing.T) {
 func TestWrapsToWidthAndReflowsOnResize(t *testing.T) {
 	m, _ := newTestModel(t, 40, 30)
 	send(m,
-		event.TextDelta{Text: "alpha beta gamma"},
-		event.Notice{Text: "one two three"},
-		start("a-very-long-name"),
+		event.TextDelta{Text: "alpha beta gamma delta"},
+		event.Notice{Text: "one two three four five"},
+		start("a-very-long-name-here"),
 	)
-	assert.Equal(t, []string{"", "alpha beta gamma", "", "κ one two three", "", "• a-very-long-name.go"}, body(m))
+	assert.Equal(t, []string{"", "alpha beta gamma delta", "", "κ one two three four five", "", "• a-very-long-name-here.go"}, body(m))
 
-	m.Update(tea.WindowSizeMsg{Width: 12, Height: 30})
+	m.Update(tea.WindowSizeMsg{Width: 20, Height: 30})
 
 	assert.Equal(t, []string{
-		"", "alpha beta", "gamma",
-		"", "κ one two", "  three",
-		"", "• a-very-", "  long-", "  name.go",
+		"", "alpha beta gamma", "delta",
+		"", "κ one two three four", "  five",
+		"", "• a-very-long-name-", "  here.go",
 	}, body(m))
-	for _, l := range m.view().lines[len(header(m.version, m.th)):] {
-		assert.LessOrEqual(t, lipgloss.Width(l.text), 12, ansi.Strip(l.text))
+	for _, l := range m.view().lines[len(header(m.version, m.width, m.th)):] {
+		assert.LessOrEqual(t, lipgloss.Width(l.text), 20, ansi.Strip(l.text))
 	}
 }
 
@@ -1755,7 +1755,7 @@ func TestApprovalSurvivesTinyTerminalResizes(t *testing.T) {
 			m.View()
 		}, "height %d", height)
 		assert.NotNil(t, approvalOf(m))
-		assert.Empty(t, m.prompt)
+		assert.Equal(t, height == 0, len(m.prompt) == 0, "height %d", height)
 	}
 
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 30})
@@ -2025,4 +2025,254 @@ func TestOneSpinnerChainRunsAndOnlyTickStartsIt(t *testing.T) {
 	_, cmd = m.Update(eventsMsg{event.TurnStart{Prompt: "again"}})
 	assert.NotNil(t, cmd)
 	assert.True(t, m.spinning, "and starts again from the next update")
+}
+
+func TestScreenProperties(t *testing.T) {
+	const doc = "## Notes\n\n| name | kind | note |\n|---|---|---|\n| alpha | first | the very first row |\n| beta | second | x |\n\n```go\nfunc main() { fmt.Println(\"hello, world, a long line of code\") }\n```\n\n- one\n- two "
+	long := strings.Repeat("word ", 30)
+	configured := func(t *testing.T, f func(*model, *fakeController)) *model {
+		m, c := newTestModel(t, 80, 24)
+		f(m, c)
+		return m
+	}
+	history := func(m *model) {
+		send(m, sealedGroup()...)
+		send(m, event.TurnEnd{})
+		reply(m, doc+strings.Repeat("word ", 40))
+		send(m, event.TurnStart{Prompt: "run " + strings.Repeat("please ", 20)},
+			event.ToolStart{CallID: "b1", Name: "Bash", Title: "Bash " + strings.Repeat("echo hi && ", 15)},
+			event.ToolEnd{CallID: "b1", Name: "Bash", Summary: "exit 1", Body: "l1\nl2\nl3", IsError: true}, event.TurnEnd{})
+	}
+	preview := tool.Question{Question: "Which layout should the page use?", Header: "Layout", Options: []tool.QuestionOption{
+		{Label: "Grid", Description: "cards in a grid", Preview: "```\n+--+--+\n|  |  |\n+--+--+\n```"},
+		{Label: "List", Description: "one per row", Preview: "a\nb\nc\nd\ne\nf"},
+	}}
+	extras := tool.Question{Question: "Which extras?", Header: "Extras", MultiSelect: true, Options: []tool.QuestionOption{{Label: "Search"}, {Label: "Filters"}}}
+	states := []struct {
+		name  string
+		build func(*testing.T) *model
+	}{
+		{"idle empty", func(t *testing.T) *model { return configured(t, func(*model, *fakeController) {}) }},
+		{"idle with a long transcript", func(t *testing.T) *model { return configured(t, func(m *model, _ *fakeController) { history(m) }) }},
+		{"running turn", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) { history(m); send(m, event.TurnStart{Prompt: "again"}) })
+		}},
+		{"running turn with the background hint", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "again"})
+				m.view().turnStart = time.Now().Add(-time.Minute)
+				m.status.ForegroundSince = time.Now().Add(-time.Minute)
+			})
+		}},
+		{"idle while background work runs", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) { m.status.Agents, m.status.Workflows, m.status.Shells = 2, 1, 1 })
+		}},
+		{"long activity", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				m.activity, m.activitySince = "Connecting to "+strings.Repeat("server-", 10), time.Now().Add(-time.Minute)
+			})
+		}},
+		{"ten line draft", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) { history(m); typeText(m, linesOf(10)) })
+		}},
+		{"menu", func(t *testing.T) *model { m, _ := newMenuModel(t, 80, 24); settle(m, keys(m, "/")); return m }},
+		{"queued input", func(t *testing.T) *model { return configured(t, func(m *model, c *fakeController) { queueTwo(m, c) }) }},
+		{"agent and workflow rows", func(t *testing.T) *model { m, _ := workflowRows(t); return m }},
+		{"long version", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				m.version = "0.0.0-20261130101010-abcdef123456+dirty"
+				m.relayout()
+			})
+		}},
+		{"approval of a long command", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.ApprovalRequested{Token: 1, CallID: "c1", Title: "Bash", Preview: []tool.PreviewLine{{Kind: tool.Context, Text: strings.Repeat("echo 0123456789 && ", 15) + "END"}}})
+			})
+		}},
+		{"approval of a long write scrolled down", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.ApprovalRequested{Token: 1, CallID: "c1", Title: "Write a.go", Preview: numberedPreview(300)})
+				for range 30 {
+					press(m, tea.KeyPressMsg{Code: tea.KeyPgDown})
+				}
+			})
+		}},
+		{"question with previews", func(t *testing.T) *model { m, _ := openQuestion(t, preview); return m }},
+		{"question with two tabs", func(t *testing.T) *model { m, _ := openQuestion(t, preview, extras); return m }},
+		{"plan", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.PlanRequested{Token: 1, Path: "/tmp/p.md", Plan: "# Plan\n\n" + strings.Repeat("- step\n", 20)})
+			})
+		}},
+		{"tasks", func(t *testing.T) *model { m, _ := tasksModel(t); submitText(m, "/tasks"); return m }},
+		{"usage", func(t *testing.T) *model { m, _ := usageModel(t, 70, nil); submitText(m, "/usage"); return m }},
+		{"login secret", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.LoginRequested{Token: 1, Message: "API key", Secret: true})
+			})
+		}},
+		{"login options", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.LoginRequested{Token: 1, Message: "Sign in", Options: []event.LoginOption{{ID: "a", Label: "Browser", Description: "opens a browser"}, {ID: "b", Label: "Key"}}})
+			})
+		}},
+		{"btw", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				asked(m, 1, "why?")
+				send(m, event.SideQuestionEnded{ID: 1, Answer: doc})
+			})
+		}},
+		{"copy picker", func(t *testing.T) *model {
+			return configured(t, func(m *model, c *fakeController) { reply(m, "x\n\n```\na\n```\n\n```\nb\n```"); runCopyCommand(m, c) })
+		}},
+		{"add dir", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) { send(m, event.DirRequested{Token: 1, Dir: "/some/where/deep"}) })
+		}},
+		{"workflow dialog", func(t *testing.T) *model { m, _ := workflowModel(t, 100); m.openWorkflow("w1"); return m }},
+		{"workflow dialog watching an agent", func(t *testing.T) *model {
+			m, _ := workflowModel(t, 100)
+			send(m, sub("s2", event.TurnStart{Prompt: "review users.ts"}))
+			openFromRow(t, m)
+			press(m, down)
+			press(m, enter)
+			return m
+		}},
+		{"queued running command with output", func(t *testing.T) *model {
+			return configured(t, func(m *model, c *fakeController) {
+				c.commandOutput = strings.Repeat("output line that is long enough to wrap around\n", 30)
+				send(m, event.TurnStart{Prompt: "go"}, event.QueueChanged{Pending: []event.Queued{{Text: long}, queuedCommand("make "+long, event.CommandRunning), queuedCommand("ls", event.CommandQueued)}})
+			})
+		}},
+		{"queued input under an approval", func(t *testing.T) *model {
+			return configured(t, func(m *model, c *fakeController) {
+				queueTwo(m, c)
+				send(m, event.ApprovalRequested{Token: 1, CallID: "c1", Title: "Bash", Preview: []tool.PreviewLine{{Kind: tool.Context, Text: "git push"}}})
+			})
+		}},
+		{"other block kinds", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.Notice{Text: long}, event.Error{Err: errors.New(long)}, event.Retry{Attempt: 1, Max: 3, Until: time.Now().Add(time.Minute), Reason: long})
+				send(m, event.TaskEnded{ID: "t1", Command: "make " + long, Status: "failed", Elapsed: 12 * time.Second, Reason: "exit 2 " + long, Result: "boom"})
+				send(m, event.UserCommand{Command: "seq " + long, State: event.CommandExited, Exit: "exit 0", Elapsed: 2 * time.Second, Output: strings.Repeat("x ", 300)})
+			})
+		}},
+		{"running call with live output", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "p"}, goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)}, event.ToolOutput{CallID: "b", Text: strings.Repeat("y", 400)})
+			})
+		}},
+		{"opened calls with a preview and a plan", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "p"},
+					event.ToolStart{CallID: "e", Name: "Edit", Title: "Edit " + long, Preview: []tool.PreviewLine{{Kind: tool.Removed, Text: long}, {Kind: tool.Added, Text: long}}},
+					event.ToolEnd{CallID: "e", Name: "Edit", Summary: "+1 -1"},
+					goTest("b"), event.ToolEnd{CallID: "b", Name: "Bash", Summary: "exit 1", Body: strings.Repeat("l\n", 20) + long, IsError: true},
+					event.PlanRequested{Token: 1, Path: "/tmp/p.md", Plan: "# Plan\n\n" + strings.Repeat("- step "+long+"\n", 5)})
+				m.view().folds.all = true
+				m.relayout()
+			})
+		}},
+		{"subagent view", func(t *testing.T) *model {
+			m, c := newTestModel(t, 80, 24)
+			c.agents = []app.AgentStatus{mainAgent, explorer("t1")}
+			send(m, event.TasksChanged{}, sub("t1", event.TurnStart{Prompt: "look " + long}), sub("t1", event.Notice{Text: long}))
+			m.show("t1")
+			return m
+		}},
+	}
+	widths := []int{20, 21, 24, 32, 40, 60, 80, 120}
+	heights := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 24, 40}
+	rule := func(r string, width int) bool { return ansi.Strip(r) == strings.Repeat("─", width) }
+
+	// problems is what is wrong with m's screen at its size.
+	problems := func(m *model, width, height int) (found []string) {
+		defer func() {
+			if p := recover(); p != nil {
+				found = append(found, fmt.Sprintf("panic: %v", p))
+			}
+		}()
+		m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+		rows := strings.Split(m.View().Content, "\n")
+		if len(rows) != height {
+			found = append(found, fmt.Sprintf("%d rows", len(rows)))
+		}
+		for i, r := range rows {
+			if w := ansi.StringWidth(r); w > width {
+				found = append(found, fmt.Sprintf("row %d is %d wide: %q", i, w, ansi.Strip(r)))
+			}
+		}
+		if got := m.geo.transcript + len(m.below); got != height {
+			found = append(found, fmt.Sprintf("transcript and lower rows are %d", got))
+		}
+		inside := func(what string, y, n int) {
+			if y < 0 || y+n > height {
+				found = append(found, fmt.Sprintf("%s at rows %d..%d", what, y, y+n-1))
+			}
+		}
+		d := m.frontDialog()
+		if d == nil {
+			inside("composer text", m.geo.composerTop, 1)
+			if top := m.geo.composerTop; top >= 0 && top < len(rows) && rows[top] != m.composer.view(width, m.th)[1] {
+				found = append(found, fmt.Sprintf("row %d is not the composer's first text row: %q", top, ansi.Strip(rows[top])))
+			}
+		} else {
+			if height >= 2 {
+				if len(m.prompt) < 2 || !rule(m.prompt[0].text, width) || !rule(m.prompt[len(m.prompt)-1].text, width) || !rule(rows[height-1], width) {
+					found = append(found, "the dialog's rules are not its first row and the screen's last")
+				}
+			}
+			if height >= 3 && len(d.options) > 0 && !slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(ansi.Strip(r), cursorMark) }) {
+				found = append(found, "the selected option is not on screen")
+			}
+		}
+		for _, a := range m.geo.fields {
+			inside("field", a.y, a.h)
+		}
+		if m.geo.side.h > 0 {
+			inside("side box", m.geo.side.y, m.geo.side.h)
+		}
+		return found
+	}
+	sweep := func(t *testing.T, m *model) {
+		var bad []string
+		// Tallest first: a dialog too short to scroll forgets its offset.
+		for _, h := range slices.Backward(heights) {
+			for _, w := range widths {
+				for _, p := range problems(m, w, h) {
+					bad = append(bad, fmt.Sprintf("%dx%d: %s", w, h, p))
+				}
+			}
+		}
+		assert.Empty(t, bad)
+	}
+
+	for _, s := range states {
+		t.Run(s.name, func(t *testing.T) { sweep(t, s.build(t)) })
+	}
+	t.Run("trust", func(t *testing.T) {
+		tm := newTrustModel(app.TrustRequest{Folder: "/home/u/projects/some-folder", Parent: "/home/u/projects", Servers: []string{"db: npx db-server --port 5432"}}, config.DefaultKeys(), testThemes)
+		var bad []string
+		for _, h := range heights {
+			for _, w := range widths {
+				func() {
+					defer func() {
+						if p := recover(); p != nil {
+							bad = append(bad, fmt.Sprintf("%dx%d: panic: %v", w, h, p))
+						}
+					}()
+					tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
+					rows := strings.Split(tm.View().Content, "\n")
+					if len(rows) != h {
+						bad = append(bad, fmt.Sprintf("%dx%d: %d rows", w, h, len(rows)))
+					}
+					for i, r := range rows {
+						if rw := ansi.StringWidth(r); rw > w {
+							bad = append(bad, fmt.Sprintf("%dx%d: row %d is %d wide", w, h, i, rw))
+						}
+					}
+				}()
+			}
+		}
+		assert.Empty(t, bad)
+	})
 }

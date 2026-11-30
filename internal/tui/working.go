@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/app"
 )
@@ -21,8 +22,12 @@ func newSpinner(th theme) spinner.Model {
 }
 
 // workingRow is the row above the composer while a turn runs; hint follows
-// text, dimmer.
-func workingRow(sp *spinner.Model, text, hint string, th theme) string {
+// text, dimmer. Within width the hint is dropped first, then the text cut.
+func workingRow(sp *spinner.Model, text, hint string, width int, th theme) string {
+	if 2+ansi.StringWidth(text+hint) > width {
+		hint = ""
+	}
+	text = cut(text, width-2)
 	row := sp.View() + " " + fg(th.muted).Render(text)
 	if hint != "" {
 		row += fg(th.dim).Render(hint)
