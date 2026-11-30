@@ -56,16 +56,16 @@ type drawn struct {
 // list and table attributes, a fence's language).
 type chunk struct {
 	key   string
-	lines []string
+	lines []line
 }
 
 func newMarkdown(width int, th theme) *markdown {
 	return &markdown{width: width, th: th, blocks: map[string]drawn{}}
 }
 
-// lines draws the text of the assistant block keyed key; top-level blocks
+// rows draws the text of the assistant block keyed key; top-level blocks
 // are joined by a blank line where gap puts one.
-func (md *markdown) lines(key, text string) []string {
+func (md *markdown) rows(key, text string) []line {
 	src := []byte(clean(text))
 	doc := markdownEngine.Parser().Parse(gmtext.NewReader(src))
 	var prev []chunk
@@ -73,7 +73,7 @@ func (md *markdown) lines(key, text string) []string {
 		prev = last.chunks
 	}
 	var chunks []chunk
-	var out []string
+	var out []line
 	var buf bytes.Buffer
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		buf.Reset()
@@ -88,7 +88,7 @@ func (md *markdown) lines(key, text string) []string {
 		}
 		chunks = append(chunks, c)
 		if len(out) > 0 && len(c.lines) > 0 && gap(n) {
-			out = append(out, "")
+			out = append(out, blank())
 		}
 		out = append(out, c.lines...)
 	}
@@ -97,7 +97,7 @@ func (md *markdown) lines(key, text string) []string {
 }
 
 // block draws one block node at width; st is the style of its plain text.
-func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) []string {
+func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) []line {
 	width = max(1, width)
 	switch n := n.(type) {
 	case *ast.Heading:
@@ -113,9 +113,9 @@ func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) 
 		}
 		return wrapRows(md.inline(n, src, hs), width)
 	case *ast.Blockquote:
-		return prefixed(st, "│ ", "│ ", md.children(n, src, width-2, fg(md.th.muted), true))
+		return prefixed(st, "│ ", "│ ", md.children(n, src, width-2, fg(md.th.muted), true), false)
 	case *ast.List:
-		var out []string
+		var out []line
 		num := n.Start
 		for item := n.FirstChild(); item != nil; item = item.NextSibling() {
 			marker := "- "
@@ -125,11 +125,11 @@ func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) 
 			}
 			rows := md.children(item, src, width-len(marker), st, !n.IsTight)
 			if len(rows) == 0 {
-				rows = []string{""}
+				rows = []line{blank()}
 			}
-			out = append(out, prefixed(st, marker, strings.Repeat(" ", len(marker)), rows)...)
+			out = append(out, prefixed(st, marker, strings.Repeat(" ", len(marker)), rows, true)...)
 			if !n.IsTight && item.NextSibling() != nil {
-				out = append(out, "")
+				out = append(out, blank())
 			}
 		}
 		return out
@@ -138,7 +138,7 @@ func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) 
 	case *ast.CodeBlock:
 		return md.code("", rawText(n, src), width)
 	case *ast.ThematicBreak:
-		return []string{fg(md.th.dim).Render(strings.Repeat("─", width))}
+		return []line{{text: fg(md.th.dim).Render(strings.Repeat("─", width))}}
 	case *east.Table:
 		return md.table(n, src, width, st)
 	case *ast.Paragraph, *ast.TextBlock:
@@ -147,7 +147,7 @@ func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) 
 		return nil
 	}
 	// HTML and any block without a drawing of its own show as written.
-	var out []string
+	var out []line
 	for l := range strings.SplitSeq(strings.TrimRight(rawText(n, src), "\n"), "\n") {
 		out = append(out, wrapRows(st.Render(l), width)...)
 	}
@@ -164,30 +164,41 @@ func gap(n ast.Node) bool {
 }
 
 // children draws the blocks under n, a blank line between them when loose.
-func (md *markdown) children(n ast.Node, src []byte, width int, st lipgloss.Style, loose bool) []string {
-	var out []string
+func (md *markdown) children(n ast.Node, src []byte, width int, st lipgloss.Style, loose bool) []line {
+	var out []line
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		rows := md.block(c, src, width, st)
 		if loose && len(out) > 0 && len(rows) > 0 && gap(c) {
-			out = append(out, "")
+			out = append(out, blank())
 		}
 		out = append(out, rows...)
 	}
 	return out
 }
 
-// prefixed puts first before the first row and rest before the others.
-func prefixed(st lipgloss.Style, first, rest string, rows []string) []string {
-	out := make([]string, len(rows))
+// blank is an empty line of text.
+func blank() line { return line{spans: []span{{}}} }
+
+// prefixed puts first before the first row and rest before the others. A
+// quote's bar is decoration; a list's marker and indent, which belong to the
+// text, are text on a row that starts a line outside a table.
+func prefixed(st lipgloss.Style, first, rest string, rows []line, text bool) []line {
+	out := make([]line, len(rows))
 	for i, r := range rows {
 		p := rest
 		if i == 0 {
 			p = first
 		}
-		if r == "" {
+		if r.text == "" {
 			p = strings.TrimRight(p, " ")
 		}
-		out[i] = st.Render(p) + r
+		pw := lipgloss.Width(p)
+		r = shiftLine(r, pw)
+		if text && pw > 0 && len(r.spans) > 0 && r.spans[0].join == joinLine && r.spans[0].cell == (cell{}) {
+			r.spans = slices.Insert(r.spans, 0, span{to: pw})
+		}
+		r.text = st.Render(p) + r.text
+		out[i] = r
 	}
 	return out
 }
@@ -206,7 +217,8 @@ var (
 // word are swapped for U+E000, which it does not break at, and swapped back
 // after. A string that already holds U+E000 is wrapped without the swap. A
 // row still wider is cut.
-func wrapRows(s string, width int) []string {
+func wrapRows(s string, width int) []line {
+	text := xansi.Strip(s)
 	swap := !strings.Contains(s, "\ue000")
 	if swap {
 		s = leadingDashes.ReplaceAllStringFunc(s, func(m string) string {
@@ -223,18 +235,48 @@ func wrapRows(s string, width int) []string {
 	if swap {
 		wrapped = strings.ReplaceAll(wrapped, "\ue000", "-")
 	}
-	return cutWider(strings.Split(wrapped, "\n"), width)
+	return cutWider(spanned(text, strings.Split(wrapped, "\n")), width)
 }
 
-// cutWider cuts each row wider than width and keeps the others.
-func cutWider(rows []string, width int) []string {
-	var out []string
+// cutWider cuts each row wider than width and keeps the others. The spans of a
+// cut row go to the pieces they fall in; one that goes on in a later piece is
+// cut inside a word.
+func cutWider(rows []line, width int) []line {
+	var out []line
 	for _, r := range rows {
-		if lipgloss.Width(r) > width {
-			out = append(out, cutRow(r, max(1, width))...)
+		if lipgloss.Width(r.text) > width {
+			out = append(out, cutPieces(r, max(1, width))...)
 			continue
 		}
 		out = append(out, r)
+	}
+	return out
+}
+
+func cutPieces(r line, width int) []line {
+	pieces := hardwrap(r.text, width)
+	out := make([]line, len(pieces))
+	at := 0
+	for i, p := range pieces {
+		end := at + lipgloss.Width(p)
+		out[i] = line{text: p, hit: r.hit}
+		for _, s := range r.spans {
+			switch {
+			case s.from == s.to && s.from >= at && (s.from < end || i == len(pieces)-1):
+			case s.from < s.to && s.from < end && s.to > at:
+			default:
+				continue
+			}
+			if s.from < at {
+				s.join = joinNone
+			}
+			s.from, s.to = max(s.from, at)-at, min(s.to, end)-at
+			if s.edge != 0 {
+				s.edge -= at
+			}
+			out[i].spans = append(out[i].spans, s)
+		}
+		at = end
 	}
 	return out
 }
@@ -282,8 +324,8 @@ func (md *markdown) inline(n ast.Node, src []byte, st lipgloss.Style) string {
 			b.WriteString(st.Render(string(c.Value)))
 		case *ast.CodeSpan:
 			// A newline inside a span is a space, as in CommonMark.
-			span := strings.ReplaceAll(xansi.Strip(md.inline(c, src, lipgloss.NewStyle())), "\n", " ")
-			b.WriteString(st.Foreground(md.th.code).Render(span))
+			literal := strings.ReplaceAll(xansi.Strip(md.inline(c, src, lipgloss.NewStyle())), "\n", " ")
+			b.WriteString(st.Foreground(md.th.code).Render(literal))
 		case *ast.Emphasis:
 			if c.Level == 2 {
 				b.WriteString(md.inline(c, src, st.Bold(true)))
@@ -328,7 +370,7 @@ func (md *markdown) inline(n ast.Node, src []byte, st lipgloss.Style) string {
 // code draws a code block: plain text in the theme's code colour, and the
 // tokens of a language Chroma knows in the code theme's colours. A line wider
 // than width is cut, not wrapped at a word.
-func (md *markdown) code(lang, body string, width int) []string {
+func (md *markdown) code(lang, body string, width int) []line {
 	var rows []string
 	var it chroma.Iterator
 	if lexer := knownLexer(lang); lexer != nil {
@@ -346,16 +388,31 @@ func (md *markdown) code(lang, body string, width int) []string {
 			rows = append(rows, fg(md.th.code).Render(strings.TrimSuffix(l, "\n")))
 		}
 	}
-	var out []string
+	var out []line
 	for _, r := range rows {
 		out = append(out, cutRow(r, width)...)
 	}
 	return out
 }
 
-// cutRow cuts a row at width, not at a word. Each cut row closes the styles
+// cutRow cuts a row of text at width, not at a word; each row after the first
+// goes on from the one before it.
+func cutRow(row string, width int) []line {
+	pieces := hardwrap(row, width)
+	out := make([]line, len(pieces))
+	for i, p := range pieces {
+		j := joinNone
+		if i == 0 {
+			j = joinLine
+		}
+		out[i] = line{text: p, spans: []span{{to: lipgloss.Width(p), join: j}}}
+	}
+	return out
+}
+
+// hardwrap cuts a row at width, not at a word. Each cut row closes the styles
 // and link it opened and the next reopens them.
-func cutRow(row string, width int) []string {
+func hardwrap(row string, width int) []string {
 	var b strings.Builder
 	w := lipgloss.NewWrapWriter(&b)
 	_, _ = io.WriteString(w, xansi.Hardwrap(row, width, true))
@@ -373,7 +430,7 @@ func plainText(text []byte) []byte {
 	return []byte(stdhtml.UnescapeString(buf.String()))
 }
 
-func (md *markdown) table(n *east.Table, src []byte, width int, st lipgloss.Style) []string {
+func (md *markdown) table(n *east.Table, src []byte, width int, st lipgloss.Style) []line {
 	cols := len(n.Alignments)
 	var cells [][]string
 	// longest is the width of each column's longest word, capped at 30 cells.
@@ -384,8 +441,8 @@ func (md *markdown) table(n *east.Table, src []byte, width int, st lipgloss.Styl
 			cst = st.Bold(true)
 		}
 		var cs []string
-		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
-			c := md.inline(cell, src, cst)
+		for td := row.FirstChild(); td != nil; td = td.NextSibling() {
+			c := md.inline(td, src, cst)
 			widths[len(cs)] = max(widths[len(cs)], lipgloss.Width(c))
 			for _, w := range strings.Fields(xansi.Strip(c)) {
 				longest[len(cs)] = max(longest[len(cs)], min(lipgloss.Width(w), 30))
@@ -396,7 +453,7 @@ func (md *markdown) table(n *east.Table, src []byte, width int, st lipgloss.Styl
 	}
 	// Too narrow for a cell per column: the rows as pipe text.
 	if width < 4*cols+1 {
-		var out []string
+		var out []line
 		for i, cs := range cells {
 			out = append(out, wrapRows(st.Render("| ")+strings.Join(cs, st.Render(" | "))+st.Render(" |"), width)...)
 			if i == 0 {
@@ -409,15 +466,17 @@ func (md *markdown) table(n *east.Table, src []byte, width int, st lipgloss.Styl
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(fg(md.th.dim)).
 		StyleFunc(func(_, col int) lipgloss.Style {
-			cell := lipgloss.NewStyle().Padding(0, 1)
+			cs := lipgloss.NewStyle().Padding(0, 1)
 			switch n.Alignments[col] {
 			case east.AlignRight:
-				return cell.Align(lipgloss.Right)
+				return cs.Align(lipgloss.Right)
 			case east.AlignCenter:
-				return cell.Align(lipgloss.Center)
+				return cs.Align(lipgloss.Center)
 			}
-			return cell
+			return cs
 		})
+	// grid is the rows of each cell, as handed to lipgloss.
+	grid := make([][][]line, len(cells))
 	// lipgloss shortens a header and can drop the end of a cell when it
 	// narrows a table, so a table wider than width is narrowed here: its
 	// widest column gives way a cell at a time, down to its longest word while
@@ -428,7 +487,13 @@ func (md *markdown) table(n *east.Table, src []byte, width int, st lipgloss.Styl
 		over += w
 	}
 	// A header cell holding a newline would lose its later lines, so it is a row.
-	if over <= 0 && !slices.ContainsFunc(cells[0], func(c string) bool { return strings.Contains(c, "\n") }) {
+	fits := over <= 0 && !slices.ContainsFunc(cells[0], func(c string) bool { return strings.Contains(c, "\n") })
+	if fits {
+		for i, cs := range cells {
+			for _, c := range cs {
+				grid[i] = append(grid[i], spanned(xansi.Strip(c), strings.Split(c, "\n")))
+			}
+		}
 		t.Headers(cells[0]...).Rows(cells[1:]...)
 	} else {
 		widest := func(floors []int) int {
@@ -451,16 +516,105 @@ func (md *markdown) table(n *east.Table, src []byte, width int, st lipgloss.Styl
 			}
 			widths[at]--
 		}
-		for _, cs := range cells {
+		for i, cs := range cells {
 			for j, c := range cs {
-				cs[j] = strings.Join(wrapRows(c, widths[j]), "\n")
+				grid[i] = append(grid[i], wrapRows(c, widths[j]))
+				cs[j] = strings.Join(texts(grid[i][j]), "\n")
 			}
 		}
 		// lipgloss keeps one line of a header, so a wrapped header is a row
 		// like the others, with a rule between rows.
 		t.BorderRow(true).Rows(cells...)
 	}
-	return strings.Split(t.String(), "\n")
+	drawn := strings.Split(t.String(), "\n")
+	if rows := tableLines(drawn, grid, n.Alignments, fits); rows != nil {
+		return rows
+	}
+	return plain(drawn)
+}
+
+// tableLines gives the drawn rows of a table their spans: every cell has one
+// on each screen row of its table row. lipgloss keeps the widths it used to
+// itself, so they are read off the cells it was given: a column is as wide as
+// its widest cell row and a table row as tall as its tallest cell. fits is the
+// layout with a header rule and no rule between rows, else every row has one
+// under it. nil is returned when what was drawn is not what that predicts.
+func tableLines(drawn []string, grid [][][]line, aligns []east.Alignment, fits bool) []line {
+	cols := len(aligns)
+	widths := make([]int, cols)
+	for _, row := range grid {
+		for j, ls := range row {
+			for _, l := range ls {
+				widths[j] = max(widths[j], lipgloss.Width(l.text))
+			}
+		}
+	}
+	// at is where each column's text starts: a rule and a cell of padding in front.
+	at := make([]int, cols)
+	total := 1
+	for j, w := range widths {
+		at[j] = total + 1
+		total += w + 3
+	}
+	// refs is what each drawn row should be: a rule (row -1), or a screen row of a table row.
+	type ref struct{ row, sub int }
+	var refs []ref
+	rule := ref{row: -1}
+	add := func(i int) {
+		h := 1
+		for _, ls := range grid[i] {
+			h = max(h, len(ls))
+		}
+		for sub := range h {
+			refs = append(refs, ref{i, sub})
+		}
+	}
+	refs = append(refs, rule)
+	if fits {
+		add(0)
+		refs = append(refs, rule)
+		for i := 1; i < len(grid); i++ {
+			add(i)
+		}
+	} else {
+		for i := range grid {
+			add(i)
+			if i < len(grid)-1 {
+				refs = append(refs, rule)
+			}
+		}
+	}
+	refs = append(refs, rule)
+	if len(refs) != len(drawn) || slices.ContainsFunc(drawn, func(r string) bool { return lipgloss.Width(r) != total }) {
+		return nil
+	}
+
+	out := make([]line, len(drawn))
+	for k, r := range refs {
+		out[k] = line{text: drawn[k]}
+		if r.row < 0 {
+			continue
+		}
+		for j := range cols {
+			w, j2 := 0, joinNone
+			if j < len(grid[r.row]) && r.sub < len(grid[r.row][j]) {
+				l := grid[r.row][j][r.sub]
+				w = lipgloss.Width(l.text)
+				if len(l.spans) > 0 {
+					j2 = l.spans[0].join
+				}
+			}
+			from := at[j]
+			switch aligns[j] {
+			case east.AlignRight:
+				from += widths[j] - w
+			case east.AlignCenter:
+				from += (widths[j] - w) / 2
+			}
+			out[k].spans = append(out[k].spans, span{from: from, to: from + w, join: j2, cell: cell{r.row + 1, j + 1}, edge: at[j] + widths[j] + 1})
+		}
+	}
+	return out
 }
 
 var (

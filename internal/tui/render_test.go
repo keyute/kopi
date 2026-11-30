@@ -71,8 +71,8 @@ func TestRenderStripsUntrustedTerminalControls(t *testing.T) {
 					assert.Equal(t, want, renderGroup(g, fold, time.Time{}, width, mocha(), callBody))
 				}
 			}
-			assert.Equal(t, shadedBox("❯ ", shade(mocha()), clean, nil, width, mocha()), shadedBox("❯ ", shade(mocha()), attack+clean, nil, width, mocha()))
-			assert.Equal(t, newMarkdown(width, theme{}).lines("", clean), newMarkdown(width, theme{}).lines("", attack+clean), "markdown drops terminal controls")
+			assert.Equal(t, texts(shadedLines("❯ ", shade(mocha()), clean, nil, width, mocha())), texts(shadedLines("❯ ", shade(mocha()), attack+clean, nil, width, mocha())))
+			assert.Equal(t, newMarkdown(width, theme{}).rows("", clean), newMarkdown(width, theme{}).rows("", attack+clean), "markdown drops terminal controls")
 		})
 	}
 }
@@ -685,7 +685,7 @@ func TestFailedRowDrawsErrorSummaryAndTheEndOfItsBody(t *testing.T) {
 	five := transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed", Body: "1\n2\n\n3\n4\n"}
 	got, text := rows(five, false)
 	assert.Equal(t, []string{"• t", "  ↳ failed", "      1", "      2", "      ", "      3", "      4"}, text, "five rows are shown in full")
-	assert.Equal(t, line{text: fg(th.error).Render("  ↳ ") + fg(th.error).Render("failed"), hit: hit{kind: hitOutput, id: "a"}}, got[1])
+	assert.Equal(t, line{text: fg(th.error).Render("  ↳ ") + fg(th.error).Render("failed"), hit: hit{kind: hitOutput, id: "a"}, spans: []span{{from: 4, to: 10}}}, got[1])
 
 	six := five
 	six.Body = "1\n2\n\n3\n4\n5\n6\n"
@@ -779,7 +779,7 @@ func TestCarriageReturnsKeepWhatFollowsTheLast(t *testing.T) {
 
 	var pv []tool.PreviewLine
 	pv = append(pv, tool.PreviewLine{Kind: tool.Added, Text: "a\rb"})
-	assert.Equal(t, line{text: "    " + fg(mocha().success).Render("+ ") + fg(mocha().success).Render("ab")}, renderRow(transcript.Call{State: transcript.OK, Title: "t", Preview: pv}, blockFolds{expanded: []bool{true}}, time.Time{}, 40, mocha()).rows[1])
+	assert.Equal(t, line{text: "    " + fg(mocha().success).Render("+ ") + fg(mocha().success).Render("ab"), spans: []span{{from: 6, to: 8}}}, renderRow(transcript.Call{State: transcript.OK, Title: "t", Preview: pv}, blockFolds{expanded: []bool{true}}, time.Time{}, 40, mocha()).rows[1])
 }
 
 func TestSoloRowBreaksAGroup(t *testing.T) {
@@ -821,7 +821,7 @@ func TestBashRowWithACutCommandAndNoOutputOpens(t *testing.T) {
 func TestCommandLinesKeepWhatBodyTextWouldDrop(t *testing.T) {
 	th := mocha()
 	c := transcript.Call{ID: "a", Command: "echo a\rb\n\n  c"}
-	assert.Equal(t, []string{"$ echo ab", "", "    c"}, plainRows(lineTexts(commandLines(c, 40, th))))
+	assert.Equal(t, []string{"$ echo ab", "", "    c"}, plainRows(texts(commandLines(c, 40, th))))
 	assert.Nil(t, commandLines(transcript.Call{}, 40, th))
 }
 
@@ -882,24 +882,16 @@ func TestFailedRowWithACommandAndAShortBodyOpens(t *testing.T) {
 	c := transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed", Body: "boom", Command: "a\nb"}
 	got := renderRow(c, blockFolds{expanded: []bool{false}}, time.Time{}, 40, th).rows
 	assert.Equal(t, hit{kind: hitOutput, id: "a"}, got[0].hit)
-	assert.Equal(t, []string{"• t", "  ↳ failed", "      boom"}, plainRows(lineTexts(got)))
+	assert.Equal(t, []string{"• t", "  ↳ failed", "      boom"}, plainRows(texts(got)))
 
 	got = renderRow(c, blockFolds{expanded: []bool{true}}, time.Time{}, 40, th).rows
-	assert.Equal(t, []string{"• t", "  ↳ failed", "      $ a", "        b", "      boom"}, plainRows(lineTexts(got)))
+	assert.Equal(t, []string{"• t", "  ↳ failed", "      $ a", "        b", "      boom"}, plainRows(texts(got)))
 }
 
 func commandHintRows(c event.UserCommand, o commandOptions, th theme) []string {
-	rows := lineTexts(commandRows(c, o, 80, th))
+	rows := texts(commandRows(c, o, 80, th))
 	blank := slices.Index(rows, "")
 	return rows[blank+1:]
-}
-
-func lineTexts(ls []line) []string {
-	out := make([]string, len(ls))
-	for i, l := range ls {
-		out[i] = l.text
-	}
-	return out
 }
 
 func TestOpenedGroupMemberShowsItsCommand(t *testing.T) {
@@ -922,8 +914,8 @@ func TestShadedBoxStylesSpansOnWrappedRows(t *testing.T) {
 	spans := func(text string) []app.Span { return app.Spans(text, set, true, false) }
 	text := "hello world /skill:a ultracode end"
 
-	flat := shadedBox("❯ ", shade(th), text, nil, 20, th)
-	got := shadedBox("❯ ", shade(th), text, spans, 20, th)
+	flat := texts(shadedLines("❯ ", shade(th), text, nil, 20, th))
+	got := texts(shadedLines("❯ ", shade(th), text, spans, 20, th))
 
 	require.Len(t, got, len(flat))
 	for i := range got {
@@ -1278,7 +1270,7 @@ func TestLiveGroupDoesNotWrapAnOpenedSettledMemberAgain(t *testing.T) {
 	assert.NotSame(t, &first[0], &c.callBody(settled, true, t0, 20, th)[0], "a new body width wraps again")
 	changed := settled
 	changed.Body = "other"
-	assert.Equal(t, []string{"other"}, plainRows(lineTexts(c.callBody(changed, true, t0, 20, th))), "a changed call wraps again")
+	assert.Equal(t, []string{"other"}, plainRows(texts(c.callBody(changed, true, t0, 20, th))), "a changed call wraps again")
 
 	c.lines(g, f, nil, t0, 41, th)
 	assert.Len(t, c.bodies, 1, "a new width drops the memo with the cache")
@@ -1294,11 +1286,11 @@ func TestLiveGroupDoesNotWrapAnOpenedSettledMemberAgain(t *testing.T) {
 func TestCommandRowCutsItsOutputToRows(t *testing.T) {
 	th := mocha()
 	c := event.UserCommand{Command: "seq", State: event.CommandExited, Exit: "exit code 0", Output: numbered(12)}
-	rows := plainRows(lineTexts(commandRows(c, commandOptions{Lines: 4}, 40, th)))
+	rows := plainRows(texts(commandRows(c, commandOptions{Lines: 4}, 40, th)))
 	assert.Equal(t, []string{"      … 8 earlier lines", "      line 9", "      line 10", "      line 11", "      line 12"}, rows[len(rows)-5:])
 
 	c.Output = strings.Repeat("long ", 20)
-	rows = plainRows(lineTexts(commandRows(c, commandOptions{Lines: 2}, 40, th)))
+	rows = plainRows(texts(commandRows(c, commandOptions{Lines: 2}, 40, th)))
 	assert.NotContains(t, strings.Join(rows, "\n"), "earlier", "a line that shows its last rows is not counted")
 }
 
@@ -1312,7 +1304,7 @@ func TestCommandTailDropsTrailingBlankLines(t *testing.T) {
 		{"old\rnew\r\nx\r\n\r\n", []string{"      new", "      x"}},
 	} {
 		c := event.UserCommand{Command: "x", State: event.CommandExited, Exit: "exit 0", Output: tc.output}
-		rows := plainRows(lineTexts(commandRows(c, commandOptions{Lines: 2}, 40, mocha())))
+		rows := plainRows(texts(commandRows(c, commandOptions{Lines: 2}, 40, mocha())))
 		assert.Equal(t, tc.want, rows[len(rows)-len(tc.want):], tc.output)
 	}
 }
@@ -1334,4 +1326,150 @@ func TestNarrowLiveBodyKeepsOutput(t *testing.T) {
 			assert.Equal(t, "abc", output.String(), "%s width %d", name, width)
 		}
 	}
+}
+
+// spanTexts is the text under each row's spans, one string per span.
+func spanTexts(rows []line) [][]string {
+	out := make([][]string, len(rows))
+	for i, r := range rows {
+		for _, s := range r.spans {
+			out[i] = append(out[i], ansi.Strip(ansi.Cut(r.text, s.from, s.to)))
+		}
+	}
+	return out
+}
+
+// spanText is the text of the spans of rows put together as their joins say,
+// the first span of a row being what joins it to the row above.
+func spanText(rows []line) string {
+	var b strings.Builder
+	started := false
+	for _, r := range rows {
+		for i, s := range r.spans {
+			if i == 0 {
+				switch {
+				case s.join == joinSpace:
+					b.WriteByte(' ')
+				case s.join == joinLine && started:
+					b.WriteByte('\n')
+				}
+				started = true
+			}
+			b.WriteString(ansi.Strip(ansi.Cut(r.text, s.from, s.to)))
+		}
+	}
+	return b.String()
+}
+
+func TestWrapLinesRecordHowRowsJoin(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		width int
+		want  []join
+	}{
+		{"one two three", 7, []join{joinLine, joinSpace}},
+		{"abcdefghij", 4, []join{joinLine, joinNone, joinNone}},
+		{"a\nb", 10, []join{joinLine, joinLine}},
+		{"a\n\nb", 10, []join{joinLine, joinLine, joinLine}},
+		{"a\tb c", 6, []join{joinLine, joinSpace}},
+		{"abcde -f", 5, []join{joinLine, joinNone, joinNone}},
+		{"well-known", 5, []join{joinLine, joinNone}},
+	} {
+		rows := wrapLines(tc.text, tc.width)
+		var got []join
+		for _, r := range rows {
+			require.Len(t, r.spans, 1, tc.text)
+			assert.Equal(t, 0, r.spans[0].from)
+			assert.Equal(t, lipgloss.Width(r.text), r.spans[0].to)
+			got = append(got, r.spans[0].join)
+		}
+		assert.Equal(t, tc.want, got, tc.text)
+		assert.Equal(t, clean(tc.text), spanText(rows), "the spans give back the text")
+	}
+	assert.Equal(t, [][]string{{"a"}, {""}, {"b"}}, spanTexts(wrapLines("a\n\nb", 10)), "a blank line is an empty line of text")
+	assert.Equal(t, joinLine, spanned("abc", []string{"xyz"})[0].spans[0].join, "a row not in the text starts a line")
+}
+
+func TestShiftCopiesSpans(t *testing.T) {
+	rows := []line{{text: "ab", spans: []span{{to: 2, join: joinSpace}}}, {text: "rule"}}
+	got := shift(rows, 3)
+	assert.Equal(t, []span{{from: 3, to: 5, join: joinSpace}}, got[0].spans)
+	assert.Nil(t, got[1].spans, "decoration stays decoration")
+	assert.Equal(t, []span{{to: 2, join: joinSpace}}, rows[0].spans, "the rows given are not changed")
+}
+
+func TestRowSpansHoldOnlyText(t *testing.T) {
+	th := mocha()
+	call := transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed", Body: "1\n\n2"}
+	rows := renderRow(call, blockFolds{expanded: []bool{false}}, time.Time{}, 40, th).rows
+	assert.Equal(t, [][]string{{"t"}, {"failed"}, {"1"}, {""}, {"2"}}, spanTexts(rows), "the glyphs and the body's columns are not text")
+	assert.Equal(t, []span{{from: 2, to: 3}}, rows[0].spans)
+	assert.Equal(t, []span{{from: 4, to: 10}}, rows[1].spans)
+	assert.Equal(t, []span{{from: 6, to: 6}}, rows[3].spans)
+
+	action := tool.Action{Verb: "Ran", One: "command", Many: "commands"}
+	g := transcript.Group{Sealed: true, Calls: []transcript.Call{
+		{ID: "a", State: transcript.OK, Title: "Bash x", Summary: "1 line", Body: "out\n\nmore", Action: action},
+		{ID: "b", State: transcript.OK, Title: "Bash y", Summary: "ok", Action: action},
+	}}
+	rows = renderGroup(g, blockFolds{open: true, expanded: []bool{true, false}}, time.Time{}, 40, th, callBody)
+	assert.Equal(t, [][]string{{"Ran 2 commands"}, {"Bash x · 1 line"}, {"out"}, {""}, {"more"}, {"Bash y · ok"}}, spanTexts(rows))
+}
+
+func TestUserBoxSpansHoldThePrompt(t *testing.T) {
+	th := mocha()
+	rows := shadedLines("❯ ", shade(th), "hello world\n\nsecond line that wraps around", nil, 16, th)
+	require.Len(t, rows, 7)
+	assert.Equal(t, [][]string{nil, {"hello world"}, {""}, {"second line"}, {"that wraps"}, {"around"}, nil}, spanTexts(rows), "the shaded rows above and below carry none")
+	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace, joinSpace}, []join{rows[1].spans[0].join, rows[2].spans[0].join, rows[3].spans[0].join, rows[4].spans[0].join, rows[5].spans[0].join})
+
+	c := event.UserCommand{Command: "ls", State: event.CommandExited, Exit: "exit 0"}
+	got := commandRows(c, commandOptions{Lines: 10}, 20, th)
+	assert.Equal(t, line{}, got[3], "the row between the box and its hint is decoration")
+}
+
+func TestPreviewSpansSkipTheSignColumn(t *testing.T) {
+	th := mocha()
+	pv := []tool.PreviewLine{{Kind: tool.Context, Text: "ctx"}, {Kind: tool.Removed, Text: "old line that wraps"}, {Kind: tool.Added, Text: "new"}}
+	rows := previewLines(pv, 12, th)
+	assert.Equal(t, [][]string{{"ctx"}, {"old line"}, {"that wraps"}, {"new"}}, spanTexts(rows))
+	assert.Equal(t, []span{{from: 2, to: 12, join: joinSpace}}, rows[2].spans, "a wrapped row's indent is not text either")
+
+	plainRows := previewLines(pv[:1], 12, th)
+	assert.Equal(t, []span{{to: 3}}, plainRows[0].spans, "an unsigned preview has no sign column")
+}
+
+func TestTailRowsStartAtALine(t *testing.T) {
+	th := mocha()
+	rows := tailRows(strings.Repeat("word ", 12), 3, 10, th)
+	require.Len(t, rows, 3)
+	assert.Equal(t, []join{joinLine, joinSpace, joinSpace}, []join{rows[0].spans[0].join, rows[1].spans[0].join, rows[2].spans[0].join}, "a cut long line starts the first kept row")
+
+	rows = tailRows("a\nb\nc\nd", 2, 20, th)
+	assert.Equal(t, [][]string{{"… 2 earlier lines"}, {"c"}, {"d"}}, spanTexts(rows), "the count is text")
+}
+
+func TestLiveGroupKeepsTheSpansOfACachedBody(t *testing.T) {
+	var c renderCache
+	th := mocha()
+	settled := transcript.Call{ID: "a", State: transcript.OK, Title: "Bash x", Summary: "1 line", Body: strings.Repeat("word ", 30)}
+	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash y", Began: t0, Live: "tail"}
+	g := transcript.Group{Calls: []transcript.Call{settled, running}}
+	f := blockFolds{expanded: []bool{true, false}}
+
+	c.lines(g, f, nil, t0.Add(3*time.Second), 40, th)
+	cached := c.bodies["a"].rows
+	want := spanTexts(cached)
+	spans := make([][]span, len(cached))
+	for i, r := range cached {
+		spans[i] = slices.Clone(r.spans)
+	}
+
+	for i := range 3 {
+		c.lines(g, f, nil, t0.Add(time.Duration(4+i)*time.Second), 40, th)
+	}
+	for i, r := range c.bodies["a"].rows {
+		assert.Equal(t, spans[i], r.spans, "row %d", i)
+	}
+	assert.Equal(t, want, spanTexts(c.bodies["a"].rows))
 }

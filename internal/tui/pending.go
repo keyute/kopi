@@ -22,12 +22,12 @@ type pendingCache struct {
 	th      theme
 	// box is every group of the queue with a blank row between them; boxes are
 	// the row ranges of its shaded prompt boxes.
-	box   []string
+	box   []line
 	boxes [][2]int
 	// opens are the rows where a user command's shaded box opens.
 	opens []int
 	// note is nil when no prompt is queued.
-	note []string
+	note []line
 
 	// tail is the running command's newest output; nil keeps what the queue holds.
 	tail func() string
@@ -48,12 +48,12 @@ type pendingCache struct {
 // note naming the keys that act on queued prompts follows under the last
 // prompt box, then a blank row. maxContent caps the rows between the first
 // shaded row and the last; maxRows caps the entire area.
-func pendingRows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []string {
+func pendingRows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []line {
 	var c pendingCache
 	return c.rows(queued, session, spans, km, width, maxContent, maxRows, th)
 }
 
-func (c *pendingCache) rows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []string {
+func (c *pendingCache) rows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []line {
 	if len(queued) == 0 {
 		c.queued, c.box, c.boxes, c.note = nil, nil, nil, nil
 		return nil
@@ -79,13 +79,13 @@ func (c *pendingCache) rows(queued []event.Queued, session string, spans func(st
 	if total < 3+noteRows {
 		return nil
 	}
-	out := make([]string, 0, total+1)
+	out := make([]line, 0, total+1)
 	if len(c.box) > total {
 		out = append(out, c.cut(total, noteRows)...)
 	} else {
 		out = append(out, c.box...)
 	}
-	return append(out, "")
+	return append(out, blank())
 }
 
 // refit is whether a change of the room left for the queue changes how many
@@ -108,25 +108,25 @@ func (c *pendingCache) fit(maxContent, maxRows int) int {
 
 func (c *pendingCache) build(queued []event.Queued, spans func(string) []app.Span, km *keyMap) {
 	c.box, c.boxes, c.opens, c.note, c.tailed = nil, nil, nil, nil, false
-	var texts []string
+	var prompts []string
 	gap := func() {
 		if len(c.box) > 0 {
-			c.box = append(c.box, "")
+			c.box = append(c.box, blank())
 		}
 	}
 	flush := func() {
-		if len(texts) == 0 {
+		if len(prompts) == 0 {
 			return
 		}
 		gap()
 		start := len(c.box)
-		c.box = append(c.box, shadedBox("❯ ", shade(c.th), strings.Join(texts, "\n\n"), spans, c.width, c.th)...)
+		c.box = append(c.box, shadedLines("❯ ", shade(c.th), strings.Join(prompts, "\n\n"), spans, c.width, c.th)...)
 		c.boxes = append(c.boxes, [2]int{start, len(c.box)})
-		texts = nil
+		prompts = nil
 	}
 	for _, q := range queued {
 		if q.Command == nil {
-			texts = append(texts, q.Text)
+			prompts = append(prompts, q.Text)
 			continue
 		}
 		flush()
@@ -134,9 +134,7 @@ func (c *pendingCache) build(queued []event.Queued, spans func(string) []app.Spa
 		c.opens = append(c.opens, len(c.box))
 		cmd := c.command(*q.Command)
 		c.tailed = c.tailed || bodyText(cmd.Output) != ""
-		for _, l := range commandRows(cmd, c.options(*q.Command, km), c.width, c.th) {
-			c.box = append(c.box, l.text)
-		}
+		c.box = append(c.box, commandRows(cmd, c.options(*q.Command, km), c.width, c.th)...)
 	}
 	flush()
 	if len(c.boxes) == 0 {
@@ -149,9 +147,9 @@ func (c *pendingCache) build(queued []event.Queued, spans func(string) []app.Spa
 	if ks := km.queueEdit.Keys(); len(ks) > 0 {
 		note += " · " + ks[0] + " to edit"
 	}
-	c.note = under(note, fg(c.th.dim), c.width)
+	c.note = underLines(note, fg(c.th.dim), c.width)
 	end := c.boxes[len(c.boxes)-1][1]
-	c.box = slices.Insert(c.box, end, append([]string{""}, c.note...)...)
+	c.box = slices.Insert(c.box, end, append([]line{blank()}, c.note...)...)
 	for i, o := range c.opens {
 		if o >= end {
 			c.opens[i] += 1 + len(c.note)
@@ -190,7 +188,7 @@ func (c *pendingCache) options(cmd event.UserCommand, km *keyMap) commandOptions
 // cut inside a prompt box keeps the box's shade and closing row. The last prompt
 // box and the note under it stay: the rows before them are cut, or the box
 // itself when it does not fit.
-func (c *pendingCache) cut(total, noteRows int) []string {
+func (c *pendingCache) cut(total, noteRows int) []line {
 	if noteRows > 0 {
 		last := c.boxes[len(c.boxes)-1]
 		noteEnd := last[1] + noteRows
@@ -204,7 +202,7 @@ func (c *pendingCache) cut(total, noteRows int) []string {
 			head--
 		}
 		if head >= 2 || last[0] == 0 && head >= 0 {
-			var out []string
+			var out []line
 			if last[0] > 0 {
 				out = c.head(last[0], min(head, last[0]+1))
 			}
@@ -215,7 +213,7 @@ func (c *pendingCache) cut(total, noteRows int) []string {
 			return out
 		}
 		if keep := last[0] + total - 3 - noteRows; keep > last[0] {
-			out := append([]string{c.more(last[0])}, c.shadedCut(last[0], keep, last, len(c.box)-noteRows-keep-1)...)
+			out := append([]line{c.more(last[0])}, c.shadedCut(last[0], keep, last, len(c.box)-noteRows-keep-1)...)
 			return append(out, c.box[last[1]:noteEnd]...)
 		}
 	}
@@ -224,7 +222,7 @@ func (c *pendingCache) cut(total, noteRows int) []string {
 
 // head is the first rows of c.box[:end] fitting n, the last of them a row
 // counting the rest.
-func (c *pendingCache) head(end, n int) []string {
+func (c *pendingCache) head(end, n int) []line {
 	for _, b := range c.boxes {
 		if keep := n - 2; keep > b[0] && keep < b[1] {
 			return c.shadedCut(0, keep, b, end-keep-1)
@@ -238,17 +236,19 @@ func (c *pendingCache) head(end, n int) []string {
 	return append(slices.Clone(c.box[:kept]), c.more(end-kept))
 }
 
-func (c *pendingCache) more(hidden int) string {
-	return fg(c.th.dim).Render(fmt.Sprintf("  … %d more lines", hidden))
+func (c *pendingCache) more(hidden int) line {
+	return inset(fg(c.th.dim).Render(fmt.Sprintf("  … %d more lines", hidden)), 2)
 }
 
 // shadedCut keeps the rows from start up to keep, then a shaded row counting
 // hidden and the box's closing row.
-func (c *pendingCache) shadedCut(start, keep int, b [2]int, hidden int) []string {
+func (c *pendingCache) shadedCut(start, keep int, b [2]int, hidden int) []line {
 	more := fmt.Sprintf("  … %d more lines", hidden)
 	pad := strings.Repeat(" ", max(0, c.width-lipgloss.Width(more)))
+	row := inset(more, 2)
+	row.text = shade(c.th).Foreground(c.th.dim).Render(more + pad)
 	out := slices.Clone(c.box[start:keep])
-	return append(out, shade(c.th).Foreground(c.th.dim).Render(more+pad), c.box[b[1]-1])
+	return append(out, row, c.box[b[1]-1])
 }
 
 // sameQueued compares a command by value, not by pointer.

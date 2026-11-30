@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -32,6 +33,7 @@ func (d *display) tool(name string) tool.Tool {
 	t, ok := d.tools[name]
 	if !ok && strings.HasPrefix(name, policy.MCPPrefix) {
 		t.Display = tool.MCPDisplay(name)
+		t.Label = tool.MCPLabel(name)
 	}
 	return t
 }
@@ -130,10 +132,15 @@ func (d *display) title(name string, args json.RawMessage) string {
 }
 
 func (d *display) approval(r policy.Request) event.ApprovalRequested {
-	ev := event.ApprovalRequested{CallID: r.CallID, Title: d.title(r.Tool, r.Args), Rule: r.Rule, Review: r.Review, Edits: r.Edits}
-	if preview := d.tool(r.Tool).Display.Preview; preview != nil {
-		ev.Preview = preview(r.Args)
+	ev := event.ApprovalRequested{CallID: r.CallID, Rule: r.Rule, Review: r.Review, Edits: r.Edits}
+	t := d.tool(r.Tool)
+	if t.Display.Preview != nil {
+		ev.Title = d.title(r.Tool, r.Args)
+		ev.Preview = t.Display.Preview(r.Args)
+		return ev
 	}
+	ev.Title = cmp.Or(t.Label, r.Tool)
+	ev.Preview = tool.ArgsPreview(r.Args)
 	return ev
 }
 

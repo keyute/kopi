@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/tool"
 )
 
 // reverseVideo is an SGR sequence that starts with reverse video.
@@ -108,7 +109,7 @@ func TestDragSelectsAcrossLinesAndCopies(t *testing.T) {
 
 	assert.Equal(t, []int{row, row + 1}, reversedRows(m))
 	assert.Contains(t, screen(m), "κ first", "the text is unchanged")
-	assertCopied(t, m, cmd, "first\n  sec")
+	assertCopied(t, m, cmd, "first\nsec")
 
 	press(m, tea.KeyPressMsg{Code: 'x', Text: "x"})
 	assert.Empty(t, reversedRows(m))
@@ -143,7 +144,7 @@ func TestDoubleAndTripleClickSelectWordAndLine(t *testing.T) {
 
 		time.Sleep(300 * time.Millisecond)
 		cmd := click()
-		assert.Equal(t, "κ alpha beta gamma", strings.TrimRight(m.sel.text(m.view().lines), " "))
+		assert.Equal(t, "alpha beta gamma", strings.TrimRight(m.sel.text(m.view().lines), " "))
 		runCopy(t, cmd)
 
 		time.Sleep(401 * time.Millisecond)
@@ -161,8 +162,8 @@ func TestDragAfterMultiClickExtendsByWholeUnits(t *testing.T) {
 	}{
 		{"words forwards", 2, 9, 0, 15, 0, "beta gamma"},
 		{"words backwards", 2, 9, 0, 3, 0, "alpha beta"},
-		{"lines forwards", 3, 4, 0, 5, 1, "κ alpha beta gamma\n  second"},
-		{"lines backwards", 3, 4, 1, 5, 0, "κ alpha beta gamma\n  second"},
+		{"lines forwards", 3, 4, 0, 5, 1, "alpha beta gamma\nsecond"},
+		{"lines backwards", 3, 4, 1, 5, 0, "alpha beta gamma\nsecond"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -245,7 +246,7 @@ func TestTranscriptDragStaysInTheTranscript(t *testing.T) {
 	assert.Equal(t, point{m.top() + last, 30}, m.sel.head, "clamped to the last transcript row")
 	assert.False(t, m.composer.ta.HasSelection())
 	assert.Equal(t, "draft", m.composer.value())
-	assertCopied(t, m, cmd, "κ first")
+	assertCopied(t, m, cmd, "first")
 }
 
 func TestComposerClickReturnsFocusFromBusyAgent(t *testing.T) {
@@ -331,9 +332,9 @@ func TestDialogPreviewRowsSelectAndCopy(t *testing.T) {
 		clicks, x, to int
 		want          string
 	}{
-		{"drag", 1, 2, 7, "- old"},
+		{"drag", 1, 2, 7, "old"},
 		{"double click", 2, 4, 4, "old"},
-		{"triple click", 3, 4, 4, "  - old"},
+		{"triple click", 3, 4, 4, "old"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := newTestModel(t, 60, 30)
@@ -361,7 +362,7 @@ func TestQueuedRowAndStatusLineCopy(t *testing.T) {
 	assert.True(t, m.sel.empty(), "the flash redraws the status line")
 
 	m.clip = &fakeClipboard{}
-	assertCopied(t, m, dragRow(m, 0, 3, rowOf(t, m, "❯ a")), "❯ a")
+	assertCopied(t, m, dragRow(m, 0, 3, rowOf(t, m, "❯ a")), "a")
 }
 
 func TestOneLiveSelection(t *testing.T) {
@@ -589,7 +590,8 @@ func TestWheelInvalidatesHeldFoldClickOnlyWhenViewportMoves(t *testing.T) {
 			m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 			if scrolls {
 				require.NotEqual(t, top, m.top())
-				assert.Equal(t, drag{}, m.drag)
+				assert.Equal(t, hit{}, m.drag.hit, "the click is cleared")
+				assert.Equal(t, regionTranscript, m.drag.region, "the drag goes on")
 			} else {
 				require.Equal(t, top, m.top())
 			}
@@ -1021,4 +1023,366 @@ func TestFoldClickKeepsHeldTopWhenDialogChangesGeometry(t *testing.T) {
 	releaseAt(m, 4, row)
 	assert.Equal(t, top, m.top())
 	assert.Contains(t, screen(m), "▾ Read 2 files")
+}
+
+// rowWith is the screen row that contains text.
+func rowWith(t *testing.T, m *model, text string) int {
+	t.Helper()
+	i := slices.IndexFunc(screen(m), func(r string) bool { return strings.Contains(r, text) })
+	require.GreaterOrEqual(t, i, 0, "%q is not on screen", text)
+	return i
+}
+
+// colOf is the cell where text starts on screen row y.
+func colOf(t *testing.T, m *model, y int, text string) int {
+	t.Helper()
+	i := strings.Index(screen(m)[y], text)
+	require.GreaterOrEqual(t, i, 0, "%q is not on row %d", text, y)
+	return ansi.StringWidth(screen(m)[y][:i])
+}
+
+// dragBetween presses at (x, y), moves to (toX, toY) and releases there.
+func dragBetween(m *model, x, y, toX, toY int) tea.Cmd {
+	pressAt(m, x, y)
+	moveTo(m, toX, toY)
+	return releaseAt(m, toX, toY)
+}
+
+const tableReply = "| name | value |\n|---|---|\n| a | 1 |\n| long cell text that wraps around | 2 |"
+
+func TestDragInATableCellCopiesItsText(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, event.TextDelta{Text: tableReply})
+	row := rowWith(t, m, "│ name")
+	x := colOf(t, m, row, "value")
+
+	cmd := dragBetween(m, x, row, x+5, row)
+
+	assertCopied(t, m, cmd, "value")
+	assert.Equal(t, []int{row}, reversedRows(m))
+}
+
+func TestDragInAShortCellStaysInIt(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, event.TextDelta{Text: tableReply})
+	row := rowWith(t, m, "│ long cell")
+	x := colOf(t, m, row, "2")
+
+	cmd := dragBetween(m, x, row, x+5, row+1)
+
+	assertCopied(t, m, cmd, "2")
+}
+
+func TestDragOutOfATableCellWidens(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, event.TextDelta{Text: tableReply})
+	row := rowWith(t, m, "│ long cell")
+	x := colOf(t, m, row, "2")
+
+	cmd := dragBetween(m, x+1, row, 3, rowWith(t, m, "│ a"))
+
+	assertCopied(t, m, cmd, "1\nlong cell text that wraps\t2")
+}
+
+func TestDragOverATableCopiesCellsTabSeparated(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, event.TextDelta{Text: tableReply})
+	top := rowWith(t, m, "┌")
+	bottom := rowWith(t, m, "└")
+
+	cmd := dragBetween(m, 0, top, 39, bottom)
+
+	assertCopied(t, m, cmd, "name\tvalue\na\t1\nlong cell text that wraps around\t2")
+	for _, r := range reversedRows(m) {
+		assert.NotContains(t, []int{top, bottom}, r, "no border is lit")
+	}
+}
+
+func TestDragAcrossAWrappedQuoteCopiesOneLine(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, event.TextDelta{Text: "> a quote that is long enough to wrap around the row"})
+	row := rowWith(t, m, "│ a quote")
+
+	cmd := dragBetween(m, 0, row, 39, row+1)
+
+	assertCopied(t, m, cmd, "a quote that is long enough to wrap around the row")
+}
+
+func TestDragOverANestedListKeepsItsIndent(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, event.TextDelta{Text: "- item that is long enough to wrap around\n  - nested\n\n    code"})
+	row := rowWith(t, m, "- item")
+
+	cmd := dragBetween(m, 0, row, 39, rowWith(t, m, "    code"))
+
+	assertCopied(t, m, cmd, "- item that is long enough to wrap around\n  - nested\n\n    code")
+}
+
+func TestDragOverAToolRowCopiesWithoutItsGutter(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Summary: "exit code 1", Output: "boom\nbang", Body: "boom\nbang"})
+	title := rowWith(t, m, "• a.go")
+
+	cmd := dragBetween(m, 0, title, 39, rowWith(t, m, "      bang"))
+
+	assertCopied(t, m, cmd, "a.go\nexit code 1\nboom\nbang")
+	lit := reverseVideo.FindStringIndex(strings.Split(m.View().Content, "\n")[title])
+	require.NotNil(t, lit)
+	assert.Equal(t, "• ", ansi.Strip(strings.Split(m.View().Content, "\n")[title][:lit[0]]), "the glyph is not lit")
+}
+
+func TestTripleClickTakesTheWholeLineAcrossWraps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 20, 30)
+		send(m, event.Notice{Text: "alpha beta gamma delta epsilon zeta"})
+		row := rowWith(t, m, "κ alpha beta gamma")
+		var cmd tea.Cmd
+		for range 3 {
+			pressAt(m, 9, row+1)
+			cmd = releaseAt(m, 9, row+1)
+		}
+
+		assertCopied(t, m, cmd, "alpha beta gamma delta epsilon zeta")
+	})
+}
+
+func TestWheelBelowAHeldDragDoesNotJumpBack(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	notices(m, 30)
+	send(m, editApproval())
+	pressAt(m, 2, 3)
+	held := m.top()
+	send(m, event.ApprovalEnded{Token: 1})
+	require.Less(t, m.maxOffset(), held, "the transcript grew under the drag")
+
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	assert.Equal(t, held, m.top())
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	assert.Equal(t, held-wheelStep, m.top())
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	assert.Equal(t, held-wheelStep, m.top(), "no further than where the view was")
+	releaseAt(m, 2, 3)
+	assert.True(t, m.view().follow)
+}
+
+func TestPressWheelDragSelectsFromThePress(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	notices(m, 30)
+	row := rowOf(t, m, "κ n25")
+	pressAt(m, 2, row)
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	require.Equal(t, regionTranscript, m.drag.region)
+
+	cmd := dragBetween(m, 2, row+wheelStep, 4, row+wheelStep)
+
+	assertCopied(t, m, cmd, "n2")
+}
+
+func TestWheelUnderAMovedDragExtendsItsHead(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	notices(m, 30)
+	row := rowOf(t, m, "κ n25")
+	pressAt(m, 2, row)
+	moveTo(m, 5, row)
+	anchor := m.sel.anchor
+
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+
+	assert.Equal(t, point{m.top() + row, 5}, m.sel.head, "the pointer is over a line three above")
+	assert.Equal(t, anchor, m.sel.anchor)
+}
+
+func TestRowAboveTickingKeepsASelection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 30)
+		send(m, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()}, event.Notice{Text: "below"})
+		time.Sleep(3 * time.Second)
+		m.Update(m.spinner.Tick())
+		row := rowOf(t, m, "κ below")
+		before := screen(m)
+		dragBetween(m, 2, row, 6, row)
+		require.Equal(t, []int{row}, reversedRows(m))
+
+		time.Sleep(time.Second)
+		m.Update(m.spinner.Tick())
+
+		assert.NotEqual(t, before, screen(m), "a row above changed")
+		assert.Equal(t, []int{row}, reversedRows(m))
+	})
+}
+
+func TestSelectionPastTheNewEndIsCleared(t *testing.T) {
+	m, _ := newTestModel(t, 40, 30)
+	send(m, event.Notice{Text: "first"})
+	m.sel, m.selIn = selection{anchor: point{40, 0}, head: point{41, 3}}, regionTranscript
+
+	m.relayout()
+
+	assert.True(t, m.sel.empty())
+}
+
+func TestDragOverTwoTablesKeepsThemApart(t *testing.T) {
+	m, _ := newTestModel(t, 40, 40)
+	send(m, event.TextDelta{Text: "- | a |\n  |---|\n  | 1 |\n- | b |\n  |---|\n  | 2 |"})
+	top := rowWith(t, m, "┌")
+
+	cmd := dragBetween(m, 0, top, 39, rowWith(t, m, "└")+10)
+
+	assertCopied(t, m, cmd, "a\n1\nb\n2")
+}
+
+func TestDragOverAnArgumentsPreviewCopiesValuesAndBlocksWithoutTheirFrame(t *testing.T) {
+	m, _ := newTestModel(t, 40, 30)
+	body := "a long body that wraps around it and goes on"
+	a := event.ApprovalRequested{Token: 1, CallID: "c1", Title: "github/create_issue", Preview: []tool.PreviewLine{
+		{Label: "title:", Text: "x"},
+		{Label: "body:", Text: body},
+		{Label: "notes:"},
+		{Depth: 1, Text: "line one"},
+		{Depth: 1, Text: "line two"},
+		{Label: "reviewers:"},
+		{Depth: 1, Label: "- login:", Text: "ann"},
+		{Depth: 2, Label: "role:", Text: "lead"},
+	}}
+	send(m, event.TurnStart{}, a)
+	title, bodyTop := rowWith(t, m, "title: x"), rowWith(t, m, "body: a long")
+	require.Greater(t, rowWith(t, m, "notes:")-bodyTop, 1, "the value wraps")
+
+	assertCopied(t, m, dragBetween(m, 0, title, 39, rowWith(t, m, "notes:")-1), "title: x\nbody: "+body)
+
+	one, two := rowWith(t, m, "│ line one"), rowWith(t, m, "│ line two")
+	assertCopied2 := func(cmd tea.Cmd, want string) {
+		t.Helper()
+		m.clip.(*fakeClipboard).written = nil
+		assertCopied(t, m, cmd, want)
+	}
+	assertCopied2(dragBetween(m, 0, one, 39, two), "line one\nline two")
+
+	login, role := rowWith(t, m, "- login: ann"), rowWith(t, m, "role: lead")
+	assertCopied2(dragBetween(m, 0, login, 39, role), "  - login: ann\n    role: lead")
+}
+
+func TestDragOverTwoOptionRowsCopiesTheirLabels(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	send(m, event.TurnStart{}, editApproval())
+	first, second := rowOf(t, m, "❭ 1. Yes"), rowOf(t, m, "  2. Yes, allow all edits this session")
+
+	cmd := dragBetween(m, 0, first, 59, second)
+
+	assertCopied(t, m, cmd, "1. Yes\n2. Yes, allow all edits this session")
+}
+
+func TestDragOverABtwTableCopiesCellsTabSeparated(t *testing.T) {
+	m, _ := newTestModel(t, 40, 60)
+	asked(m, 1, "q")
+	send(m, event.SideQuestionEnded{ID: 1, Answer: "| name | value |\n|---|---|\n| a | 1 |"})
+	top, bottom := rowWith(t, m, "┌"), rowWith(t, m, "└")
+
+	cmd := dragBetween(m, 0, top, 39, bottom)
+
+	assertCopied(t, m, cmd, "name\tvalue\na\t1")
+}
+
+func TestDragInABtwTableCellCopiesItsText(t *testing.T) {
+	m, _ := newTestModel(t, 40, 60)
+	asked(m, 1, "q")
+	send(m, event.SideQuestionEnded{ID: 1, Answer: "| name | value |\n|---|---|\n| a | 1 |"})
+	row := rowWith(t, m, "│ name")
+	x := colOf(t, m, row, "value")
+
+	cmd := dragBetween(m, x, row, x+5, row)
+
+	assertCopied(t, m, cmd, "value")
+}
+
+// openPreviewQuestion shows a question whose first option has a code preview
+// beside the options. It returns the screen row and column of the box's top
+// left frame cell.
+func openPreviewQuestion(t *testing.T) (m *model, top, left int) {
+	t.Helper()
+	m, _ = openQuestion(t, previewQuestion("```go\nfunc main() {\n  run()\n}\n```")...)
+	top = rowWith(t, m, "┌")
+	return m, top, colOf(t, m, top, "┌")
+}
+
+func TestDragInAPreviewBesideTheOptionsCopiesOnlyThePreview(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, left+2, top+1, left+16, top+3)
+
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+	assert.Equal(t, regionPane, m.selIn)
+	assert.Equal(t, []int{top + 1, top + 2, top + 3}, reversedRows(m))
+}
+
+func TestDragOverTheOptionsBesideAPreviewCopiesOnlyTheLabels(t *testing.T) {
+	m, top, _ := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, 0, top, 69, top+3)
+
+	assertCopied(t, m, cmd, "1. Postgres\nabout Postgres\n2. SQLite\nabout SQLite")
+	assert.Equal(t, regionRows, m.selIn)
+}
+
+func TestDragFromAPreviewOutOfItStaysInIt(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, left+4, top+1, 0, top+1)
+	assertCopied(t, m, cmd, "fu")
+
+	m.clip = &fakeClipboard{}
+	cmd = dragBetween(m, left+2, top+1, left+2, top+20)
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+}
+
+func TestPressInAPreviewOnTheCustomFieldRowSelectsThePreview(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+	field := rowWith(t, m, "Type something.")
+	require.GreaterOrEqual(t, field, top)
+	require.LessOrEqual(t, field, top+4, "the field's row is within the box's rows")
+	d := questionOf(m).current()
+
+	pressAt(m, left+2, field)
+
+	assert.Equal(t, regionPane, m.drag.region)
+	assert.Zero(t, d.sel, "the dialog's selection stays")
+	cmd := dragBetween(m, left+2, field, left+2, top+1)
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+	assert.Zero(t, d.sel)
+}
+
+func TestPressOnAPreviewsFrameThenDragSelectsItsText(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	cmd := dragBetween(m, left, top+1, left+16, top+3)
+
+	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
+}
+
+func TestPressBetweenTheOptionsAndAPreviewIsNotInIt(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	pressAt(m, left-1, top+1)
+
+	assert.Equal(t, regionRows, m.drag.region)
+}
+
+func TestDoubleClickAWordInAPreviewCopiesIt(t *testing.T) {
+	m, top, left := openPreviewQuestion(t)
+
+	pressAt(m, left+3, top+1)
+	releaseAt(m, left+3, top+1)
+	cmd := dragRow(m, left+3, left+3, top+1)
+
+	assertCopied(t, m, cmd, "func")
+}
+
+func TestDragOverAnApprovalsThreeOptionRowsCopiesTheLabelsAndTheFieldsText(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	send(m, event.TurnStart{}, editApproval())
+	first, third := rowOf(t, m, "❭ 1. Yes"), rowWith(t, m, "3. No")
+
+	cmd := dragBetween(m, 0, first, 59, third)
+
+	assertCopied(t, m, cmd, "1. Yes\n2. Yes, allow all edits this session\n3. No  What should change?")
 }

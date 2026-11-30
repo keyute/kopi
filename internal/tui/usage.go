@@ -21,7 +21,7 @@ type usageDialog struct {
 	u  app.Usage
 	// body is u as rows for bodyWidth and bodyTheme, kept across renders;
 	// expired is the answer about the cache's lifetime it was built with.
-	body      []string
+	body      []line
 	bodyWidth int
 	bodyTheme theme
 	expired   bool
@@ -79,7 +79,7 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 	now := time.Now()
 	expired := !u.u.Cache.Expires.IsZero() && !now.Before(u.u.Cache.Expires)
 	if u.bodyWidth != width || u.bodyTheme != th || u.expired != expired {
-		u.body, u.bodyWidth, u.bodyTheme, u.expired = usageBody(u.u, width-2, th, now), width, th, expired
+		u.body, u.bodyWidth, u.bodyTheme, u.expired = plain(usageBody(u.u, width-2, th, now)), width, th, expired
 	}
 	u.d.body, u.d.hints = u.body, []string{binding(u.km.dismiss, "close")}
 	return u.d

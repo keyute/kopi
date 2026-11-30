@@ -442,7 +442,7 @@ func TestTasksListBulletsFollowTheStatus(t *testing.T) {
 		th := m.th
 		for i, want := range []string{fg(th.muted).Render("•"), fg(th.error).Render("•"), fg(th.warning).Render("•"), fg(th.success).Render("•")} {
 			drawn := tasksOf(m).d.options[i].drawn
-			assert.Contains(t, drawn[len(drawn)-1], "  "+want+" ", "option %d", i)
+			assert.Contains(t, drawn[len(drawn)-1].text, "  "+want+" ", "option %d", i)
 		}
 		assert.Equal(t, listRow(false, "yes", "stopped · 0s", 60), dialogRows(t, m)[6])
 	})

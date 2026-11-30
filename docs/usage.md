@@ -237,6 +237,9 @@ A command is a shaded block: `!` and the command, a status line, then the newest
 
 - Click a folded group, or a row that [opens](#transcript), on its title or `↳` line to open or close it.
 - Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line; dragging after either extends by words or lines.
+- A transcript drag copies the text without the bullets, quote bars, table rules and the columns a row's body sits in. A wrapped row is one line, and a list item's and code's own indentation is kept. Triple-click takes the whole line across its wraps.
+- A drag inside one table cell stays in that cell. A drag across cells copies them separated by tabs, one table row per line.
+- A drag in a dialog or over queued input copies the text without Kopi's frame: the gutter, the cursor mark, a diff's sign column, the bar beside a multi-line argument and a preview's box. A preview beside a question's options is selected on its own. The status line, the agent and workflow rows, the menu and the working row are copied as drawn. There is no rectangle selection of cells, and markdown marks (backticks, `**`) are not restored; [`/copy`](#copy) gives the reply's source.
 - While you hold a drag in the transcript, it holds still until you let go, press a key or switch away from the terminal; the rows below it do not hold.
 - The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
 

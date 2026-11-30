@@ -2,9 +2,11 @@ package tui
 
 import (
 	"slices"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
@@ -104,40 +106,96 @@ func (a *approvalDialog) seen(_ *model, msg tea.Msg) bool {
 	return !ended || ev.Token != a.req.Token
 }
 
-// approvalPreview is the shown approval's preview rendered by previewRows for
+// approvalPreview is the shown approval's preview rendered by previewLines for
 // width and th, kept across renders.
 type approvalPreview struct {
-	rows  []string
+	rows  []line
 	width int
 	th    theme
 }
 
-func (p *approvalPreview) lines(preview []tool.PreviewLine, width int, th theme) []string {
+func (p *approvalPreview) lines(preview []tool.PreviewLine, width int, th theme) []line {
 	if p.rows == nil || p.width != width || p.th != th {
-		p.rows, p.width, p.th = previewRows(preview, width, th), width, th
+		p.rows, p.width, p.th = previewLines(preview, width, th), width, th
 	}
 	return p.rows
 }
 
-// previewRows draws a preview flush left in the muted colour; when any line is
+// previewLines draws a preview flush left in the muted colour; when any line is
 // added or removed, each line takes a sign column instead: "+ " and "- " in
-// the success and error colours, two spaces and dim for context.
-func previewRows(preview []tool.PreviewLine, width int, th theme) []string {
+// the success and error colours, two spaces and dim for context. The sign
+// column is decoration. A line with a label, or nested in one, is an argument:
+// see labelledLines and blockLines.
+func previewLines(preview []tool.PreviewLine, width int, th theme) []line {
 	signed := slices.ContainsFunc(preview, func(l tool.PreviewLine) bool { return l.Kind != tool.Context })
-	rows := make([]string, 0, len(preview))
+	rows := make([]line, 0, len(preview))
 	for _, l := range preview {
 		switch {
+		case l.Label != "":
+			rows = append(rows, labelledLines(l, width, th)...)
+		case l.Depth > 0 && width >= blockBarWidth+2:
+			rows = append(rows, blockLines(l, width, th)...)
 		case !signed:
-			for _, s := range wrap(l.Text, width) {
-				rows = append(rows, fg(th.muted).Render(s))
+			for _, r := range wrapLines(l.Text, width) {
+				r.text = fg(th.muted).Render(r.text)
+				rows = append(rows, r)
 			}
 		case l.Kind == tool.Removed:
-			rows = append(rows, hang("- ", fg(th.error), l.Text, fg(th.error), width)...)
+			rows = append(rows, hangLines("- ", fg(th.error), l.Text, fg(th.error), width)...)
 		case l.Kind == tool.Added:
-			rows = append(rows, hang("+ ", fg(th.success), l.Text, fg(th.success), width)...)
+			rows = append(rows, hangLines("+ ", fg(th.success), l.Text, fg(th.success), width)...)
 		default:
-			rows = append(rows, hang("  ", fg(th.dim), l.Text, fg(th.dim), width)...)
+			rows = append(rows, hangLines("  ", fg(th.dim), l.Text, fg(th.dim), width)...)
 		}
 	}
 	return rows
+}
+
+// blockBar is drawn before every row of a line of a multi-line value.
+const (
+	blockBar      = "│ "
+	blockBarWidth = 2
+)
+
+// styled is rows with their text drawn in st; an empty row stays empty, which
+// prefixed relies on.
+func styled(rows []line, st lipgloss.Style) []line {
+	for i := range rows {
+		if rows[i].text != "" {
+			rows[i].text = st.Render(rows[i].text)
+		}
+	}
+	return rows
+}
+
+// labelledLines draws an argument: its label in the text colour at its depth's
+// indent, then its value in the muted colour, a wrapped row hanging under the
+// value's first cell. The indent and the label are text on the first row. When
+// the indent and label would take more than half the row, the label wraps on
+// rows of its own and the value follows below it.
+func labelledLines(l tool.PreviewLine, width int, th theme) []line {
+	indent := max(0, min(l.Depth*step, width/2, width-2))
+	label := oneLine(l.Label)
+	lead := strings.Repeat(" ", indent) + label + " "
+	if lw := lipgloss.Width(lead); lw <= width/2 && width-lw >= 2 {
+		value := styled(wrapLines(l.Text, width-lw), fg(th.muted))
+		return prefixed(fg(th.text), lead, strings.Repeat(" ", lw), value, true)
+	}
+	hang := max(0, min(step, width-indent-2))
+	rows := styled(wrapLines(label, width-indent-hang), fg(th.text))
+	out := prefixed(fg(th.text), strings.Repeat(" ", indent), strings.Repeat(" ", indent+hang), rows, true)
+	if l.Text == "" {
+		return out
+	}
+	col := max(0, min(indent+step, width-2))
+	value := styled(wrapLines(l.Text, width-col), fg(th.muted))
+	return append(out, prefixed(fg(th.muted), strings.Repeat(" ", col), strings.Repeat(" ", col), value, false)...)
+}
+
+// blockLines draws a line of a multi-line value behind a bar, under its depth's
+// indent. The indent and the bar are decoration.
+func blockLines(l tool.PreviewLine, width int, th theme) []line {
+	lead := strings.Repeat(" ", max(0, min(l.Depth*step, width/2, width-blockBarWidth-2))) + blockBar
+	rows := styled(wrapLines(l.Text, width-lipgloss.Width(lead)), fg(th.muted))
+	return prefixed(fg(th.dim), lead, lead, rows, false)
 }

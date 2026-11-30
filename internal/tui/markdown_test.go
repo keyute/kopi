@@ -6,16 +6,21 @@ import (
 	"html"
 	"image/color"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/yuin/goldmark/ast"
+	east "github.com/yuin/goldmark/extension/ast"
+	gmtext "github.com/yuin/goldmark/text"
 
 	"github.com/keyute/kopi/internal/event"
 )
@@ -29,11 +34,17 @@ func stripped(ls []string) []string {
 }
 
 func renderMarkdown(text string, width int) []string {
-	return stripped(newMarkdown(width, mocha()).lines("k", text))
+	return stripped(texts(newMarkdown(width, mocha()).rows("k", text)))
 }
 
 func TestMarkdownHeadingAndParagraphAtEdge(t *testing.T) {
 	assert.Equal(t, []string{"Title", "", "Some text."}, renderMarkdown("## Title\n\nSome text.\n", 40))
+}
+
+func TestMarkdownSelectionInWrappedCellStaysInIt(t *testing.T) {
+	rows := newMarkdown(30, mocha()).rows("k", "| name | note |\n|---|---|\n| one two three four five six seven eight nine | zz |\n| b | y |\n")
+	got := selection{point{3, 6}, point{4, 20}}.text(rows)
+	assert.Equal(t, "two three four five six seven", got)
 }
 
 func TestMarkdownListUsesDash(t *testing.T) {
@@ -57,7 +68,7 @@ func TestMarkdownANSIThemesUsePaletteColors(t *testing.T) {
 				{"fenced code", "```go\nfunc main() {}\n```", "func main() {}", "(?:3[0-7]|9[0-7])"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					lines := newMarkdown(80, builtinThemes[name]()).lines("k", tc.source)
+					lines := texts(newMarkdown(80, builtinThemes[name]()).rows("k", tc.source))
 					got := strings.Join(lines, "\n")
 					assert.Equal(t, tc.visible, ansi.Strip(got))
 					assert.Regexp(t, `\x1b\[(?:[0-9]+;)*`+tc.palette+`(?:;[0-9]+)*m`, got)
@@ -70,17 +81,17 @@ func TestMarkdownANSIThemesUsePaletteColors(t *testing.T) {
 
 func TestMarkdownBodyTextUsesThemeText(t *testing.T) {
 	r, g, b, _ := mocha().text.RGBA()
-	got := strings.Join(newMarkdown(80, mocha()).lines("k", "Some text."), "\n")
+	got := strings.Join(texts(newMarkdown(80, mocha()).rows("k", "Some text.")), "\n")
 	assert.Equal(t, "Some text.", ansi.Strip(got))
 	assert.Contains(t, got, fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r>>8, g>>8, b>>8))
 
-	got = strings.Join(newMarkdown(80, builtinThemes["ansi-dark"]()).lines("k", "Some text."), "\n")
+	got = strings.Join(texts(newMarkdown(80, builtinThemes["ansi-dark"]()).rows("k", "Some text.")), "\n")
 	assert.Equal(t, "Some text.", got)
 }
 
 func TestMarkdownLinesCarryNoPaddingEscapes(t *testing.T) {
 	const text = "Some text.\n\n- item one\n\n> quote"
-	got := newMarkdown(200, mocha()).lines("k", text)
+	got := texts(newMarkdown(200, mocha()).rows("k", text))
 
 	require.Equal(t, []string{"Some text.", "", "- item one", "", "│ quote"}, stripped(got))
 	assert.Equal(t, "", got[1])
@@ -107,16 +118,16 @@ func TestMarkdownReferenceLinksAcrossBlankLines(t *testing.T) {
 func TestMarkdownStreamingReferenceDefinitionResolvesEarlierLink(t *testing.T) {
 	md := newMarkdown(80, mocha())
 	text := "Read [the docs][docs].\n\nAnother paragraph."
-	got := strings.Join(stripped(md.lines("k", text)), "\n")
+	got := strings.Join(stripped(texts(md.rows("k", text))), "\n")
 	assert.Contains(t, got, "[the docs][docs]")
 
 	text += "\n\n[docs]: https://example.com/docs"
-	got = strings.Join(stripped(md.lines("k", text)), "\n")
+	got = strings.Join(stripped(texts(md.rows("k", text))), "\n")
 
 	assert.Contains(t, got, "Read the docs")
 	assert.Contains(t, got, "https://example.com/docs")
 	assert.NotContains(t, got, "[docs]")
-	assert.Equal(t, renderMarkdown(text, 80), stripped(md.lines("k", text)))
+	assert.Equal(t, renderMarkdown(text, 80), stripped(texts(md.rows("k", text))))
 }
 
 func TestMarkdownFenceIsVerbatim(t *testing.T) {
@@ -132,10 +143,10 @@ func TestMarkdownStreamingEndsLikeWholeRender(t *testing.T) {
 	var got []string
 	for _, r := range streamDoc {
 		text += string(r)
-		got = md.lines("k", text)
+		got = texts(md.rows("k", text))
 	}
 
-	assert.Equal(t, newMarkdown(40, mocha()).lines("k", streamDoc), got)
+	assert.Equal(t, texts(newMarkdown(40, mocha()).rows("k", streamDoc)), got)
 }
 
 const streamTrickyDoc = " Results:\n| a | b |\n|---|---|\n| 1 | 2 |\n\nSee [docs][r].\n\n> quoted [q][r]\n>\n> [r]: http://example.com/long/path\n\n[r]: http://example.com/long/path\n\nTail."
@@ -146,19 +157,19 @@ func TestMarkdownStreamingTableAndDefinitionsEndLikeWholeRender(t *testing.T) {
 	var got []string
 	for _, r := range streamTrickyDoc {
 		text += string(r)
-		got = md.lines("k", text)
+		got = texts(md.rows("k", text))
 	}
 
-	assert.Equal(t, newMarkdown(40, mocha()).lines("k", streamTrickyDoc), got)
+	assert.Equal(t, texts(newMarkdown(40, mocha()).rows("k", streamTrickyDoc)), got)
 	assert.Contains(t, strings.Join(stripped(got), "\n"), "See docs (http://example.com/long/path).")
 }
 
 func TestMarkdownReplacedTextIsDrawnAfresh(t *testing.T) {
 	md := newMarkdown(40, mocha())
-	md.lines("k", "> # H\n> text")
+	md.rows("k", "> # H\n> text")
 
 	replaced := "> # H\n>\n> text"
-	assert.Equal(t, renderMarkdown(replaced, 40), stripped(md.lines("k", replaced)))
+	assert.Equal(t, renderMarkdown(replaced, 40), stripped(texts(md.rows("k", replaced))))
 }
 
 func TestMarkdownTableDirectlyAfterParagraphDraws(t *testing.T) {
@@ -205,35 +216,35 @@ func TestMarkdownHTMLBlockKeepsItsClosingLine(t *testing.T) {
 
 func TestMarkdownDeltaRerendersOnlyLastChunk(t *testing.T) {
 	md := newMarkdown(40, mocha())
-	md.lines("k", "one\n\ntwo\n\nthr")
+	md.rows("k", "one\n\ntwo\n\nthr")
 	before := md.renders
 
-	md.lines("k", "one\n\ntwo\n\nthree")
+	md.rows("k", "one\n\ntwo\n\nthree")
 
 	assert.Equal(t, 1, md.renders-before)
 }
 
 func TestMarkdownReusesListsAndOpenFences(t *testing.T) {
 	md := newMarkdown(40, mocha())
-	md.lines("k", "- a\n- b\n\npa")
+	md.rows("k", "- a\n- b\n\npa")
 	before := md.renders
 
-	md.lines("k", "- a\n- b\n\npar")
+	md.rows("k", "- a\n- b\n\npar")
 
 	assert.Equal(t, 1, md.renders-before)
 	assert.Equal(t, []string{"code", "", "more"}, renderMarkdown("```\ncode\n\nmore", 40))
 
-	md.lines("k", "- a\n\n```\ncode")
+	md.rows("k", "- a\n\n```\ncode")
 	before = md.renders
 
-	md.lines("k", "- a\n\n```\ncode\nmo")
+	md.rows("k", "- a\n\n```\ncode\nmo")
 
 	assert.Equal(t, 1, md.renders-before)
 }
 
 func TestMarkdownInlineStylesEmitTheirSGRCode(t *testing.T) {
 	for src, code := range map[string]string{"**b**": "1", "*i*": "3", "~~s~~": "9"} {
-		got := newMarkdown(40, mocha()).lines("k", src)
+		got := texts(newMarkdown(40, mocha()).rows("k", src))
 		require.Len(t, got, 1)
 		assert.Regexp(t, `\x1b\[(?:[0-9]+;)*`+code+`(?:;[0-9]+)*m`, got[0], src)
 	}
@@ -258,7 +269,7 @@ func TestAssistantMarkdownReflowsOnWidthAndTheme(t *testing.T) {
 }
 
 func TestMarkdownWrapsLongCodeLines(t *testing.T) {
-	ls := newMarkdown(10, mocha()).lines("k", "```\n"+strings.Repeat("x", 25)+"\n```")
+	ls := texts(newMarkdown(10, mocha()).rows("k", "```\n"+strings.Repeat("x", 25)+"\n```"))
 	require.Len(t, ls, 3)
 	for _, l := range ls {
 		assert.LessOrEqual(t, ansi.StringWidth(l), 10)
@@ -269,15 +280,15 @@ func TestMarkdownCodeBlocksUseCodeColourForPlainText(t *testing.T) {
 	r, g, b, _ := mocha().code.RGBA()
 	truecolor := fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r>>8, g>>8, b>>8)
 	for _, src := range []string{"```\n! gcloud auth login\n```", "```sh\n! gcloud auth login\n```"} {
-		got := strings.Join(newMarkdown(80, mocha()).lines("k", src), "\n")
+		got := strings.Join(texts(newMarkdown(80, mocha()).rows("k", src)), "\n")
 		assert.Equal(t, "! gcloud auth login", ansi.Strip(got))
 		assert.Contains(t, got, truecolor, src)
 	}
 
-	got := strings.Join(newMarkdown(80, builtinThemes["ansi-dark"]()).lines("k", "```\nplain\n```"), "\n")
+	got := strings.Join(texts(newMarkdown(80, builtinThemes["ansi-dark"]()).rows("k", "```\nplain\n```")), "\n")
 	assert.Regexp(t, `\x1b\[(?:[0-9]+;)*36(?:;[0-9]+)*m`, got)
 
-	got = strings.Join(newMarkdown(80, mocha()).lines("k", "```go\nfunc main() {}\n```"), "\n")
+	got = strings.Join(texts(newMarkdown(80, mocha()).rows("k", "```go\nfunc main() {}\n```")), "\n")
 	assert.Equal(t, "func main() {}", ansi.Strip(got))
 	assert.NotContains(t, strings.SplitN(got, "func", 2)[0], truecolor, "a keyword keeps the style's colour")
 }
@@ -327,7 +338,7 @@ func TestMarkdownTextHoldingThePrivateUseRuneIsNotAltered(t *testing.T) {
 }
 
 func TestMarkdownMultiLineCommentKeepsItsColourOnEachRow(t *testing.T) {
-	got := newMarkdown(40, mocha()).lines("k", "```go\n/* one\ntwo */\n```")
+	got := texts(newMarkdown(40, mocha()).rows("k", "```go\n/* one\ntwo */\n```"))
 	require.Len(t, got, 2)
 	for _, l := range got {
 		assert.Regexp(t, `^\x1b\[[0-9;]*m`, l)
@@ -335,7 +346,7 @@ func TestMarkdownMultiLineCommentKeepsItsColourOnEachRow(t *testing.T) {
 }
 
 func TestMarkdownCutRowsCarryTheirStyle(t *testing.T) {
-	got := newMarkdown(10, mocha()).lines("k", "```go\n// "+strings.Repeat("comment ", 6)+"\n```")
+	got := texts(newMarkdown(10, mocha()).rows("k", "```go\n// "+strings.Repeat("comment ", 6)+"\n```"))
 	require.Greater(t, len(got), 1)
 	for _, l := range got {
 		assert.Regexp(t, `^\x1b\[[0-9;]*m`, l)
@@ -387,7 +398,7 @@ func TestMarkdownLinksDrawOnceWithTheirTarget(t *testing.T) {
 		{"email autolink", "<me@e.com>", "me@e.com", "mailto:me@e.com"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := newMarkdown(60, mocha()).lines("k", tc.src)
+			got := texts(newMarkdown(60, mocha()).rows("k", tc.src))
 			require.Len(t, got, 1)
 			assert.Equal(t, tc.want, ansi.Strip(got[0]))
 			assert.Contains(t, got[0], "\x1b]8;;"+tc.target)
@@ -403,12 +414,12 @@ func TestMarkdownWideTableFitsTheWidthInsideAList(t *testing.T) {
 }
 
 func TestMarkdownGruvboxDiffLinesAreNotDrawnInThePageColour(t *testing.T) {
-	got := newMarkdown(40, builtinThemes["gruvbox-dark"]()).lines("k", "```diff\n-old\n+new\n```")
+	got := texts(newMarkdown(40, builtinThemes["gruvbox-dark"]()).rows("k", "```diff\n-old\n+new\n```"))
 	require.Len(t, got, 2)
 	assert.Contains(t, got[0], "\x1b[38;2;251;73;52m-old")
 	assert.Contains(t, got[1], "\x1b[38;2;184;187;38m+new")
 
-	got = newMarkdown(40, mocha()).lines("k", "```diff\n-old\n+new\n```")
+	got = texts(newMarkdown(40, mocha()).rows("k", "```diff\n-old\n+new\n```"))
 	assert.Contains(t, got[0], "\x1b[38;2;243;139;168m-old")
 	assert.Contains(t, got[1], "\x1b[38;2;166;227;161m+new")
 }
@@ -431,7 +442,7 @@ func TestMarkdownCodeWithoutAKnownLanguageUsesTheCodeColour(t *testing.T) {
 	truecolor := fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r>>8, g>>8, b>>8)
 	for _, src := range []string{"```\nx := 1\n```", "```nosuchlanguage\nx := 1\n```"} {
 		for range 2 {
-			got := newMarkdown(40, mocha()).lines("k", src)
+			got := texts(newMarkdown(40, mocha()).rows("k", src))
 			require.Len(t, got, 1)
 			assert.Contains(t, got[0], truecolor, src)
 		}
@@ -456,7 +467,7 @@ func TestMarkdownParagraphNewlineIsARowBreak(t *testing.T) {
 func TestMarkdownTableHeaderIsBold(t *testing.T) {
 	const src = "| aa bb | x |\n|---|---|\n| cc dd | y |"
 	for _, width := range []int{40, 10} {
-		got := newMarkdown(width, mocha()).lines("k", src)
+		got := texts(newMarkdown(width, mocha()).rows("k", src))
 		var head, cell string
 		for _, l := range got {
 			if strings.Contains(l, "aa") {
@@ -480,7 +491,7 @@ func TestMarkdownNarrowingKeepsAColumnsLongestWord(t *testing.T) {
 
 func TestMarkdownLinkIsItsTextAndThenItsURLInDim(t *testing.T) {
 	th := mocha()
-	got := newMarkdown(60, th).lines("k", "[a](https://e.com)")
+	got := texts(newMarkdown(60, th).rows("k", "[a](https://e.com)"))
 	require.Len(t, got, 1)
 	assert.Equal(t, "a (https://e.com)", ansi.Strip(got[0]))
 	r, g, b, _ := th.dim.RGBA()
@@ -496,21 +507,21 @@ func TestMarkdownQuoteBreakAndTableBordersHaveTheirColours(t *testing.T) {
 		r, g, b, _ := c.RGBA()
 		return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r>>8, g>>8, b>>8)
 	}
-	quote := newMarkdown(40, th).lines("k", "> quoted")
+	quote := texts(newMarkdown(40, th).rows("k", "> quoted"))
 	require.Len(t, quote, 1)
 	assert.Contains(t, quote[0], seq(th.muted)+"quoted")
 
-	rule := newMarkdown(40, th).lines("k", "---")
+	rule := texts(newMarkdown(40, th).rows("k", "---"))
 	require.Len(t, rule, 1)
 	assert.Contains(t, rule[0], seq(th.dim)+"─")
 
-	for _, row := range newMarkdown(40, th).lines("k", "| a |\n|---|\n| 1 |") {
+	for _, row := range texts(newMarkdown(40, th).rows("k", "| a |\n|---|\n| 1 |")) {
 		assert.Contains(t, row, seq(th.dim))
 	}
 }
 
 func TestMarkdownHeadingLevelsDifferInSGR(t *testing.T) {
-	got := newMarkdown(40, mocha()).lines("k", "# a b\n\n## c d\n\n### e f")
+	got := texts(newMarkdown(40, mocha()).rows("k", "# a b\n\n## c d\n\n### e f"))
 	require.Len(t, got, 5)
 	h, tx := "38;2;250;179;135", "38;2;205;214;244"
 	assert.Equal(t, "\x1b[1;4;"+h+";4ma\x1b[m\x1b["+h+";4m \x1b[m\x1b[1;4;"+h+";4mb\x1b[m", got[0])
@@ -584,9 +595,12 @@ func TestMarkdownProperties(t *testing.T) {
 		want := runeCounts(text)
 		// A wrapped table's cells interleave, so a table's runes are only counted.
 		ordered := !strings.Contains(buf.String(), "<table>")
+		cells := tableCells(src)
+		boxed := strings.ContainsAny(src, boxGlyphs)
 
 		for width := 1; width <= 120; width++ {
-			rows := newMarkdown(width, th).lines("k", src)
+			marked := newMarkdown(width, th).rows("k", src)
+			rows := texts(marked)
 			for _, r := range rows {
 				if ansi.StringWidth(r) > rowLimit(width, r) {
 					require.FailNowf(t, "row too wide", "width %d for %q: %q", width, src, ansi.Strip(r))
@@ -604,17 +618,83 @@ func TestMarkdownProperties(t *testing.T) {
 				}
 			}
 
+			var inSpans []string
+			for r, row := range marked {
+				w, end := ansi.StringWidth(row.text), 0
+				for _, s := range row.spans {
+					require.True(t, end <= s.from && s.from <= s.to && s.to <= w, "span %v out of place in row %d (width %d) at width %d for %q: %q", s, r, w, width, src, ansi.Strip(row.text))
+					end = s.to
+					inSpans = append(inSpans, ansi.Strip(ansi.Cut(row.text, s.from, s.to)))
+				}
+			}
+			held := squashSpace(strings.Join(inSpans, "\n"))
+			if ordered && !inOrder(text, held) {
+				require.FailNowf(t, "spans out of order", "at width %d for %q: %q", width, src, held)
+			}
+			for r, n := range want {
+				if runeCounts(held)[r] < n {
+					require.FailNowf(t, "text outside the spans", "rune %q at width %d for %q", r, width, src)
+				}
+			}
+			all := selection{anchor: point{0, 0}, head: point{len(marked) - 1, ansi.StringWidth(marked[len(marked)-1].text)}}
+			copied := squashSpace(all.text(marked))
+			for r, n := range want {
+				if runeCounts(copied)[r] < n {
+					require.FailNowf(t, "text missing from the copy", "rune %q at width %d for %q", r, width, src)
+				}
+			}
+			if !boxed {
+				require.False(t, strings.ContainsAny(copied, boxGlyphs), "a rule or a bar is copied at width %d for %q: %q", width, src, copied)
+				require.False(t, strings.ContainsAny(held, boxGlyphs), "a rule or a bar is in a span at width %d for %q: %q", width, src, held)
+			}
+			inCells := cellTexts(marked)
+			if !boxed && slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(ansi.Strip(r), "┌") }) {
+				require.NotEmpty(t, inCells, "a drawn table has no cell spans at width %d for %q", width, src)
+			}
+			if len(inCells) > 0 {
+				for c, want := range cells {
+					require.Equal(t, want, strings.Join(strings.Fields(inCells[c]), " "), "cell %v at width %d for %q", c, width, src)
+				}
+			}
+
 			if width != 80 && width != 24 {
 				continue
 			}
 			md := newMarkdown(width, th)
-			var streamed []string
+			var streamed []line
 			for i := range len(src) + 1 {
-				streamed = md.lines("k", src[:i])
+				streamed = md.rows("k", src[:i])
 			}
-			require.Equal(t, rows, streamed, "streamed reply differs at width %d for %q", width, src)
+			require.Equal(t, marked, streamed, "streamed reply differs at width %d for %q", width, src)
 		}
 	}
+}
+
+const boxGlyphs = "│┌┬┐├┼┤└┴┘─"
+
+// tableCells is the text of each cell of the one table in src, by position, as
+// the reply draws it.
+func tableCells(src string) map[cell]string {
+	text := []byte(clean(src))
+	doc := markdownEngine.Parser().Parse(gmtext.NewReader(text))
+	md := newMarkdown(80, mocha())
+	out := map[cell]string{}
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || (n.Kind() != east.KindTableHeader && n.Kind() != east.KindTableRow) {
+			return ast.WalkContinue, nil
+		}
+		r := 1
+		for p := n.PreviousSibling(); p != nil; p = p.PreviousSibling() {
+			r++
+		}
+		c := 0
+		for td := n.FirstChild(); td != nil; td = td.NextSibling() {
+			c++
+			out[cell{r, c}] = strings.Join(strings.Fields(ansi.Strip(md.inline(td, text, lipgloss.NewStyle()))), " ")
+		}
+		return ast.WalkSkipChildren, nil
+	})
+	return out
 }
 
 // rowLimit is width, except that at width 1 a rune of two columns cannot be split.
@@ -638,7 +718,7 @@ func FuzzMarkdown(f *testing.F) {
 			return
 		}
 		width := int(w%100) + 1
-		rows := newMarkdown(width, mocha()).lines("k", src)
+		rows := texts(newMarkdown(width, mocha()).rows("k", src))
 		for _, r := range rows {
 			require.LessOrEqual(t, ansi.StringWidth(r), rowLimit(width, r), "row %q", ansi.Strip(r))
 		}
@@ -654,7 +734,7 @@ func FuzzMarkdown(f *testing.F) {
 		md := newMarkdown(width, mocha())
 		var streamed []string
 		for i := range len(src) + 1 {
-			streamed = md.lines("k", src[:i])
+			streamed = texts(md.rows("k", src[:i]))
 		}
 		require.Equal(t, rows, streamed, "streamed reply differs")
 	})
@@ -671,4 +751,117 @@ func TestCodeBlocks(t *testing.T) {
 	assert.Empty(t, codeBlocks("no code `inline`"))
 	assert.Equal(t, []codeBlock{{"", "first\r\n\r\nsecond"}}, codeBlocks("```\r\nfirst\r\n\r\nsecond\r\n```\r\n"))
 	assert.Empty(t, codeBlocks("```\r\n\r\n```\r\n"))
+}
+
+// cellTexts is the text under the spans of each table cell, put together by
+// their joins.
+func cellTexts(rows []line) map[cell]string {
+	out := map[cell]string{}
+	started := map[cell]bool{}
+	for _, r := range rows {
+		for _, s := range r.spans {
+			if s.cell == (cell{}) {
+				continue
+			}
+			switch {
+			case s.join == joinSpace:
+				out[s.cell] += " "
+			case s.join == joinLine && started[s.cell]:
+				out[s.cell] += "\n"
+			}
+			started[s.cell] = true
+			out[s.cell] += ansi.Strip(ansi.Cut(r.text, s.from, s.to))
+		}
+	}
+	return out
+}
+
+func TestMarkdownQuoteSpansSkipTheBar(t *testing.T) {
+	rows := newMarkdown(16, mocha()).rows("k", "> quoted that is long enough to wrap\n>\n> second")
+	assert.Equal(t, [][]string{{"quoted that is"}, {"long enough to"}, {"wrap"}, {""}, {"second"}}, spanTexts(rows))
+	assert.Equal(t, "quoted that is long enough to wrap\n\nsecond", spanText(rows))
+}
+
+func TestMarkdownListSpansKeepTheTextsIndent(t *testing.T) {
+	src := "- one two three four five six\n\n  second para\n\n  - nested\n  ```\n  code  x\n  ```\n- two"
+	rows := newMarkdown(16, mocha()).rows("k", src)
+	assert.Equal(t, [][]string{
+		{"- ", "one two three"},
+		{"four five six"},
+		{""},
+		{"  ", "second para"},
+		{""},
+		{"  ", "- ", "nested"},
+		{""},
+		{"  ", "code  x"},
+		{""},
+		{"- ", "two"},
+	}, spanTexts(rows), "a marker and an indent in front of a line are text; the wrap's indent is not")
+	assert.Equal(t, joinSpace, rows[1].spans[0].join)
+}
+
+func TestMarkdownNestedBlockSpans(t *testing.T) {
+	th := mocha()
+	rows := newMarkdown(16, th).rows("k", "- > quoted text that wraps around\n- b")
+	assert.Equal(t, [][]string{{"- ", "quoted text"}, {"that wraps"}, {"around"}, {"- ", "b"}}, spanTexts(rows), "the quote's bar is in no span")
+
+	rows = newMarkdown(16, th).rows("k", "> - item text that wraps around\n>   more")
+	assert.Equal(t, [][]string{{"- ", "item text"}, {"that wraps"}, {"around"}, {"  ", "more"}}, spanTexts(rows), "the list's marker is text, the bar is not")
+}
+
+func TestMarkdownTableSpans(t *testing.T) {
+	th := mocha()
+	for name, tc := range map[string]struct {
+		src   string
+		width int
+		want  map[cell]string
+	}{
+		"fitting": {"| a | b |\n|---|---|\n| x | 1 |", 40, map[cell]string{{1, 1}: "a", {1, 2}: "b", {2, 1}: "x", {2, 2}: "1"}},
+		"narrowed with cells of different heights": {
+			"| a | b |\n|---|---|\n| one two three four | five six seven eight |", 20,
+			map[cell]string{{1, 1}: "a", {1, 2}: "b", {2, 1}: "one two three four", {2, 2}: "five six seven eight"},
+		},
+		"right and centre aligned": {
+			"| l | c | r |\n|:--|:-:|--:|\n| a | b | c |\n| long | longer | longest |", 60,
+			map[cell]string{{1, 1}: "l", {1, 2}: "c", {1, 3}: "r", {2, 1}: "a", {2, 2}: "b", {2, 3}: "c", {3, 1}: "long", {3, 2}: "longer", {3, 3}: "longest"},
+		},
+		"aligned and narrowed": {
+			"| l | c | r |\n|:--|:-:|--:|\n| a | b | c |\n| long words here | longer words | longest words ever |", 30,
+			map[cell]string{{1, 1}: "l", {1, 2}: "c", {1, 3}: "r", {2, 1}: "a", {2, 2}: "b", {2, 3}: "c", {3, 1}: "long words here", {3, 2}: "longer words", {3, 3}: "longest words ever"},
+		},
+		"empty cell": {"| a | b |\n|---|---|\n| | x |", 40, map[cell]string{{1, 1}: "a", {1, 2}: "b", {2, 1}: "", {2, 2}: "x"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := newMarkdown(tc.width, th).rows("k", tc.src)
+			got := cellTexts(rows)
+			for c, want := range tc.want {
+				assert.Equal(t, want, strings.Join(strings.Fields(got[c]), " "), "cell %v", c)
+			}
+			assert.Len(t, got, len(tc.want))
+			for _, r := range rows {
+				if strings.ContainsAny(ansi.Strip(r.text), "┌├└") {
+					assert.Nil(t, r.spans, "a rule is decoration: %q", ansi.Strip(r.text))
+				}
+			}
+		})
+	}
+
+	rows := newMarkdown(40, th).rows("k", "| a | b |\n|---|---|\n| | x |")
+	n := 0
+	for _, r := range rows {
+		for _, s := range r.spans {
+			if s.cell == (cell{2, 1}) {
+				n++
+				assert.Equal(t, s.from, s.to, "an empty cell is an empty span")
+			}
+		}
+	}
+	assert.Equal(t, 1, n, "an empty cell can still be found")
+
+	rows = newMarkdown(20, th).rows("k", "| a | b |\n|---|---|\n| one two three four | five |")
+	for _, r := range rows {
+		if len(r.spans) > 0 {
+			assert.Len(t, r.spans, 2, "every cell has a span on every row of its table row: %q", ansi.Strip(r.text))
+		}
+	}
 }

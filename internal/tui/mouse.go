@@ -23,8 +23,11 @@ type region int
 const (
 	regionNone region = iota
 	regionTranscript
-	// regionRows is the rows below the transcript, selected as drawn.
+	// regionRows is the rows below the transcript, selected by their spans.
 	regionRows
+	// regionPane is a dialog's preview beside its options, which keeps its own
+	// selection.
+	regionPane
 	// regionField is an editable text area, which keeps its own selection.
 	regionField
 )
@@ -41,9 +44,9 @@ type drag struct {
 	// unit is what the press selected; a drag extends from it.
 	unit  selection
 	moved bool
-	// x is the pointer's last column; edge is -1 or 1 while it is held at the
-	// transcript's top or bottom row, else 0.
-	x, edge int
+	// x is the pointer's last column and y its last screen row in the transcript; edge is -1 or 1
+	// while it is held at the transcript's top or bottom row, else 0.
+	x, y, edge int
 	// top holds the first visible transcript line until the drag ends.
 	top int
 }
@@ -53,7 +56,7 @@ type drag struct {
 // transcript drag.
 func (m *model) clearSelection() {
 	m.sel, m.selIn = selection{}, regionNone
-	if m.drag.region == regionTranscript || m.drag.region == regionRows {
+	if m.drag.region == regionTranscript || m.drag.region == regionRows || m.drag.region == regionPane {
 		m.drag = drag{}
 	}
 }
@@ -75,8 +78,11 @@ func (m *model) deselect() {
 // space is the lines a selection in r indexes, and shift, which takes a line
 // index to its screen row.
 func (m *model) space(r region) (lines []line, shift int) {
-	if r == regionRows {
+	switch r {
+	case regionRows:
 		return m.below, m.geo.transcript
+	case regionPane:
+		return m.side, m.geo.transcript
 	}
 	return m.view().lines, -m.top()
 }
@@ -116,17 +122,22 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		case tea.MouseWheelDown:
 			m.scroll(wheelStep)
 		}
-		if m.top() != top && m.drag.region == regionTranscript && m.drag.count == 1 && !m.drag.moved {
-			m.drag = drag{}
+		if m.top() != top && m.drag.region == regionTranscript {
+			switch {
+			case m.drag.count == 1 && !m.drag.moved:
+				m.drag.hit = hit{}
+			case m.drag.moved:
+				m.extend(min(max(0, m.drag.y), m.transcriptHeight()-1))
+			}
 		}
 	}
 	return nil
 }
 
-// press starts a drag in a field, the transcript or the rows below it; a
-// field takes the press first. A double click selects the word under the
-// pointer and a triple click its line; in a field that is the logical line
-// across soft wraps.
+// press starts a drag in a field, the transcript, the rows below it or the
+// preview beside a dialog's options; the preview takes the press first, then a
+// field. A double click selects the word under the pointer and a triple click
+// its line; in a field that is the logical line across soft wraps.
 func (m *model) press(mo tea.Mouse) tea.Cmd {
 	displayed := m.foldHit(mo)
 	m.deselect()
@@ -138,8 +149,10 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 		return nil
 	}
 	n := m.clicks.press(time.Now(), mo.X, mo.Y)
+	s := m.geo.side
+	inSide := mo.Y >= s.y && mo.Y < s.y+s.h && mo.X >= s.x
 	for _, a := range m.geo.fields {
-		if mo.Y >= a.y && mo.Y < a.y+a.h && mo.X >= a.x {
+		if !inSide && mo.Y >= a.y && mo.Y < a.y+a.h && mo.X >= a.x {
 			if a.c == &m.composer {
 				m.focus = agentFocus{}
 			}
@@ -153,11 +166,14 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 		}
 	}
 	r := regionTranscript
-	if mo.Y >= m.geo.transcript {
+	switch {
+	case inSide:
+		r = regionPane
+	case mo.Y >= m.geo.transcript:
 		r = regionRows
 	}
 	lines, shift := m.space(r)
-	if mo.Y < 0 || (r == regionRows && mo.Y-shift >= len(lines)) {
+	if mo.Y < 0 || (r != regionTranscript && mo.Y-shift >= len(lines)) {
 		return nil
 	}
 	p := point{line: mo.Y - shift, col: mo.X}
@@ -167,7 +183,7 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 	if h != displayed {
 		h = hit{}
 	}
-	m.drag = drag{region: r, at: mo, press: p, count: n, hit: h, unit: unit, x: mo.X, top: m.top()}
+	m.drag = drag{region: r, at: mo, press: p, count: n, hit: h, unit: unit, x: mo.X, y: mo.Y, top: m.top()}
 	return nil
 }
 
@@ -177,14 +193,14 @@ func (m *model) holding() bool {
 	return m.drag.region == regionField && m.drag.field == &m.composer
 }
 
-// motion extends the drag in the region it began in. In the transcript or the
-// lower rows the pointer is clamped to them; holding it on the transcript's
-// top or bottom row scrolls.
+// motion extends the drag in the region it began in. In the transcript, the
+// lower rows or a preview's box the pointer is clamped to them; holding it on
+// the transcript's top or bottom row scrolls.
 func (m *model) motion(mo tea.Mouse) tea.Cmd {
 	switch m.drag.region {
 	case regionTranscript:
 		h := m.transcriptHeight()
-		m.drag.x = max(0, mo.X)
+		m.drag.x, m.drag.y = max(0, mo.X), mo.Y
 		m.extend(min(max(0, mo.Y), h-1))
 		switch {
 		case mo.Y <= 0:
@@ -200,6 +216,10 @@ func (m *model) motion(mo tea.Mouse) tea.Cmd {
 	case regionRows:
 		m.drag.x = max(0, mo.X)
 		m.extend(min(max(m.geo.transcript, mo.Y), m.geo.transcript+len(m.below)-1))
+	case regionPane:
+		m.drag.x = max(0, mo.X)
+		s := m.geo.side
+		m.extend(min(max(s.y, mo.Y), s.y+s.h-1))
 	case regionField:
 		a, ok := m.area(m.drag.field)
 		if !ok {
@@ -269,7 +289,7 @@ func (m *model) release() tea.Cmd {
 			return nil
 		}
 		return m.copy(m.sel.text(m.view().lines))
-	case regionRows:
+	case regionRows, regionPane:
 		if d.count == 1 && !d.moved {
 			m.clearSelection()
 			return nil
@@ -277,7 +297,8 @@ func (m *model) release() tea.Cmd {
 		if m.sel.empty() {
 			return nil
 		}
-		return m.copy(m.sel.text(m.below))
+		lines, _ := m.space(d.region)
+		return m.copy(m.sel.text(lines))
 	case regionField:
 		if _, ok := m.area(d.field); !ok {
 			return nil

@@ -33,7 +33,7 @@ func TestApprovalRowsWithNonpositiveMaxRows(t *testing.T) {
 		t.Run(fmt.Sprint(maxRows), func(t *testing.T) {
 			a := event.ApprovalRequested{}
 			p := newApprovalDialog(&a, &km, mocha())
-			assert.Nil(t, p.dialog(40, mocha()).rows(40, maxRows, 10, mocha()))
+			assert.Nil(t, p.dialog(40, mocha()).lines(40, maxRows, 10, mocha()))
 		})
 	}
 }
@@ -103,14 +103,14 @@ func TestApprovalRowsScrollThePreview(t *testing.T) {
 func TestPreviewRowsHaveASignColumnOnlyWithSignedLines(t *testing.T) {
 	th := mocha()
 	context := []tool.PreviewLine{{Kind: tool.Context, Text: "ls -la"}, {Kind: tool.Context, Text: "pwd"}}
-	assert.Equal(t, []string{fg(th.muted).Render("ls -la"), fg(th.muted).Render("pwd")}, previewRows(context, 40, th))
+	assert.Equal(t, []string{fg(th.muted).Render("ls -la"), fg(th.muted).Render("pwd")}, texts(previewLines(context, 40, th)))
 
 	signed := append([]tool.PreviewLine{{Kind: tool.Removed, Text: "old"}, {Kind: tool.Added, Text: "new"}}, context[0])
 	assert.Equal(t, []string{
 		fg(th.error).Render("- ") + fg(th.error).Render("old"),
 		fg(th.success).Render("+ ") + fg(th.success).Render("new"),
 		fg(th.dim).Render("  ") + fg(th.dim).Render("ls -la"),
-	}, previewRows(signed, 40, th))
+	}, texts(previewLines(signed, 40, th)))
 }
 
 func TestApprovalRowsJoinTheHintToTheFootNotTheNote(t *testing.T) {
@@ -431,5 +431,92 @@ func TestApprovalRowsNoteTheClassifierReview(t *testing.T) {
 			note := strings.Join(rows[:slices.Index(rows, "")], " ")
 			assert.Equal(t, tt.note, strings.ReplaceAll(note, "   ", " "))
 		})
+	}
+}
+
+func TestApprovalBodyCarriesThePreviewSpans(t *testing.T) {
+	km := newKeyMap(config.DefaultKeys())
+	a := editApproval()
+	a.Preview = append(a.Preview, tool.PreviewLine{Kind: tool.Context, Text: "keep this line that wraps"})
+	p := newApprovalDialog(&a, &km, mocha())
+	body := p.dialog(14, mocha()).body
+
+	assert.Equal(t, [][]string{{"old"}, {"new"}, {"keep this"}, {"line that"}, {"wraps"}}, spanTexts(body), "the sign column is not text")
+	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace, joinSpace}, []join{body[0].spans[0].join, body[1].spans[0].join, body[2].spans[0].join, body[3].spans[0].join, body[4].spans[0].join})
+}
+
+// argumentPreview is the lines of an arguments preview: plain values, a block,
+// a list and a nested object.
+func argumentPreview() []tool.PreviewLine {
+	return []tool.PreviewLine{
+		{Label: "owner:", Text: "acme"},
+		{Label: "body:"},
+		{Depth: 1, Text: "line one"},
+		{Depth: 1, Text: "line two"},
+		{Label: "labels:"},
+		{Depth: 1, Label: "-", Text: "bug"},
+		{Label: "reviewers:"},
+		{Depth: 1, Label: "- login:", Text: "ann"},
+		{Depth: 2, Label: "role:", Text: "lead"},
+	}
+}
+
+func TestPreviewRowsDrawLabelledLinesAndBlocks(t *testing.T) {
+	th := mocha()
+	rows := previewLines(argumentPreview(), 60, th)
+	assert.Equal(t, []string{
+		"owner: acme", "body:", "  │ line one", "  │ line two", "labels:", "  - bug", "reviewers:", "  - login: ann", "    role: lead",
+	}, plainRows(texts(rows)))
+	assert.Equal(t, fg(th.text).Render("owner: ")+fg(th.muted).Render("acme"), rows[0].text)
+	assert.Equal(t, fg(th.text).Render("body:"), rows[1].text, "no value, no trailing space")
+	assert.Equal(t, fg(th.dim).Render("  │ ")+fg(th.muted).Render("line one"), rows[2].text)
+	assert.Equal(t, []span{{to: 7}, {from: 7, to: 11}}, rows[0].spans, "the label is text")
+	assert.Equal(t, []span{{from: 4, to: 12}}, rows[2].spans, "the indent and the bar are not")
+
+	narrow := previewLines(argumentPreview(), 12, th)
+	for _, r := range narrow {
+		assert.LessOrEqual(t, ansi.StringWidth(r.text), 12)
+	}
+}
+
+func TestPreviewRowsDrawABlockBarFromWidthFour(t *testing.T) {
+	assert.Equal(t, []string{"abc"}, plainRows(texts(previewLines([]tool.PreviewLine{{Depth: 1, Text: "abc"}}, 3, mocha()))), "no room for the bar and two cells")
+	assert.Equal(t, []string{"│ ab", "│ c"}, plainRows(texts(previewLines([]tool.PreviewLine{{Depth: 30, Text: "abc"}}, 4, mocha()))))
+	assert.Equal(t, []string{"  │ 中文", "  │ 字"}, plainRows(texts(previewLines([]tool.PreviewLine{{Depth: 1, Text: "中文字"}}, 8, mocha()))))
+}
+
+func TestPreviewRowsHangAWrappedValueUnderItsText(t *testing.T) {
+	th := mocha()
+	rows := previewLines([]tool.PreviewLine{{Label: "query:", Text: "how do terminal coding agents show arguments"}}, 30, th)
+	assert.Equal(t, []string{"query: how do terminal coding", "       agents show arguments"}, plainRows(texts(rows)))
+	assert.Equal(t, []span{{from: 7, to: 28, join: joinSpace}}, rows[1].spans, "the hang is not text")
+}
+
+func TestPreviewRowsStayInsideAnyWidth(t *testing.T) {
+	th := mocha()
+	preview := []tool.PreviewLine{
+		{Label: strings.Repeat("name", 16) + ":", Text: "short"},
+		{Label: "two\nlines:", Text: "value"},
+		{Depth: 30, Label: "deep:", Text: "x " + strings.Repeat("long ", 20)},
+		{Depth: 30, Label: strings.Repeat("n", 40), Text: strings.Repeat("v", 50)},
+		{Label: "body:"},
+		{Depth: 1, Text: "block " + strings.Repeat("wide ", 20)},
+		{Depth: 30, Text: "deep block"},
+		{Label: "key:", Text: strings.Repeat("value ", 30)},
+		{Label: "中文字:", Text: "中文字中文字中文字"},
+		{Depth: 1, Text: "中文字中文字中文字"},
+		{Depth: 30, Text: "中文字"},
+		{Depth: 30, Label: "中文字中文字中文字中文字", Text: "中文字"},
+	}
+	for width := 1; width <= 80; width++ {
+		rows := previewLines(preview, width, th)
+		// wrapLines keeps a single cell wider than the width, so a row at width 1 is as wide as a character.
+		limit := max(width, 2*(2-min(width, 2)))
+		for i, r := range rows {
+			if w := ansi.StringWidth(r.text); w > limit {
+				require.Failf(t, "row too wide", "row %d is %d cells at width %d: %q", i, w, width, ansi.Strip(r.text))
+			}
+		}
+		assertSpansInside(t, rows, fmt.Sprintf("width %d", width))
 	}
 }
