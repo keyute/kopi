@@ -796,62 +796,6 @@ func TestClassifierDenyFailsCallAndTurnContinues(t *testing.T) {
 	assert.Contains(t, results[0], "too risky")
 }
 
-func TestClassifierPrivateReason(t *testing.T) {
-	const secret = "/synthetic/protected-path"
-	const reason = "private detail " + secret
-	for _, unattended := range []bool{false, true} {
-		t.Run(fmt.Sprintf("unattended=%t", unattended), func(t *testing.T) {
-			var ran atomic.Int32
-			answer := func(_ context.Context, _, prompt string) (string, error) {
-				assert.Contains(t, prompt, secret)
-				return `{"decision":"deny","reason":"` + reason + `"}`, nil
-			}
-			h, _ := openHarness(t, Config{Unattended: unattended, Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(answer, answer, nil, func() []string { return []string{secret} })})
-			approvals := subscribeTo[event.ApprovalRequested](h.c)
-			requests := make(chan pigruntimetest.Request, 1)
-			calls := []pigruntimetest.Call{probeCall("call-1", 1)}
-			if !unattended {
-				calls = append(calls, probeCall("call-2", 2), probeCall("call-3", 3))
-			}
-			h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(calls...), pigruntimetest.Capture(t, requests, "done")})
-			w, err := h.c.Submit(t.Context(), Main, "probe it")
-			require.NoError(t, err)
-			if !unattended {
-				req := receiveEvent(t, approvals)
-				assert.Equal(t, &policy.Review{Verdict: policy.VerdictDeny, Reason: reason, PrivateReason: true}, req.Review)
-				require.True(t, h.c.Answer(req.Token, policy.Decision{Answer: policy.Reject, Reason: "human feedback"}))
-			}
-			wait(t, w.Done())
-			results := receive(t, requests).ToolResults
-			require.Len(t, results, len(calls))
-			for _, result := range results {
-				assert.NotContains(t, result, reason)
-				assert.NotContains(t, result, secret)
-			}
-			assert.Contains(t, results[0], "was denied by the approval classifier")
-			if !unattended {
-				assert.Contains(t, results[2], "human feedback")
-			}
-			assert.Zero(t, ran.Load())
-		})
-	}
-	t.Run("ask retains detail for human", func(t *testing.T) {
-		var ran atomic.Int32
-		answer := func(context.Context, string, string) (string, error) {
-			return `{"decision":"ask","reason":"` + reason + `"}`, nil
-		}
-		h, _ := openHarness(t, Config{Tools: []tool.Tool{probeTool(&ran)}, Classifier: classifier.New(answer, answer, nil, func() []string { return []string{secret} })})
-		approvals := subscribeTo[event.ApprovalRequested](h.c)
-		h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(probeCall("call-1", 1)), pigruntimetest.Text("done")})
-		w, err := h.c.Submit(t.Context(), Main, "probe it")
-		require.NoError(t, err)
-		req := receiveEvent(t, approvals)
-		assert.Equal(t, &policy.Review{Verdict: policy.VerdictAsk, Reason: reason, PrivateReason: true}, req.Review)
-		require.True(t, h.c.Answer(req.Token, policy.Decision{Answer: policy.Allow}))
-		wait(t, w.Done())
-	})
-}
-
 func TestClassifierAskSendsCallToHumanWithReview(t *testing.T) {
 	var ran atomic.Int32
 	h, _ := openHarness(t, Config{Tools: []tool.Tool{probeTool(&ran)}, Classifier: reviewing(replyAsk, make(chan string, 8))})

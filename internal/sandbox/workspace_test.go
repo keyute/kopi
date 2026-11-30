@@ -533,31 +533,3 @@ func TestOpenWorkspaceSetDirsDropsARemovedDirectoryAsAWriteRoot(t *testing.T) {
 	_, err = attempt(plan, kept)
 	assert.Error(t, err, "the kept directory is read-only in plan mode")
 }
-
-func TestDenyReadPaths(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
-	target := filepath.Join(root, "target")
-	require.NoError(t, os.MkdirAll(filepath.Join(target, "child"), 0o700))
-	link := filepath.Join(root, "link")
-	require.NoError(t, os.Symlink(filepath.Join(target, "child"), link))
-	spelled := link + "/../missing"
-	paths := DenyReadPaths([]string{"link/../missing", spelled, "absent"}, root, root)()
-	assert.Equal(t, []string{spelled, filepath.Join(target, "missing"), filepath.Join(root, "absent")}, paths)
-	assert.Empty(t, DenyReadPaths(nil, root, root)())
-}
-
-func TestDenyReadPathsTiming(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
-	link := filepath.Join(root, "link")
-	target := filepath.Join(root, "target")
-	paths := DenyReadPaths([]string{"link"}, root, root)
-	require.NoError(t, os.Symlink(target, link))
-	require.NoError(t, os.Mkdir(target, 0o700))
-	if runtime.GOOS == "darwin" {
-		assert.Equal(t, []string{link}, paths())
-	} else {
-		assert.Equal(t, []string{link, target}, paths())
-	}
-}

@@ -2890,34 +2890,3 @@ func TestRootPrunesOldSavedOutputAtStart(t *testing.T) {
 	assert.NoDirExists(t, filepath.Dir(old))
 	assert.FileExists(t, fresh)
 }
-
-func TestRootClassifierDenyReadNames(t *testing.T) {
-	e := newTestEnv(t)
-	target := filepath.Join(e.root, "target")
-	link := filepath.Join(e.root, "link")
-	require.NoError(t, os.Mkdir(target, 0o700))
-	require.NoError(t, os.Symlink(target, link))
-	cfg, err := json.Marshal(map[string]any{"sandbox": map[string]any{"enabled": false, "denyRead": []string{link}}, "classifier": map[string]any{"enabled": true}})
-	require.NoError(t, err)
-	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), string(cfg))
-	var calls atomic.Int32
-	server := newMockProvider(t, func(w http.ResponseWriter) {
-		switch calls.Add(1) {
-		case 1:
-			streamBash(w, "echo classified")
-		case 2:
-			streamText(w, `{"decision":"allow","reason":"ok"}`)
-		default:
-			streamText(w, "done")
-		}
-	})
-	e.writeMockModels(t, server.URL)
-	_, _, err = execute(t, "", "--model", mockModel, "--mode", "execute", "-p", "run it")
-	require.NoError(t, err)
-	server.next(t)
-	body := fmt.Sprint(server.next(t).body)
-	resolved, err := filepath.EvalSymlinks(target)
-	require.NoError(t, err)
-	assert.Contains(t, body, link)
-	assert.Contains(t, body, resolved)
-}

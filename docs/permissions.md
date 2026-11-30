@@ -107,7 +107,7 @@ With `classifier.enabled`:
 - A call an ask rule matches (the [built-in asks](#precedence) too) still asks you; one an allow rule matches runs without review.
 - With no rule matching, `Write` and `Edit` run without asking.
 - With no rule matching, any other call that would ask is reviewed: `WebFetch`, `WebSearch`, MCP tools, `Bash` without the sandbox and `Bash` with [`unsandboxed`](sandbox.md#outside-the-sandbox) where offered.
-  - The classifier allows it, denies it while the turn goes on, or leaves it to you. The model gets the denial reason unless the review included `sandbox.denyRead` paths; then it gets a generic denial. A review that fails, times out or returns anything else is left to you.
+  - The classifier allows it, denies it with a one-line reason the model gets while the turn goes on, or leaves it to you. A review that fails, times out or returns anything else is left to you.
   - Sandboxed `Bash` without `unsandboxed` never asks, so is never reviewed.
   - `sandbox.allowUnsandboxed` false keeps `unsandboxed` calls from being offered, reviewed or allowed.
 - From the third denial in a row, every denial goes to you instead, until the classifier allows a call or you approve one. The twentieth denial in a session goes to you and restarts that count.
@@ -117,7 +117,7 @@ With `classifier.enabled`:
   - its last 20 tool calls with their arguments (each cut to 2,000 bytes) and whether each failed
   - the call under review
   - the session's mode
-  - your configured `sandbox.denyRead` paths, as full paths, including distinct resolved names: these path names go to the classifier provider, not their contents
+  - your `sandbox.denyRead` paths, as full paths: their names, not their contents
 - It is not sent the model's text, tool output or the text of skills a prompt loads.
 - A review is up to two requests, each limited to 30 seconds: one at the lowest reasoning level the model supports and, unless that allows the call, one at medium whose answer stands.
 
