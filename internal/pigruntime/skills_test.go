@@ -36,7 +36,7 @@ func TestSkillsIgnoresAmbientLocations(t *testing.T) {
 	writeSkill(t, filepath.Join(sb.home, ".agents", "skills", "h"), skillFile("h", "trap"))
 	writeSkill(t, filepath.Join(sb.ws, ".pig", "skills", "p"), skillFile("p", "trap"))
 	writeSkill(t, filepath.Join(sb.ws, ".agents", "skills", "a"), skillFile("a", "trap"))
-	writeSkill(t, filepath.Join(sb.agentDir, "skills", "g"), skillFile("g", "trap"))
+	writeSkill(t, filepath.Join(sb.runtimeDir, "skills", "g"), skillFile("g", "trap"))
 	dir := filepath.Join(t.TempDir(), "skills")
 	writeSkill(t, filepath.Join(dir, "x"), skillFile("x", "wanted"))
 

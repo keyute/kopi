@@ -41,8 +41,8 @@ func explorer(id string) app.AgentStatus {
 
 var mainAgent = app.AgentStatus{ID: app.Main, Model: "mock/model-1", ContextTokens: 850}
 
-// subagentLineModel lists main and agents under line.
-func subagentLineModel(t *testing.T, width int, line config.Line, agents ...app.AgentStatus) (*model, *fakeController) {
+// subagentRowsModel lists main and agents under the subagent row line.
+func subagentRowsModel(t *testing.T, width int, line config.Line, agents ...app.AgentStatus) (*model, *fakeController) {
 	t.Helper()
 	opts := testOptions()
 	opts.Rows.Subagent = line
@@ -66,14 +66,14 @@ func lineOf(left []string, right ...string) config.Line {
 }
 
 func TestAgentRowsAreAbsentWithoutASubagent(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, config.DefaultRows().Subagent)
+	m, _ := subagentRowsModel(t, 60, config.DefaultRows().Subagent)
 	assert.Equal(t, 20-chromeRows-m.composer.height(), m.transcriptHeight())
 	assert.Equal(t, statusText(m), screen(m)[len(screen(m))-1])
 	assert.NotContains(t, strings.Join(screen(m), "\n"), "main ·")
 }
 
 func TestAgentRowsFollowTheStatusLine(t *testing.T) {
-	m, _ := subagentLineModel(t, 70, config.DefaultRows().Subagent, explorer("t1"))
+	m, _ := subagentRowsModel(t, 70, config.DefaultRows().Subagent, explorer("t1"))
 
 	assert.Equal(t, 20-chromeRows-m.composer.height()-2, m.transcriptHeight())
 	assert.Equal(t, []string{
@@ -84,14 +84,14 @@ func TestAgentRowsFollowTheStatusLine(t *testing.T) {
 }
 
 func TestAgentRowsMarkTheShownView(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
 
 	display(m, "t1")
 	assert.Equal(t, []string{"  ○ main", "  ● explorer › Find the config loader"}, lastRows(m, 2))
 }
 
 func TestAgentRowsDropAnEndedSubagentUnlessShown(t *testing.T) {
-	m, c := subagentLineModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
+	m, c := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
 	ended := explorer("t1")
 	ended.State = "completed"
 	c.agents[1] = ended
@@ -165,7 +165,7 @@ func TestEffortContextToolsAndCostSegments(t *testing.T) {
 func TestCursorRowKeepsTheAccentAfterAWarningContext(t *testing.T) {
 	warn := explorer("t1")
 	warn.ContextWindow, warn.ContextTokens = 100, 95
-	m, _ := subagentLineModel(t, 60, lineOf([]string{"$context", "$id"}), warn)
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$context", "$id"}), warn)
 	press(m, down)
 	press(m, down)
 	require.Equal(t, "t1", m.focus.id)
@@ -177,12 +177,12 @@ func TestCursorRowKeepsTheAccentAfterAWarningContext(t *testing.T) {
 }
 
 func TestAgentRowDrawsFormatEntries(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, lineOf([]string{"$state( $id)", "$tokens"}, "(at $model)"), explorer("t1"))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$state( $id)", "$tokens"}, "(at $model)"), explorer("t1"))
 	assert.Equal(t, []string{"  ● main", "  ○ running t1 · 22.1k tokens" + strings.Repeat(" ", 19) + "at gpt-5.6"}, lastRows(m, 2))
 }
 
 func TestCursorRowPaintsLiteralText(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, lineOf([]string{"at $id"}), explorer("t1"))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"at $id"}), explorer("t1"))
 	press(m, down)
 	press(m, down)
 	require.Equal(t, "t1", m.focus.id)
@@ -213,7 +213,7 @@ func TestStateAndIDSegments(t *testing.T) {
 
 func TestElapsedAndActivitySegmentsFollowTheirSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, _ := subagentLineModel(t, 60, lineOf([]string{"$state", "$elapsed", "$activity", "$id"}), explorer("t1"))
+		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$state", "$elapsed", "$activity", "$id"}), explorer("t1"))
 		assert.Equal(t, []string{"  ● main", "  ○ running · t1"}, lastRows(m, 2))
 
 		send(m, sub("t1", event.TurnStart{Prompt: "dig"}), sub("t1", event.ToolStart{CallID: "a", Title: "Read a.go"}))
@@ -257,7 +257,7 @@ func TestMultilineActivityStaysOnOneAgentRow(t *testing.T) {
 		{"group", lineOf([]string{"$agent", "( $activity)"})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, _ := subagentLineModel(t, 60, tc.line, explorer("t1"))
+			m, _ := subagentRowsModel(t, 60, tc.line, explorer("t1"))
 			send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Grep foo\nbar"}))
 
 			r := m.agentRow(m.entries()[1])
@@ -270,8 +270,8 @@ func TestMultilineActivityStaysOnOneAgentRow(t *testing.T) {
 	}
 }
 
-func TestMainRowIgnoresTheSubagentLine(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent", "$tokens"}, "$model"), explorer("t1"))
+func TestMainRowIgnoresTheSubagentRow(t *testing.T) {
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "$tokens"}, "$model"), explorer("t1"))
 	assert.Equal(t, "  ● main", m.agentRow(m.entries()[0]))
 
 	send(m, event.TurnStart{Prompt: "go"})
@@ -360,7 +360,7 @@ func TestAgentRowsWindowFollowsTheShownRow(t *testing.T) {
 	for _, id := range []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7"} {
 		agents = append(agents, explorer(id))
 	}
-	m, _ := subagentLineModel(t, 40, lineOf([]string{"$id"}), agents...)
+	m, _ := subagentRowsModel(t, 40, lineOf([]string{"$id"}), agents...)
 
 	assert.Equal(t, []string{"  ● main", "  ○ t1", "  ○ t2", "  ○ t3", "  ○ t4", "  ↓ 3 more"}, lastRows(m, 6))
 
@@ -373,7 +373,7 @@ func TestAgentRowsWindowFollowsTheCursor(t *testing.T) {
 	for _, id := range []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7"} {
 		agents = append(agents, explorer(id))
 	}
-	m, _ := subagentLineModel(t, 40, lineOf([]string{"$id"}), agents...)
+	m, _ := subagentRowsModel(t, 40, lineOf([]string{"$id"}), agents...)
 	press(m, down)
 	for range 4 {
 		press(m, down)
@@ -388,7 +388,7 @@ func TestAgentRowsWindowScrollsOnlyAtItsEdges(t *testing.T) {
 	for _, id := range []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7"} {
 		agents = append(agents, explorer(id))
 	}
-	m, _ := subagentLineModel(t, 40, lineOf([]string{"$id"}), agents...)
+	m, _ := subagentRowsModel(t, 40, lineOf([]string{"$id"}), agents...)
 	press(m, down)
 	for range 4 {
 		press(m, down)
@@ -422,7 +422,7 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 		{"truncates to the width", 20, lineOf([]string{"$agent"}, "$model", "$tokens"), []string{"  ● main", "  ○  gpt-5.6 · 22.1k"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, _ := subagentLineModel(t, tc.width, tc.line, explorer("t1"))
+			m, _ := subagentRowsModel(t, tc.width, tc.line, explorer("t1"))
 			got := lastRows(m, 2)
 			assert.Equal(t, tc.want, got)
 			for _, r := range got {
@@ -435,7 +435,7 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 // focused has the rows focused with the cursor on main.
 func focused(t *testing.T, agents ...app.AgentStatus) (*model, *fakeController) {
 	t.Helper()
-	m, c := subagentLineModel(t, 60, lineOf([]string{"$agent"}), agents...)
+	m, c := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), agents...)
 	press(m, down)
 	require.True(t, m.focus.on)
 	return m, c
@@ -450,7 +450,7 @@ func TestDownAtTheBottomEntersTheRowsAtMain(t *testing.T) {
 }
 
 func TestDownDoesNotEnterWhileItCanStillMove(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
 	typeText(m, "a\nb")
 	press(m, up)
 	press(m, down)
@@ -460,7 +460,7 @@ func TestDownDoesNotEnterWhileItCanStillMove(t *testing.T) {
 }
 
 func TestDownDoesNotEnterWhileANewerHistoryEntryExists(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
 	m.composer.setHistory([]string{"old"})
 	press(m, up)
 	require.Equal(t, "old", m.composer.value())
@@ -472,7 +472,7 @@ func TestDownDoesNotEnterWhileANewerHistoryEntryExists(t *testing.T) {
 }
 
 func TestDownDoesNotEnterWithoutRows(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, config.DefaultRows().Subagent)
+	m, _ := subagentRowsModel(t, 60, config.DefaultRows().Subagent)
 	press(m, down)
 	assert.False(t, m.focus.on)
 }
@@ -642,7 +642,7 @@ func TestFocusMovesToTheNearestEntryWhenItsOwnVanishes(t *testing.T) {
 
 func TestElapsedKeepsTheTickRunningInAnIdleView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent", "$elapsed"}), explorer("t1"))
+		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "$elapsed"}), explorer("t1"))
 		send(m, sub("t1", event.TurnStart{Prompt: "dig"}))
 
 		_, cmd := m.Update(m.spinner.Tick())
@@ -656,7 +656,7 @@ func TestElapsedKeepsTheTickRunningInAnIdleView(t *testing.T) {
 
 func TestMainsTurnDoesNotKeepTheTickRunningBehindAnIdleView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent", "$elapsed"}), explorer("t1"))
+		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "$elapsed"}), explorer("t1"))
 		send(m, sub("t1", event.TurnEnd{}))
 		display(m, "t1")
 		send(m, event.TurnStart{Prompt: "go"})
@@ -668,7 +668,7 @@ func TestMainsTurnDoesNotKeepTheTickRunningBehindAnIdleView(t *testing.T) {
 
 func TestWithoutElapsedAnIdleViewDoesNotTick(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
+		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
 		send(m, sub("t1", event.TurnStart{Prompt: "dig"}))
 
 		_, cmd := m.Update(m.spinner.Tick())
@@ -678,7 +678,7 @@ func TestWithoutElapsedAnIdleViewDoesNotTick(t *testing.T) {
 
 func TestElapsedStartsTheTickWhenAClockAppears(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, _ := subagentLineModel(t, 60, lineOf([]string{"$agent", "($elapsed)"}), explorer("t1"))
+		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "($elapsed)"}), explorer("t1"))
 
 		cmd := m.applyBatch(eventsMsg{sub("t1", event.TurnStart{Prompt: "dig"})})
 
@@ -690,7 +690,7 @@ func TestElapsedStartsTheTickWhenAClockAppears(t *testing.T) {
 // workflowRows lists run w1 in the rows below main and one explorer.
 func workflowRows(t *testing.T) (*model, *fakeController) {
 	t.Helper()
-	m, c := subagentLineModel(t, 100, lineOf([]string{"$agent"}), explorer("t1"))
+	m, c := subagentRowsModel(t, 100, lineOf([]string{"$agent"}), explorer("t1"))
 	status, agents := workflowFixture(time.Now())
 	c.workflows = []app.WorkflowStatus{status}
 	c.runs = map[string]fakeRun{"w1": {status: status, agents: agents}}

@@ -43,7 +43,7 @@ var decoyMarkers = []string{
 }
 
 type sandbox struct {
-	home, kopiHome, agentDir, ws string
+	home, kopiHome, runtimeDir, ws string
 }
 
 func newSandbox(t *testing.T) sandbox {
@@ -54,7 +54,7 @@ func newSandbox(t *testing.T) sandbox {
 		kopiHome: filepath.Join(root, "kopi"),
 		ws:       filepath.Join(root, "ws"),
 	}
-	sb.agentDir = filepath.Join(sb.kopiHome, "runtime")
+	sb.runtimeDir = filepath.Join(sb.kopiHome, "runtime")
 	for _, dir := range []string{sb.home, sb.kopiHome, sb.ws} {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
@@ -142,7 +142,7 @@ func snapshot(t *testing.T, roots ...string) map[string]fileStamp {
 
 func newTestRuntime(t *testing.T, sb sandbox) (*Runtime, *ai.FauxProviderHandle) {
 	t.Helper()
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws})
+	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws})
 	require.NoError(t, err)
 	t.Cleanup(r.Close)
 	r.openURL = func(string) error { return errors.New("tests open no browser") }
@@ -275,15 +275,15 @@ func TestSeamOpenStreamsFauxTurnWithZeroAmbient(t *testing.T) {
 	}
 	assert.Contains(t, toolResultTexts(req), toolOutput)
 
-	assert.Len(t, sessionFiles(t, filepath.Join(sb.agentDir, "sessions")), 1)
+	assert.Len(t, sessionFiles(t, filepath.Join(sb.runtimeDir, "sessions")), 1)
 
 	assert.Equal(t, before, snapshot(t, sb.home, sb.ws))
 }
 
 func writeAgentFile(t *testing.T, sb sandbox, name, content string) {
 	t.Helper()
-	require.NoError(t, os.MkdirAll(sb.agentDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(sb.agentDir, name), []byte(content), 0o600))
+	require.NoError(t, os.MkdirAll(sb.runtimeDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(sb.runtimeDir, name), []byte(content), 0o600))
 }
 
 func TestRuntimeOmitsPiGAttribution(t *testing.T) {
@@ -298,7 +298,7 @@ func TestRuntimeOmitsPiGAttribution(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	writeAgentFile(t, sb, "models.json", fmt.Sprintf(`{"providers":{"openrouter":{"baseUrl":%q,"api":"openai-completions","apiKey":"synthetic-key","models":[{"id":"attribution-test"}]}}}`, server.URL))
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws})
+	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws})
 	require.NoError(t, err)
 	t.Cleanup(r.Close)
 	sess, err := r.Open(t.Context(), OpenOptions{
@@ -621,7 +621,7 @@ func TestDefaultModelChoosesProviderWithCredential(t *testing.T) {
 func TestDefaultModelWithoutCredentialFails(t *testing.T) {
 	clearEnv(t)
 	sb := newSandbox(t)
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws})
+	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws})
 	require.NoError(t, err)
 	t.Cleanup(r.Close)
 
@@ -671,7 +671,7 @@ func TestOpenRunsSandboxedToolWithoutApproval(t *testing.T) {
 	assert.Equal(t, int32(1), ran.Load())
 }
 
-func TestSessionsListsOnlyKopiAgentDir(t *testing.T) {
+func TestSessionsListsOnlyKopiRuntimeDir(t *testing.T) {
 	sb := newSandbox(t)
 	r, faux := newTestRuntime(t, sb)
 	faux.SetResponses([]ai.FauxResponseStep{reply("hello back")})

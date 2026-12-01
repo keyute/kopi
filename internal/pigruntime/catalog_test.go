@@ -125,7 +125,7 @@ func newCatalogRuntime(t *testing.T, sb sandbox, url string) *Runtime {
 	t.Helper()
 	t.Setenv("PI_OFFLINE", "")
 	require.NoError(t, os.Unsetenv("PI_OFFLINE"))
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws, catalogURL: url})
+	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws, catalogURL: url})
 	require.NoError(t, err)
 	t.Cleanup(r.Close)
 	return r
@@ -210,7 +210,7 @@ func TestFailedFetchReportsModelListUnavailable(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnknownModel)
 	require.ErrorIs(t, err, ErrModelListUnavailable)
 	assert.ErrorContains(t, err, want)
-	assert.ErrorContains(t, err, "; declare the model in "+filepath.Join(sb.agentDir, "models.json"))
+	assert.ErrorContains(t, err, "; declare the model in "+filepath.Join(sb.runtimeDir, "models.json"))
 	var listErr *ModelListError
 	require.ErrorAs(t, err, &listErr)
 	assert.Equal(t, catalogProvider, listErr.Provider)
@@ -312,7 +312,7 @@ func drainRequests(s *catalogServer) {
 // ageStore marks every list in the saved store as checked long ago.
 func ageStore(t *testing.T, sb sandbox) {
 	t.Helper()
-	path := filepath.Join(sb.agentDir, "models-store.json")
+	path := filepath.Join(sb.runtimeDir, "models-store.json")
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	var store any
@@ -374,7 +374,7 @@ func TestRefreshNeedsOnlineAndCredentialAndUse(t *testing.T) {
 	offline := func(key, value string) func(*testing.T, sandbox, string) *Runtime {
 		return func(t *testing.T, sb sandbox, url string) *Runtime {
 			t.Setenv(key, value)
-			r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws, catalogURL: url})
+			r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws, catalogURL: url})
 			require.NoError(t, err)
 			t.Cleanup(r.Close)
 			return r
@@ -488,7 +488,7 @@ func TestModelOverrideHoldsOverSavedList(t *testing.T) {
 	s := newCatalogServer(t, &saved, http.StatusOK, bundled.ID)
 	r := newCatalogRuntime(t, sb, s.URL)
 	refreshUsed(t, r)
-	require.FileExists(t, filepath.Join(sb.agentDir, "models-store.json"))
+	require.FileExists(t, filepath.Join(sb.runtimeDir, "models-store.json"))
 
 	fresh := newCatalogRuntime(t, sb, s.URL)
 
@@ -545,7 +545,7 @@ func TestCloseStopsHeldRefresh(t *testing.T) {
 	s := newCatalogServer(t, bundledMistral(t, probe), http.StatusOK, "catalog-new-1")
 	s.holdRequests(true)
 	// Built without newCatalogRuntime, whose cleanup would close it twice.
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws, catalogURL: s.URL})
+	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws, catalogURL: s.URL})
 	require.NoError(t, err)
 	require.NoError(t, r.Check(t.Context(), OpenOptions{Model: catalogProvider + "/" + bundledMistral(t, r).ID}))
 	r.StartModelListRefresh()
@@ -623,7 +623,7 @@ func TestCloseStopsHeldLateRefresh(t *testing.T) {
 	probe := newCatalogRuntime(t, sb, "http://127.0.0.1:1")
 	s := newCatalogServer(t, bundledMistral(t, probe), http.StatusOK, "catalog-new-1")
 	s.holdRequests(true)
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws, catalogURL: s.URL})
+	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws, catalogURL: s.URL})
 	require.NoError(t, err)
 	r.StartModelListRefresh()
 	r.refreshes.Wait()

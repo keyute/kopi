@@ -19,7 +19,7 @@ import (
 
 func TestLoginWithoutProviderListsProviders(t *testing.T) {
 	e := newTestEnv(t)
-	e.writeFile(t, filepath.Join(e.agentDir, "auth.json"), `{"mistral":{"type":"api_key","key":"`+syntheticKey+`"}}`)
+	e.writeFile(t, filepath.Join(e.runtimeDir, "auth.json"), `{"mistral":{"type":"api_key","key":"`+syntheticKey+`"}}`)
 
 	stdout, _, err := execute(t, "", "login")
 
@@ -39,7 +39,7 @@ func TestLoginStoresAPIKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "Logged in to mistral.")
 	assert.NotContains(t, stdout, syntheticKey)
-	content, err := os.ReadFile(filepath.Join(e.agentDir, "auth.json"))
+	content, err := os.ReadFile(filepath.Join(e.runtimeDir, "auth.json"))
 	require.NoError(t, err)
 	assert.Contains(t, string(content), syntheticKey)
 }

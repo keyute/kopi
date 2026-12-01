@@ -13,7 +13,7 @@ import (
 
 func TestLogoutRemovesStoredCredential(t *testing.T) {
 	e := newTestEnv(t)
-	authFile := filepath.Join(e.agentDir, "auth.json")
+	authFile := filepath.Join(e.runtimeDir, "auth.json")
 	e.writeFile(t, authFile, `{"mistral":{"type":"api_key","key":"`+syntheticKey+`"}}`)
 
 	stdout, _, err := execute(t, "", "logout", "mistral")

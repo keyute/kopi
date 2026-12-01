@@ -1930,7 +1930,7 @@ func TestPromptHidesTheFooterAndTheDialogEndsTheScreen(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
+			m, c := subagentRowsModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 			status := strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " ")
 			require.Contains(t, screen(m), "  ○ explorer › Find the config loader         22.1k tokens")
 			require.Equal(t, status, statusText(m))
@@ -1970,7 +1970,7 @@ func TestPromptNoticeJoinsTheHintsAndLeavesWithTheFlash(t *testing.T) {
 }
 
 func TestPromptKeepsEveryDialogRowWhenAgentRowsComeAndGo(t *testing.T) {
-	m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent)
+	m, c := subagentRowsModel(t, 60, config.DefaultRows().Subagent)
 	send(m, editApproval())
 	dialog := func() []string { return lastRows(m, len(m.prompt)) }
 	want := dialog()
@@ -1988,7 +1988,7 @@ func TestPromptKeepsEveryDialogRowWhenAgentRowsComeAndGo(t *testing.T) {
 }
 
 func TestClosingTheLastPromptBringsTheFooterBack(t *testing.T) {
-	m, _ := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
+	m, _ := subagentRowsModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 	send(m, editApproval())
 	require.Zero(t, m.geo.agents)
 

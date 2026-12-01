@@ -7,7 +7,7 @@ import (
 )
 
 type Paths struct {
-	Home, ConfigFile, TrustFile, InstructionFile, SkillsDir, AgentsDir, AgentDir, LogFile, HistoryFile, ImageDir, ThemeDir, PlansDir, OutputsDir string
+	Home, ConfigFile, TrustFile, InstructionFile, SkillsDir, AgentsDir, RuntimeDir, LogFile, HistoryFile, ImageDir, ThemeDir, PlansDir, OutputsDir string
 }
 
 // ResolvePaths locates Kopi's home without creating anything: $KOPI_HOME
@@ -34,7 +34,7 @@ func ResolvePaths() (Paths, error) {
 		InstructionFile: filepath.Join(home, "AGENTS.md"),
 		SkillsDir:       filepath.Join(home, "skills"),
 		AgentsDir:       filepath.Join(home, "agents"),
-		AgentDir:        filepath.Join(home, "runtime"),
+		RuntimeDir:      filepath.Join(home, "runtime"),
 		LogFile:         filepath.Join(home, "kopi.log"),
 		HistoryFile:     filepath.Join(home, "history.jsonl"),
 		ImageDir:        filepath.Join(home, "images"),

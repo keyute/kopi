@@ -28,7 +28,7 @@ var DecoyMarkers = []string{
 }
 
 type Sandbox struct {
-	Home, KopiHome, AgentDir, Workspace string
+	Home, KopiHome, RuntimeDir, Workspace string
 }
 
 // NewSandbox creates temp home/, kopi/ (with runtime/) and ws/ directories and
@@ -41,8 +41,8 @@ func NewSandbox(t testing.TB) Sandbox {
 		KopiHome:  filepath.Join(root, "kopi"),
 		Workspace: filepath.Join(root, "ws"),
 	}
-	sb.AgentDir = filepath.Join(sb.KopiHome, "runtime")
-	for _, dir := range []string{sb.Home, sb.AgentDir, sb.Workspace} {
+	sb.RuntimeDir = filepath.Join(sb.KopiHome, "runtime")
+	for _, dir := range []string{sb.Home, sb.RuntimeDir, sb.Workspace} {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 	}
 	t.Setenv("HOME", sb.Home)
@@ -140,7 +140,7 @@ func Snapshot(t testing.TB, roots ...string) map[string]FileStamp {
 // NewRuntime opens a runtime over the sandbox and closes it in cleanup.
 func NewRuntime(t testing.TB, sb Sandbox) *pigruntime.Runtime {
 	t.Helper()
-	r, err := pigruntime.New(t.Context(), pigruntime.Options{Home: sb.KopiHome, AgentDir: sb.AgentDir, CWD: sb.Workspace})
+	r, err := pigruntime.New(t.Context(), pigruntime.Options{Home: sb.KopiHome, RuntimeDir: sb.RuntimeDir, CWD: sb.Workspace})
 	require.NoError(t, err)
 	t.Cleanup(r.Close)
 	return r
@@ -204,7 +204,7 @@ func (sb Sandbox) pricedModel(t testing.TB, reached chan<- struct{}, release <-c
 	}))
 	t.Cleanup(server.Close)
 	models := fmt.Sprintf(`{"providers":{"kopi-priced":{"baseUrl":%q,"api":"openai-responses","apiKey":"synthetic-key","models":[{"id":"priced-1","cost":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0}}]}}}`, server.URL)
-	require.NoError(t, os.WriteFile(filepath.Join(sb.AgentDir, "models.json"), []byte(models), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(sb.RuntimeDir, "models.json"), []byte(models), 0o600))
 	return "kopi-priced/priced-1"
 }
 
