@@ -514,7 +514,6 @@ func (r *Runtime) newChild(start coding.SessionStartOptions) (*coding.Session, e
 		InitialActiveToolNames: start.InitialActiveToolNames,
 		SkipBuiltinTools:       start.SkipBuiltinTools,
 		BeforeToolCall:         start.BeforeToolCall,
-		Transport:              ai.Transport(r.svcs.Settings().Transport),
 	})
 }
 
