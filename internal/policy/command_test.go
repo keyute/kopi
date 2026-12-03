@@ -37,11 +37,11 @@ func TestParseScriptSimpleCommands(t *testing.T) {
 	}{
 		{"git status", []string{"git status"}},
 		{"  git   status  ", []string{"git status"}},
-		{`git commit -m "a  b" 'c'`, []string{"git commit -m a  b c"}},
+		{`git commit -m "a  b" 'c'`, []string{`git commit -m "a  b" c`}},
 		{"a && b || c | d", []string{"a", "b", "c", "d"}},
 		{"a; b\nc", []string{"a", "b", "c"}},
 		{"a # b && c", []string{"a"}},
-		{`r\m "a\"b" 'c d'`, []string{`rm a"b c d`}},
+		{`r\m "a\"b" 'c d'`, []string{`rm a"b 'c d'`}},
 		{`"r"m x`, []string{"rm x"}},
 		{"ls *.go ~/x {a,b}", []string{"ls *.go ~/x {a,b}"}},
 	} {
@@ -140,4 +140,6 @@ func TestCommandPatternLoosensOnlyWhenEverySimpleCommandMatches(t *testing.T) {
 	assert.False(t, p.loosens(parseScript("git status > f")))
 	assert.False(t, p.loosens(parseScript("git status $(x)")))
 	assert.False(t, p.loosens(parseScript("")))
+	assert.False(t, p.loosens(parseScript("'git status /x'")))
+	assert.True(t, compileCommand("git commit *").loosens(parseScript(`git commit -m "fix bug"`)))
 }

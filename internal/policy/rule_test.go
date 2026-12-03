@@ -128,6 +128,13 @@ func TestCommandRulesFollowPrecedenceAndExceptions(t *testing.T) {
 	assert.Equal(t, effectNone, eff)
 	eff, _, _ = rules(exempt).decide("Bash", nil, "git push --dry-run origin; git push")
 	assert.Equal(t, effectDeny, eff)
+
+	// A word with whitespace is one word, not an option the exception names.
+	exemptRm := Source{Name: "c", Deny: []string{"Bash(rm *)", "Bash(!rm -i *)"}}
+	eff, _, _ = rules(exemptRm).decide("Bash", nil, "rm -i x")
+	assert.Equal(t, effectNone, eff)
+	eff, _, _ = rules(exemptRm).decide("Bash", nil, "rm '-i -rf' x")
+	assert.Equal(t, effectDeny, eff)
 }
 
 func TestCommandPatternsLeaveBareAndPathRulesAlone(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"unicode"
 
 	shexpand "mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
@@ -104,16 +105,19 @@ func collectSimple(p *syntax.Printer, st *syntax.Stmt, out *[]string) bool {
 }
 
 // callText joins call's words with single spaces, a literal word unquoted and
-// any other as written, and reports whether every word is literal.
+// any other as written, and reports whether every word is literal. A literal
+// word with whitespace in it keeps its quotes as written, so it cannot read as
+// several words.
 func callText(p *syntax.Printer, call *syntax.CallExpr) (text string, literal bool) {
 	words := make([]string, len(call.Args))
 	literal = true
 	for i, w := range call.Args {
-		if v, ok := literalWord(w); ok {
+		v, ok := literalWord(w)
+		if ok && !strings.ContainsFunc(v, unicode.IsSpace) {
 			words[i] = v
 			continue
 		}
-		literal = false
+		literal = literal && ok
 		var b bytes.Buffer
 		_ = p.Print(&b, w)
 		words[i] = b.String()
