@@ -884,6 +884,16 @@ func TestMarkdownMermaid(t *testing.T) {
 	assert.Equal(t, "sequenceDiagram", narrow[0], "a diagram wider than the width shows its source")
 	assert.NotContains(t, strings.Join(narrow, ""), "│")
 
+	for _, c := range []struct{ open, closed string }{
+		{"> ```mermaid\n> sequenceDiagram\n> Alice->>Bob: Hi\n> ", "> ```mermaid\n> sequenceDiagram\n> Alice->>Bob: Hi\n> ```"},
+		{"- ```mermaid\n  sequenceDiagram\n  Alice->>Bob: Hi\n  ", "- ```mermaid\n  sequenceDiagram\n  Alice->>Bob: Hi\n  ```"},
+	} {
+		shown := strings.Join(renderMarkdown(c.open, 80), "\n")
+		assert.Contains(t, shown, "Alice->>Bob: Hi", "an open fence in a container shows its source: %q", c.open)
+		assert.NotContains(t, shown, "│ Alice │", "%q", c.open)
+		assert.Contains(t, strings.Join(renderMarkdown(c.closed, 80), "\n"), "│ Alice │", "%q", c.closed)
+	}
+
 	for width := 1; width <= 120; width++ {
 		for _, row := range renderMarkdown(sequence+"\n\n"+er, width) {
 			assert.LessOrEqual(t, lipgloss.Width(row), width, "width %d", width)

@@ -162,11 +162,16 @@ func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) 
 }
 
 // fenceClosed reports whether a fenced block has its closing fence. goldmark
-// keeps no closing line, so a fence with content is closed when something
-// follows its last content line.
+// keeps no closing line, so a fence with content is closed when the line after
+// its last content line, past any container's `>` and indent, starts a fence.
 func fenceClosed(n *ast.FencedCodeBlock, src []byte) bool {
 	l := n.Lines()
-	return l.Len() > 0 && l.At(l.Len()-1).Stop < len(src)
+	if l.Len() == 0 {
+		return false
+	}
+	next, _, _ := bytes.Cut(src[l.At(l.Len()-1).Stop:], []byte("\n"))
+	next = bytes.TrimLeft(next, " \t>")
+	return bytes.HasPrefix(next, []byte("```")) || bytes.HasPrefix(next, []byte("~~~"))
 }
 
 // hasOpenFence reports whether n is or holds a fenced block that is not closed.
