@@ -331,7 +331,7 @@ func (s *Session) CompactAt() (tokens int, ok bool) {
 // Effort reports the reasoning level the session runs at, in the names
 // ParseEffort takes. It is "" when the model does not reason.
 func (s *Session) Effort() string {
-	if !reasons(s.inner.AvailableThinkingLevels()) {
+	if !s.inner.SupportsThinking() {
 		return ""
 	}
 	return string(s.inner.ThinkingLevel())
@@ -366,7 +366,7 @@ func (s *Session) setModel(model *ai.Model) error {
 	err := s.inner.SetModel(model)
 	if err != nil {
 		now := s.inner.Model()
-		if sameModel(was, model) || !sameModel(now, model) {
+		if ai.ModelsAreEqual(was, model) || !ai.ModelsAreEqual(now, model) {
 			return err
 		}
 		err = fmt.Errorf("%w: %w", ErrModelNotSaved, err)
@@ -375,10 +375,6 @@ func (s *Session) setModel(model *ai.Model) error {
 		err = errors.Join(err, fmt.Errorf("failed to restore the effort after the model change: %w: %w", ErrModelNotSaved, lerr))
 	}
 	return err
-}
-
-func sameModel(a, b *ai.Model) bool {
-	return a.ProviderMeta.ProviderID == b.ProviderMeta.ProviderID && a.ID == b.ID
 }
 
 // raise lifts the level to e for the rest of the Send, remembering the level
@@ -390,7 +386,7 @@ func (s *Session) raise(e Effort, continuation *EffortContinuation) {
 	if e == DefaultEffort && continuation != nil && continuation.revision == s.effortRevision {
 		e = continuation.effort
 	}
-	if e == DefaultEffort || s.raised != DefaultEffort || !reasons(s.inner.AvailableThinkingLevels()) {
+	if e == DefaultEffort || s.raised != DefaultEffort || !s.inner.SupportsThinking() {
 		return
 	}
 	prev := s.inner.ThinkingLevel()
@@ -427,19 +423,14 @@ func (s *Session) restoreEffort() {
 // Efforts lists the levels the model supports, in the names ParseEffort takes.
 // It is nil when the model does not reason.
 func (s *Session) Efforts() []string {
-	levels := s.inner.AvailableThinkingLevels()
-	if !reasons(levels) {
+	if !s.inner.SupportsThinking() {
 		return nil
 	}
 	var out []string
-	for _, l := range levels {
+	for _, l := range s.inner.AvailableThinkingLevels() {
 		out = append(out, string(l))
 	}
 	return out
-}
-
-func reasons(levels []ai.ModelThinkingLevel) bool {
-	return slices.ContainsFunc(levels, func(l ai.ModelThinkingLevel) bool { return l != ai.ThinkingOff })
 }
 
 // Usage reports the tool calls the session has made and the cost of its

@@ -2,9 +2,11 @@ package pigruntime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
+	"github.com/MichaelKinsy/PiG/coding/extension"
 	"github.com/MichaelKinsy/PiG/coding/extension/builtin/toolsearch"
 
 	"github.com/keyute/kopi/internal/event"
@@ -102,12 +104,14 @@ func (s *Session) Callable(name string) bool {
 	return slices.Contains(s.inner.ActiveToolNames(), name)
 }
 
-// RankTools returns the names of at most limit tools matching query by name
-// and description, best first.
+// RankTools returns the names of at most limit tools matching query by name,
+// description and parameters, best first.
 func RankTools(query string, tools []tool.Tool, limit int) []string {
 	docs := make([]toolsearch.Document, 0, len(tools))
 	for _, t := range tools {
-		docs = append(docs, toolsearch.Document{Name: t.Name, Text: t.Description})
+		// A schema that fails to encode is ranked on name and description.
+		parameters, _ := json.Marshal(t.Parameters)
+		docs = append(docs, toolsearch.CreateDocument(extension.ToolInfo{Name: t.Name, Description: t.Description, Parameters: parameters}, nil))
 	}
 	matches := toolsearch.NewBm25Ranker().Rank(query, docs, limit)
 	names := make([]string, 0, len(matches))
