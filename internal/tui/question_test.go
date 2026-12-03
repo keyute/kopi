@@ -287,14 +287,14 @@ func TestQuestionDialogRendersTheReviewOncePerWidthThemeAndKey(t *testing.T) {
 	m, _ := openQuestion(t, choice("One", false, "A", "B"), choice("Two", false, "C", "D"))
 	q := questionOf(m)
 	q.tab = 2
-	body := func(width int) []string { return q.dialog(width, mocha()).body }
+	body := func(width int) []string { return texts(q.dialog(width, mocha()).body) }
 	require.Contains(t, body(70)[0], "1. Which One?")
 
-	q.review.body[0] = "kept"
+	q.review.body[0] = plain([]string{"kept"})[0]
 	assert.Equal(t, "kept", body(70)[0], "a repeat call reads the kept body")
 	assert.Contains(t, body(60)[0], "1. Which One?", "a new width renders again")
 
-	q.review.body[0] = "kept"
+	q.review.body[0] = plain([]string{"kept"})[0]
 	press(m, tea.KeyPressMsg{Code: tea.KeyLeft})
 	q.tab = 2
 	assert.Contains(t, body(60)[0], "1. Which One?", "a key renders again")
@@ -890,4 +890,16 @@ func TestQuestionPageKeysScrollACutPreviewFromTheNoteEditor(t *testing.T) {
 
 	assert.Positive(t, questionOf(m).current().scroll.off)
 	assert.Equal(t, "abc", questionOf(m).pages[0].note.value())
+}
+
+func TestQuestionDetailAndPreviewCarryTheirSpans(t *testing.T) {
+	km := newKeyMap(config.DefaultKeys())
+	qs := previewQuestion("func main() {\n}")
+	qs[0].Options[0].Description = "a description that wraps around"
+	q := newQuestionDialog(event.QuestionRequested{Token: 1, Questions: qs}, &km, mocha())
+	d := q.dialog(20, mocha())
+
+	assert.Equal(t, [][]string{{"a description that"}, {"wraps around"}}, spanTexts(d.options[0].detail))
+	assert.Equal(t, joinSpace, d.options[0].detail[1].spans[0].join)
+	assert.Equal(t, [][]string{{"func main() {"}, {"}"}}, spanTexts(d.pane.lines), "the preview is drawn by the markdown code block")
 }

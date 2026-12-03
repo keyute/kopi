@@ -21,7 +21,7 @@ type btwDialog struct {
 	err      error
 	ended    bool
 	// body is the rows for bodyWidth and bodyTheme, kept across renders.
-	body      []string
+	body      []line
 	bodyWidth int
 	bodyTheme theme
 }
@@ -72,17 +72,17 @@ func (b *btwDialog) dialog(width int, th theme) *dialog {
 
 // rows is the question, a blank row, then the answer or the error once there
 // is one; while it is pending the blank row sets the note off.
-func (b *btwDialog) rows(width int, th theme) []string {
+func (b *btwDialog) rows(width int, th theme) []line {
 	muted := fg(th.muted)
-	rows := []string{""}
-	rows = append(rows, hang("", muted, b.question, muted, width)...)
-	rows = append(rows, "")
+	rows := []line{blank()}
+	rows = append(rows, hangLines("", muted, b.question, muted, width)...)
+	rows = append(rows, blank())
 	switch {
 	case !b.ended:
 	case b.err != nil:
-		rows = append(rows, hang("", fg(th.error), b.err.Error(), fg(th.error), width)...)
+		rows = append(rows, hangLines("", fg(th.error), b.err.Error(), fg(th.error), width)...)
 	default:
-		rows = append(rows, newMarkdown(width, th).lines("", b.answer)...)
+		rows = append(rows, newMarkdown(width, th).rows("", b.answer)...)
 	}
 	return rows
 }

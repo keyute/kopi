@@ -78,6 +78,30 @@ func TestDirRows(t *testing.T) {
 	}, options...), dirRows(bare))
 }
 
+func TestDirServerRowIsOneTextSpan(t *testing.T) {
+	km := newKeyMap(config.DefaultKeys())
+	for _, tc := range []struct {
+		width int
+		plain []string
+		spans [][]string
+	}{
+		{100, []string{"  MCP server docs: npx -y docs-server"}, [][]string{{"MCP server ", "docs: npx -y docs-server"}}},
+		{30, []string{"  MCP server docs: npx -y", "             docs-server"}, [][]string{{"MCP server ", "docs: npx -y"}, {"docs-server"}}},
+	} {
+		req := dirReq
+		req.Servers, req.Skills = []string{"docs: npx -y docs-server"}, nil
+		a := newDirDialog(req, &km)
+		var rows []line
+		for _, r := range a.dialog(tc.width, mocha()).body {
+			if strings.Contains(r.text, "MCP server") || strings.HasPrefix(ansi.Strip(r.text), "             ") {
+				rows = append(rows, r)
+			}
+		}
+		assert.Equal(t, tc.plain, plainRows(texts(rows)), "width %d", tc.width)
+		assert.Equal(t, tc.spans, spanTexts(rows), "width %d", tc.width)
+	}
+}
+
 func TestDirAnswers(t *testing.T) {
 	for _, tt := range []struct {
 		name string

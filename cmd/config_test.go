@@ -17,7 +17,7 @@ func TestConfigShowsOrigins(t *testing.T) {
 	e := newTestEnv(t)
 	configFile := filepath.Join(e.kopiHome, "config.json")
 	e.writeFile(t, configFile, `{"model":"global/model-1"}`)
-	e.writeFile(t, filepath.Join(e.agentDir, "auth.json"), `{"marker":{"type":"api_key","key":"AUTH_MARKER_c41f"}}`)
+	e.writeFile(t, filepath.Join(e.runtimeDir, "auth.json"), `{"marker":{"type":"api_key","key":"AUTH_MARKER_c41f"}}`)
 	before := pigruntimetest.Snapshot(t, e.root)
 
 	stdout, _, err := execute(t, "", "config")

@@ -55,7 +55,7 @@ type trustModel struct {
 	choices []app.TrustChoice
 	choice  app.TrustChoice
 	// body is the lists drawn for bodyWidth and bodyTheme, kept across renders.
-	body      []string
+	body      []line
 	bodyWidth int
 	bodyTheme theme
 }
@@ -79,7 +79,7 @@ func (m *trustModel) Init() tea.Cmd { return tea.RequestBackgroundColor }
 func (m *trustModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		m.width, m.height = max(msg.Width, minWidth), msg.Height
 	case tea.BackgroundColorMsg:
 		if !msg.IsDark() {
 			m.th = m.themes.light
@@ -122,8 +122,8 @@ func (m *trustModel) View() tea.View {
 
 // untrustedLines is text from an untrusted file on one logical line, wrapped
 // after prefix.
-func untrustedLines(prefix, text string, st lipgloss.Style, width int) []string {
-	return hang(prefix, st, oneLine(text), st, width)
+func untrustedLines(prefix, text string, st lipgloss.Style, width int) []line {
+	return hangLines(prefix, st, oneLine(text), st, width)
 }
 
 func (m *trustModel) rows() []string {
@@ -134,8 +134,8 @@ func (m *trustModel) rows() []string {
 			if len(entries) == 0 {
 				return
 			}
-			m.body = append(m.body, "")
-			m.body = append(m.body, hang("", text, head, text, width)...)
+			m.body = append(m.body, blank())
+			m.body = append(m.body, hangLines("", text, head, text, width)...)
 			for _, e := range entries {
 				m.body = append(m.body, untrustedLines("  ", e, fg(m.th.muted), width)...)
 			}

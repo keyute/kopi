@@ -222,7 +222,7 @@ func resolveConfig(cmd *cobra.Command, paths config.Paths) (*config.Resolved, pi
 }
 
 func openRuntime(ctx context.Context, paths config.Paths, cwd string) (*pigruntime.Runtime, error) {
-	return pigruntime.New(ctx, pigruntime.Options{Home: paths.Home, AgentDir: paths.AgentDir, CWD: cwd})
+	return pigruntime.New(ctx, pigruntime.Options{Home: paths.Home, RuntimeDir: paths.RuntimeDir, CWD: cwd})
 }
 
 // readPrompt joins piped stdin and the argument, in that order.
@@ -692,7 +692,7 @@ func unknownModelError(err error, model, where string, paths config.Paths) error
 	if listErr := (*pigruntime.ModelListError)(nil); errors.As(err, &listErr) {
 		refresh = fmt.Sprintf("%v (%v); ", pigruntime.ErrModelListUnavailable, listErr.Err)
 	}
-	return fmt.Errorf("unknown model %q: %s%sdeclare the model in %s", model, refresh, check, filepath.Join(paths.AgentDir, "models.json"))
+	return fmt.Errorf("unknown model %q: %s%sdeclare the model in %s", model, refresh, check, filepath.Join(paths.RuntimeDir, "models.json"))
 }
 
 // diagnose turns the open failures a user can fix into Kopi's own advice.

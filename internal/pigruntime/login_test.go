@@ -108,7 +108,7 @@ func TestLoginPersistsCredentialForFreshRuntime(t *testing.T) {
 	}, ui.prompts)
 	assert.NotContains(t, ui.shownText(), syntheticToken)
 
-	authFile := filepath.Join(sb.agentDir, "auth.json")
+	authFile := filepath.Join(sb.runtimeDir, "auth.json")
 	info, err := os.Stat(authFile)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
@@ -314,7 +314,7 @@ func TestLoginStoresAPIKey(t *testing.T) {
 
 	assert.Equal(t, []LoginPrompt{{Message: "Enter API key", Secret: true}}, ui.prompts)
 	assert.NotContains(t, ui.shownText(), syntheticToken)
-	content, err := os.ReadFile(filepath.Join(sb.agentDir, "auth.json"))
+	content, err := os.ReadFile(filepath.Join(sb.runtimeDir, "auth.json"))
 	require.NoError(t, err)
 	assert.Contains(t, string(content), syntheticToken)
 	ok, err := r.hasCredential(t.Context(), oauthProvider)
@@ -381,7 +381,7 @@ func TestLoginAsksForMethodWhenProviderOffersBoth(t *testing.T) {
 		{ID: string(ai.CredentialAPIKey), Label: "API key"},
 	}, ui.prompts[0].Options)
 	assert.Empty(t, calls, "the sign-in never ran")
-	content, err := os.ReadFile(filepath.Join(sb.agentDir, "auth.json"))
+	content, err := os.ReadFile(filepath.Join(sb.runtimeDir, "auth.json"))
 	require.NoError(t, err)
 	assert.Contains(t, string(content), `"api_key"`)
 }

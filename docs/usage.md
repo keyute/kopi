@@ -237,6 +237,9 @@ A command is a shaded block: `!` and the command, a status line, then the newest
 
 - Click a folded group, or a row that [opens](#transcript), on its title or `↳` line to open or close it.
 - Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line; dragging after either extends by words or lines.
+- A transcript drag copies the text without the bullets, quote bars, table rules and the columns a row's body sits in. A wrapped row is one line, and a list item's and code's own indentation is kept. Triple-click takes the whole line across its wraps.
+- A drag inside one table cell stays in that cell. A drag across cells copies them separated by tabs, one table row per line.
+- A drag in a dialog or over queued input copies the text without Kopi's frame: the gutter, the cursor mark, a diff's sign column, the bar beside a multi-line argument and a preview's box. A preview beside a question's options is selected on its own. The status line, the agent and workflow rows, the menu and the working row are copied as drawn. There is no rectangle selection of cells, and markdown marks (backticks, `**`) are not restored; [`/copy`](#copy) gives the reply's source.
 - While you hold a drag in the transcript, it holds still until you let go, press a key or switch away from the terminal; the rows below it do not hold.
 - The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
 
@@ -264,6 +267,12 @@ What Kopi sends:
 - **Notification**: once, while the terminal is not focused, when the session starts waiting for an approval, plan or answer (`Waiting for you: <title>`) or finishes or fails (`Finished: <title>`, `Failed: <title>`). A login sends none. The channel is `terminal.notifications`, see [configuration](configuration.md#terminal).
 
 Focus comes from the terminal's focus reports; a terminal that sends none counts as focused and gets no notification. tmux needs `set -g focus-events on`, and gets the bell. Nothing is wrapped for tmux passthrough.
+
+### Small terminals
+
+- Kopi lays out for at least 20 columns. A narrower terminal is drawn 20 wide and shows the left part; what is past its edge, typed text included, is not shown.
+- A short terminal gives its rows out in order: with a dialog open, to the dialog, then the working row and queued input; otherwise to the input's text, the status line, the input's frame, the working row, the menu, queued input and the agent and workflow rows. The transcript gets what is left.
+- A dialog short of rows gives up its body before its options, so in a terminal of a few rows an approval can offer its choices without showing what it asks about. There is no "terminal too small" screen.
 
 ## Not implemented
 

@@ -162,7 +162,7 @@ type workflowDialog struct {
 	// order is the index in agents of each option; options' drawn rows are
 	// subslices of rows.
 	order []int
-	rows  []string
+	rows  []line
 	head  [2]string
 	cache map[int]drawnAgent
 	// width, th and at are what the rows were drawn for; at is the displayed
@@ -186,9 +186,9 @@ type workflowDialog struct {
 
 // drawnAgent is an agent's row as drawn for the agent's state at one second.
 type drawnAgent struct {
-	a    app.WorkflowAgent
-	at   time.Time
-	text string
+	a   app.WorkflowAgent
+	at  time.Time
+	row line
 }
 
 // openWorkflow opens the progress dialog of run id on the agent last selected
@@ -266,7 +266,7 @@ func (w *workflowDialog) build() {
 	for i, a := range w.agents {
 		running := a.State == tool.TaskRunning
 		if c, ok := w.cache[a.N]; !ok || c.a != a || (running && c.at != w.at) {
-			w.cache[a.N] = drawnAgent{a: a, at: w.at, text: w.drawAgent(a)}
+			w.cache[a.N] = drawnAgent{a: a, at: w.at, row: w.drawAgent(a)}
 		}
 		if a.Phase == "" {
 			plain = append(plain, i)
@@ -288,9 +288,9 @@ func (w *workflowDialog) build() {
 	add := func(i int, heading string) {
 		starts = append(starts, len(w.rows))
 		if heading != "" {
-			w.rows = append(w.rows, heading)
+			w.rows = append(w.rows, inset(heading, 2))
 		}
-		w.rows = append(w.rows, w.cache[w.agents[i].N].text)
+		w.rows = append(w.rows, w.cache[w.agents[i].N].row)
 		w.order = append(w.order, i)
 	}
 	for _, i := range plain {
@@ -381,8 +381,9 @@ func stateRow(lead, what, meta string, width int, th theme) string {
 }
 
 // drawAgent is agent a's row: its bullet in the colour of its state, what it
-// is, and flush right its state, elapsed time and context.
-func (w *workflowDialog) drawAgent(a app.WorkflowAgent) string {
+// is, and flush right its state, elapsed time and context. Its text starts at
+// the bullet.
+func (w *workflowDialog) drawAgent(a app.WorkflowAgent) line {
 	indent := 2
 	if a.Phase != "" {
 		indent = 4
@@ -403,7 +404,7 @@ func (w *workflowDialog) drawAgent(a app.WorkflowAgent) string {
 		meta = append(meta, compactCount(a.ContextTokens))
 	}
 	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.th) + " "
-	return stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th)
+	return inset(stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th), indent)
 }
 
 // selected is the selected agent, false without agents.

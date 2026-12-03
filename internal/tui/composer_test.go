@@ -367,7 +367,8 @@ func TestSpacesAfterATypedBangAreSwallowedAtTheCursor(t *testing.T) {
 
 func TestCollapsingACommandDraftMakesItAPrompt(t *testing.T) {
 	m, _ := newTestModel(t, 30, 30)
-	typeText(m, "!"+strings.Repeat("w", 40))
+	// The textarea is 28 wide, so two rows hold 55 cells: 52 leaves no room for the image marker.
+	typeText(m, "!"+strings.Repeat("w", 52))
 	m.syncInput(false)
 	require.True(t, m.composer.bang)
 	m.composer.ta.MaxContentHeight = 2
@@ -944,7 +945,8 @@ func TestPastingABlockIntoACommandDraftKeepsItACommand(t *testing.T) {
 
 func TestPastingPastTheCapIntoACommandDraftMakesItAPrompt(t *testing.T) {
 	m, _ := newTestModel(t, 30, 30)
-	typeText(m, "!"+strings.Repeat("w", 40))
+	// The textarea is 28 wide, so two rows hold 55 cells: 52 leaves no room for the pasted " more".
+	typeText(m, "!"+strings.Repeat("w", 52))
 	m.syncInput(false)
 	require.True(t, m.composer.bang)
 	m.composer.ta.MaxContentHeight = 2

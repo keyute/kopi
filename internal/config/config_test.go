@@ -333,11 +333,6 @@ func TestResolveRejectsUnknownRowSegmentNamingLayer(t *testing.T) {
 	}
 }
 
-func TestResolveRejectsTheRemovedSubagentLineKey(t *testing.T) {
-	_, err := Resolve(Defaults(), globalLayer(t, `{"subagentline": {"left": ["$agent"]}}`))
-	require.ErrorIs(t, err, ErrUnknownKey)
-}
-
 func TestResolveRejectsAWorkflowSegmentOnASubagentRow(t *testing.T) {
 	_, err := Resolve(Defaults(), globalLayer(t, `{"rows": {"subagent": {"left": ["$bar"]}}}`))
 	require.ErrorIs(t, err, ErrInvalidValue)

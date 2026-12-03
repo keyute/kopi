@@ -50,8 +50,8 @@ func TestHighlightMarksKnownCommandAndReferences(t *testing.T) {
 }
 
 func TestHighlightFollowsSoftWrap(t *testing.T) {
-	m, _ := newTestModel(t, 12, 30)
-	token := "@abcdefghijklmnopqrstuvwxyz"
+	m, _ := newTestModel(t, 20, 30)
+	token := "@abcdefghijklmnopqrstuvwxyz0123456789"
 	pasteText(m, token)
 
 	marks := m.composer.marks()

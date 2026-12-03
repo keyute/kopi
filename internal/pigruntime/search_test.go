@@ -40,7 +40,7 @@ func newSearchRuntime(t *testing.T, api, key string, serve func(http.ResponseWri
 	writeAgentFile(t, sb, "models.json", fmt.Sprintf(
 		`{"providers":{"kopi-search":{"baseUrl":%q,"api":%q,"apiKey":%q,"models":[{"id":"search-1","reasoning":true,"cost":{"input":1000000,"output":3000000,"cacheRead":0,"cacheWrite":0}}]}}}`, server.URL, api, key,
 	))
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, AgentDir: sb.agentDir, CWD: sb.ws})
+	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws})
 	require.NoError(t, err)
 	t.Cleanup(r.Close)
 	return r, requests

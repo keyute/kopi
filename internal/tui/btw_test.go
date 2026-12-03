@@ -195,3 +195,14 @@ func TestStatusRefreshesOnASideAnswer(t *testing.T) {
 
 	assert.InDelta(t, 1.5, m.status.TotalCost, 0)
 }
+
+func TestBtwBodyCarriesTheAnswersSpans(t *testing.T) {
+	m, _ := newTestModel(t, 28, 60)
+	asked(m, 1, "what is a long question that wraps")
+	send(m, event.SideQuestionEnded{ID: 1, Answer: "| name | value |\n|---|---|\n| a | 1 |"})
+	body := btwOf(m).dialog(28, m.th).body
+
+	assert.Equal(t, [][]string{{""}, {"what is a long question"}, {"that wraps"}, {""}}, spanTexts(body[:4]))
+	assert.Equal(t, joinSpace, body[2].spans[0].join)
+	assert.Equal(t, map[cell]string{{1, 1}: "name", {1, 2}: "value", {2, 1}: "a", {2, 2}: "1"}, cellTexts(body[4:]), "the answer's table cells")
+}

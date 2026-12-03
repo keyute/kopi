@@ -187,7 +187,7 @@ func TestLoginResizeKeepsRulesAboveFooterAndFieldGeometry(t *testing.T) {
 				rows := screen(m)
 				require.Len(t, rows, height)
 				assert.Equal(t, rule40, rows[height-1], "bottom rule is the last row")
-				assert.Equal(t, rule40, plainRows(m.prompt)[0])
+				assert.Equal(t, rule40, plainRows(texts(m.prompt))[0])
 				assert.Contains(t, strings.Join(rows, "\n"), "❭ ", "field row visible")
 				if secret {
 					assert.NotContains(t, strings.Join(rows, "\n"), "private")

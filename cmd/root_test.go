@@ -41,7 +41,7 @@ const (
 )
 
 type testEnv struct {
-	root, home, kopiHome, agentDir, workspace string
+	root, home, kopiHome, runtimeDir, workspace string
 }
 
 // newTestEnv points HOME and KOPI_HOME at empty temp dirs, runs in a temp
@@ -56,7 +56,7 @@ func newTestEnv(t *testing.T) testEnv {
 		kopiHome:  filepath.Join(root, "kopi"),
 		workspace: filepath.Join(root, "ws"),
 	}
-	e.agentDir = filepath.Join(e.kopiHome, "runtime")
+	e.runtimeDir = filepath.Join(e.kopiHome, "runtime")
 	for _, dir := range []string{e.home, e.kopiHome, e.workspace} {
 		require.NoError(t, os.Mkdir(dir, 0o755))
 	}
@@ -98,7 +98,7 @@ func TestHelpVersionAndConfigCreateNothing(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotEmpty(t, stdout)
 			assert.Equal(t, before, pigruntimetest.Snapshot(t, e.root))
-			assert.NoDirExists(t, e.agentDir)
+			assert.NoDirExists(t, e.runtimeDir)
 		})
 	}
 }
@@ -154,7 +154,7 @@ func TestRootRejectsInvalidMode(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrInvalidValue)
 	assert.Contains(t, err.Error(), "flags")
 	assert.Contains(t, err.Error(), "want plan or execute")
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestRootRejectsUnknownTheme(t *testing.T) {
@@ -164,7 +164,7 @@ func TestRootRejectsUnknownTheme(t *testing.T) {
 	_, _, err := execute(t, "", "--model", mockModel, "-p", "hi")
 
 	require.ErrorContains(t, err, `failed to use "theme"`)
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestSplitRules(t *testing.T) {
@@ -210,7 +210,7 @@ func TestRootRejectsInvalidRuleInFlag(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), flag+": ")
 			assert.Contains(t, err.Error(), `unknown tool "Nope"`)
-			assert.NoDirExists(t, e.agentDir)
+			assert.NoDirExists(t, e.runtimeDir)
 		})
 	}
 }
@@ -225,7 +225,7 @@ func TestRootRejectsInvalidRuleInConfig(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), configFile)
 	assert.Contains(t, err.Error(), `unknown tool "Nope"`)
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestRootToolSearchRules(t *testing.T) {
@@ -255,7 +255,7 @@ func TestRootToolSearchRules(t *testing.T) {
 					assert.EqualError(t, err, unknownModelText(e, "--model"))
 				} else {
 					assert.Contains(t, err.Error(), `tool "ToolSearch" takes no path`)
-					assert.NoDirExists(t, e.agentDir)
+					assert.NoDirExists(t, e.runtimeDir)
 				}
 			})
 		}
@@ -269,7 +269,7 @@ func TestRootRejectsPathRuleForBash(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "takes no path")
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestRootRejectsPathRuleForWebFetch(t *testing.T) {
@@ -279,7 +279,7 @@ func TestRootRejectsPathRuleForWebFetch(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `tool "WebFetch" takes no path`)
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestRootRejectsPathRuleForWebSearch(t *testing.T) {
@@ -289,7 +289,7 @@ func TestRootRejectsPathRuleForWebSearch(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `tool "WebSearch" takes no path`)
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestRootAcceptsWebSearchRuleWithoutHostedSearch(t *testing.T) {
@@ -365,7 +365,7 @@ func TestRootOffersWebSearchForSearchingSmallModel(t *testing.T) {
 	}}
 	b, err := json.Marshal(models)
 	require.NoError(t, err)
-	e.writeFile(t, filepath.Join(e.agentDir, "models.json"), string(b))
+	e.writeFile(t, filepath.Join(e.runtimeDir, "models.json"), string(b))
 	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"smallModel":"kopi-search/search-1"}`)
 
 	_, _, err = execute(t, "", "--model", mockModel, "-p", "hi")
@@ -533,7 +533,7 @@ func TestRootRejectsInvalidAgentDefinition(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), path)
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestRootAgentModelFailsAtStart(t *testing.T) {
@@ -548,7 +548,7 @@ func TestRootAgentModelFailsAtStart(t *testing.T) {
 
 			require.Error(t, err)
 			if model == "nosuch/model-1" {
-				assert.EqualError(t, err, fmt.Sprintf("failed to use the model in %s: unknown model %q: declare the model in %s", path, model, filepath.Join(e.agentDir, "models.json")))
+				assert.EqualError(t, err, fmt.Sprintf("failed to use the model in %s: unknown model %q: declare the model in %s", path, model, filepath.Join(e.runtimeDir, "models.json")))
 			} else {
 				assert.ErrorIs(t, err, config.ErrInvalidModel)
 				assert.EqualError(t, err, fmt.Sprintf("failed to use the model in %s: invalid model: want provider/id: %q", path, model))
@@ -611,7 +611,7 @@ func TestRootAgentEffortFailsAtStart(t *testing.T) {
 func TestRootPrintUsesConfiguredEffort(t *testing.T) {
 	e := newTestEnv(t)
 	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
-	e.writeFile(t, filepath.Join(e.agentDir, "models.json"), fmt.Sprintf(`{"providers":{"kopi-mock":{"baseUrl":%q,"api":"openai-completions","apiKey":%q,"models":[{"id":"mock-1","reasoning":true}]}}}`, server.URL+"/v1", syntheticKey))
+	e.writeFile(t, filepath.Join(e.runtimeDir, "models.json"), fmt.Sprintf(`{"providers":{"kopi-mock":{"baseUrl":%q,"api":"openai-completions","apiKey":%q,"models":[{"id":"mock-1","reasoning":true}]}}}`, server.URL+"/v1", syntheticKey))
 	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"effort":"high"}`)
 
 	stdout, _, err := execute(t, "", "--model", mockModel, "-p", "hi")
@@ -665,7 +665,7 @@ func TestRootAgentRules(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `tool "Agent" takes no path`)
-		assert.NoDirExists(t, e.agentDir)
+		assert.NoDirExists(t, e.runtimeDir)
 	})
 }
 
@@ -678,7 +678,7 @@ func TestRootUnknownSmallModelFailsAtStart(t *testing.T) {
 
 	_, _, err := execute(t, "", "--model", mockModel, "-p", "hi")
 
-	assert.EqualError(t, err, fmt.Sprintf(`failed to use "smallModel" in %s: unknown model "nosuch/model-1": declare the model in %s`, configFile, filepath.Join(e.agentDir, "models.json")))
+	assert.EqualError(t, err, fmt.Sprintf(`failed to use "smallModel" in %s: unknown model "nosuch/model-1": declare the model in %s`, configFile, filepath.Join(e.runtimeDir, "models.json")))
 	assert.Empty(t, server.requests)
 }
 
@@ -709,7 +709,7 @@ func TestRootUnknownClassifierModelFailsAtStart(t *testing.T) {
 
 	_, _, err := execute(t, "", "--model", mockModel, "-p", "hi")
 
-	assert.EqualError(t, err, fmt.Sprintf(`failed to use "classifier.model" in %s: unknown model "nosuch/model-1": declare the model in %s`, configFile, filepath.Join(e.agentDir, "models.json")))
+	assert.EqualError(t, err, fmt.Sprintf(`failed to use "classifier.model" in %s: unknown model "nosuch/model-1": declare the model in %s`, configFile, filepath.Join(e.runtimeDir, "models.json")))
 	assert.Empty(t, server.requests)
 }
 
@@ -842,11 +842,11 @@ func TestDiagnoseProviderWithoutLogin(t *testing.T) {
 }
 
 func unknownModelText(e testEnv, where string) string {
-	return fmt.Sprintf(`unknown model "nosuch/model-1": check %s, or declare the model in %s`, where, filepath.Join(e.agentDir, "models.json"))
+	return fmt.Sprintf(`unknown model "nosuch/model-1": check %s, or declare the model in %s`, where, filepath.Join(e.runtimeDir, "models.json"))
 }
 
 func TestDiagnoseUnknownModel(t *testing.T) {
-	paths := config.Paths{AgentDir: "/kopi/runtime", ConfigFile: "/kopi/config.json"}
+	paths := config.Paths{RuntimeDir: "/kopi/runtime", ConfigFile: "/kopi/config.json"}
 
 	err := diagnose(pigruntime.ErrUnknownModel, "a/m1", "flags", paths, app.OpenRequest{}, nil)
 	assert.EqualError(t, err, `unknown model "a/m1": check --model, or declare the model in /kopi/runtime/models.json`)
@@ -856,7 +856,7 @@ func TestDiagnoseUnknownModel(t *testing.T) {
 }
 
 func TestUnknownModelErrorForSubModel(t *testing.T) {
-	paths := config.Paths{AgentDir: "/kopi/runtime"}
+	paths := config.Paths{RuntimeDir: "/kopi/runtime"}
 
 	err := unknownModelError(pigruntime.ErrUnknownModel, "a/m1", "", paths)
 	assert.EqualError(t, err, `unknown model "a/m1": declare the model in /kopi/runtime/models.json`)
@@ -881,7 +881,7 @@ func TestRootUnknownModelNamesWhereItIsSet(t *testing.T) {
 
 func TestRootDiagnosesOpenFailureWhenCredentialsCannotBeListed(t *testing.T) {
 	e := newTestEnv(t)
-	e.writeFile(t, filepath.Join(e.agentDir, "auth.json"), `{not json`)
+	e.writeFile(t, filepath.Join(e.runtimeDir, "auth.json"), `{not json`)
 
 	_, _, err := execute(t, "", "--model", "nosuch/model-1", "-p", "hi")
 
@@ -906,7 +906,7 @@ func TestRootReportsMissingSession(t *testing.T) {
 const mockModel = "kopi-mock/mock-1"
 
 // writeMockModels configures a custom OpenAI-compatible provider in PiG's
-// models.json under Kopi's agent dir. The apiKey is a literal: PiG treats a
+// models.json under Kopi's runtime dir. The apiKey is a literal: PiG treats a
 // value without "$" or a leading "!" as the key itself.
 func (e testEnv) writeMockModels(t *testing.T, baseURL string) {
 	t.Helper()
@@ -918,7 +918,7 @@ func (e testEnv) writeMockModels(t *testing.T, baseURL string) {
 	}}}
 	b, err := json.Marshal(models)
 	require.NoError(t, err)
-	e.writeFile(t, filepath.Join(e.agentDir, "models.json"), string(b))
+	e.writeFile(t, filepath.Join(e.runtimeDir, "models.json"), string(b))
 }
 
 type mockRequest struct {
@@ -1226,7 +1226,7 @@ func TestRootWithoutPromptFails(t *testing.T) {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "no prompt")
 				assert.Equal(t, before, pigruntimetest.Snapshot(t, e.root))
-				assert.NoDirExists(t, e.agentDir)
+				assert.NoDirExists(t, e.runtimeDir)
 			})
 		}
 	}
@@ -1540,7 +1540,7 @@ func TestRootSandboxEnabledButUnusableBwrapFails(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to start the sandbox")
 	assert.NotContains(t, err.Error(), "failed to find bwrap")
 	assert.Equal(t, before, pigruntimetest.Snapshot(t, e.root))
-	assert.NoDirExists(t, e.agentDir)
+	assert.NoDirExists(t, e.runtimeDir)
 }
 
 func TestRootSandboxUnavailableWarns(t *testing.T) {
@@ -2419,7 +2419,7 @@ func TestRootAddDirFailsTheStartBeforeAnySessionOpens(t *testing.T) {
 			assert.Contains(t, err.Error(), "failed to use --add-dir: failed to add "+tt.arg+": ")
 			assert.Contains(t, err.Error(), tt.reason)
 			assert.Empty(t, server.requests)
-			assert.NoDirExists(t, filepath.Join(e.agentDir, "sessions"))
+			assert.NoDirExists(t, filepath.Join(e.runtimeDir, "sessions"))
 		})
 	}
 }
