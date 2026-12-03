@@ -270,6 +270,26 @@ func TestRootTakesCommandPatternForBash(t *testing.T) {
 	assert.EqualError(t, err, unknownModelText(e, "--model"))
 }
 
+func TestRootTakesCommandPatternWithGlobCharactersFromConfig(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"permissions":{"allow":["Bash(test [ -f x ])"]}}`)
+
+	_, _, err := execute(t, "", "--model", "nosuch/model-1", "-p", "hi")
+
+	assert.EqualError(t, err, unknownModelText(e, "--model"))
+}
+
+func TestRootRejectsInvalidGlobFromConfig(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"permissions":{"deny":["Read([)"]}}`)
+
+	_, _, err := execute(t, "", "--model", mockModel, "-p", "hi")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid glob")
+	assert.NoDirExists(t, e.runtimeDir)
+}
+
 func TestRootRejectsPathRuleForWebFetch(t *testing.T) {
 	e := newTestEnv(t)
 

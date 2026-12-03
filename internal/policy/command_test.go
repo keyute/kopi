@@ -22,10 +22,10 @@ func TestCommandPatternForms(t *testing.T) {
 	} {
 		p := compileCommand(tc.pattern)
 		for _, c := range tc.match {
-			assert.True(t, p.re.MatchString(c), "%q should match %q", tc.pattern, c)
+			assert.True(t, p.MatchString(c), "%q should match %q", tc.pattern, c)
 		}
 		for _, c := range tc.miss {
-			assert.False(t, p.re.MatchString(c), "%q should not match %q", tc.pattern, c)
+			assert.False(t, p.MatchString(c), "%q should not match %q", tc.pattern, c)
 		}
 	}
 }
@@ -44,8 +44,11 @@ func TestParseScriptSimpleCommands(t *testing.T) {
 		{`r\m "a\"b" 'c d'`, []string{`rm a"b 'c d'`}},
 		{`"r"m x`, []string{"rm x"}},
 		{"ls *.go ~/x {a,b}", []string{"ls *.go ~/x {a,b}"}},
+		{"go test $'a\\nb'", []string{"go test $'a\\nb'"}},
 	} {
-		assert.Equal(t, tc.simple, parseScript(tc.command).simple, tc.command)
+		s := parseScript(tc.command)
+		assert.True(t, s.plain, tc.command)
+		assert.Equal(t, tc.simple, s.all, tc.command)
 	}
 }
 
@@ -68,7 +71,6 @@ func TestParseScriptRefusesWhatAnAllowCannotJudge(t *testing.T) {
 		"go test $HOME",
 		`go test "$HOME"`,
 		`go test "$(x)"`,
-		"go test $'a\\nb'",
 		"export PATH=x",
 		"let a=1",
 		"go test <(x)",
@@ -80,7 +82,7 @@ func TestParseScriptRefusesWhatAnAllowCannotJudge(t *testing.T) {
 		"",
 		"# nothing",
 	} {
-		assert.Empty(t, parseScript(command).simple, command)
+		assert.False(t, parseScript(command).loosens(func(string) bool { return true }), command)
 	}
 }
 
@@ -96,11 +98,11 @@ func TestParseScriptFallsBackToRawTextOnParseError(t *testing.T) {
 	s := parseScript("git   push && (")
 	assert.Equal(t, "git push && (", s.raw)
 	assert.Empty(t, s.all)
-	assert.Empty(t, s.simple)
+	assert.False(t, s.plain)
 
 	p := compileCommand("git push *")
-	assert.True(t, p.tightens(s))
-	assert.False(t, p.loosens(s))
+	assert.True(t, s.tightens(p))
+	assert.False(t, s.loosens(p.MatchString))
 }
 
 func TestCommandPatternTightensOnRawTextOrAnyCommand(t *testing.T) {
@@ -114,6 +116,8 @@ func TestCommandPatternTightensOnRawTextOrAnyCommand(t *testing.T) {
 		{"rm *", "(ls; rm x)", true},
 		{"rm *", "FOO=1 rm x", true},
 		{"rm *", "if true; then rm x; fi", true},
+		{"rm *", "cat <<EOF; echo b\n$(rm -rf x)\nEOF", true},
+		{"rm *", "cat <<EOF & echo b\n$(rm -rf x)\nEOF", true},
 		{"rm *", "echo 'rm x'", false},
 		{"rm *", `r\m -rf x`, true},
 		{"git push *", `git pu\sh origin`, true},
@@ -126,20 +130,25 @@ func TestCommandPatternTightensOnRawTextOrAnyCommand(t *testing.T) {
 		{"rm *", "/bin/rm x", false},
 		{"git push", "git push", true},
 		{"git push", "git push origin", false},
+		{"rm *", `$'rm' -rf x`, true},
+		{"rm *", "echo hi\nrm -rf x\n(", true},
 	} {
 		p := compileCommand(tc.pattern)
-		assert.Equal(t, tc.want, p.tightens(parseScript(tc.command)), "%s vs %s", tc.pattern, tc.command)
+		assert.Equal(t, tc.want, parseScript(tc.command).tightens(p), "%s vs %s", tc.pattern, tc.command)
 	}
 }
 
 func TestCommandPatternLoosensOnlyWhenEverySimpleCommandMatches(t *testing.T) {
-	p := compileCommand("git status *")
-	assert.True(t, p.loosens(parseScript("git status")))
-	assert.True(t, p.loosens(parseScript("git status && git status -s | git status")))
-	assert.False(t, p.loosens(parseScript("git status && rm x")))
-	assert.False(t, p.loosens(parseScript("git status > f")))
-	assert.False(t, p.loosens(parseScript("git status $(x)")))
-	assert.False(t, p.loosens(parseScript("")))
-	assert.False(t, p.loosens(parseScript("'git status /x'")))
-	assert.True(t, compileCommand("git commit *").loosens(parseScript(`git commit -m "fix bug"`)))
+	loosens := func(pattern, command string) bool {
+		return parseScript(command).loosens(compileCommand(pattern).MatchString)
+	}
+	assert.True(t, loosens("git status *", "git status"))
+	assert.True(t, loosens("git status *", "git status && git status -s | git status"))
+	assert.False(t, loosens("git status *", "git status && rm x"))
+	assert.False(t, loosens("git status *", "git status > f"))
+	assert.False(t, loosens("git status *", "git status $(x)"))
+	assert.False(t, loosens("git status *", ""))
+	assert.False(t, loosens("git status *", "'git status /x'"))
+	assert.False(t, loosens("*", "echo hi\nrm -rf x\n("))
+	assert.True(t, loosens("git commit *", `git commit -m "fix bug"`))
 }

@@ -3,6 +3,7 @@ package policy
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -10,14 +11,10 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// commandPattern is the text of a `Tool(pattern)` rule on a tool that runs a
-// command: `*` is any text, spaces included, a trailing ` *` also matches the
-// bare command, and everything else is literal.
-type commandPattern struct {
-	re *regexp.Regexp
-}
-
-func compileCommand(spec string) *commandPattern {
+// compileCommand compiles the text of a `Tool(pattern)` rule on a tool that
+// runs a command: `*` is any text, spaces included, a trailing ` *` also
+// matches the bare command, and everything else is literal.
+func compileCommand(spec string) *regexp.Regexp {
 	norm := strings.Join(strings.Fields(spec), " ")
 	head, bare := strings.CutSuffix(norm, " *")
 	var b strings.Builder
@@ -32,97 +29,90 @@ func compileCommand(spec string) *commandPattern {
 		b.WriteString(`(?: .*)?`)
 	}
 	b.WriteString(`$`)
-	return &commandPattern{re: regexp.MustCompile(b.String())}
+	return regexp.MustCompile(b.String())
 }
 
 // script is a command as the rules see it.
 type script struct {
 	// raw is the command with its whitespace collapsed.
 	raw string
-	// all is every simple command anywhere in the script, substitutions and
-	// subshells included, as its words with literal ones unquoted. Empty when the
-	// command does not parse.
+	// all is every simple command in the statements that parsed, substitutions
+	// and subshells included, as its words with literal ones unquoted.
 	all []string
-	// simple is the script's simple commands in order, set only when the script
-	// is nothing but plain word lists joined by &&, ||, |, ; or newlines.
-	simple []string
+	// plain is set only when the whole command parses and is nothing but plain
+	// word lists joined by &&, ||, |, ; or newlines; all is then its simple
+	// commands in order.
+	plain bool
 }
 
+// parseScript reads statements until the first syntax error, as the shell runs
+// them: a command before the error is in all, and the script is not plain.
 func parseScript(command string) *script {
-	s := &script{raw: strings.Join(strings.Fields(command), " ")}
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
-	if err != nil {
-		return s
+	s := &script{raw: strings.Join(strings.Fields(command), " "), plain: true}
+	var stmts []*syntax.Stmt
+	for st, err := range syntax.NewParser(syntax.Variant(syntax.LangBash)).StmtsSeq(strings.NewReader(command)) {
+		if err != nil {
+			s.plain = false
+			break
+		}
+		stmts = append(stmts, st)
 	}
+	// A statement is yielded before the body of a heredoc it starts is read, so
+	// it is walked only once parsing has stopped.
 	printer := syntax.NewPrinter()
-	syntax.Walk(file, func(n syntax.Node) bool {
-		switch c := n.(type) {
-		case *syntax.CallExpr:
-			if len(c.Args) > 0 {
-				text, _ := callText(printer, c)
-				s.all = append(s.all, text)
+	for _, st := range stmts {
+		syntax.Walk(st, func(n syntax.Node) bool {
+			switch c := n.(type) {
+			case *syntax.CallExpr:
+				if len(c.Args) > 0 {
+					s.all = append(s.all, callText(printer, c))
+				}
+			case *syntax.DeclClause, *syntax.LetClause:
+				var b bytes.Buffer
+				_ = printer.Print(&b, c)
+				s.all = append(s.all, strings.Join(strings.Fields(b.String()), " "))
 			}
-		case *syntax.DeclClause, *syntax.LetClause:
-			var b bytes.Buffer
-			_ = printer.Print(&b, c)
-			s.all = append(s.all, strings.Join(strings.Fields(b.String()), " "))
-		}
-		return true
-	})
-	var simple []string
-	for _, st := range file.Stmts {
-		if !collectSimple(printer, st, &simple) {
-			return s
-		}
+			return true
+		})
+		s.plain = s.plain && plain(st)
 	}
-	s.simple = simple
 	return s
 }
 
-// collectSimple appends the simple commands of st to out and reports whether st
-// is made only of plain word lists joined by &&, || or |. A redirect, an
-// assignment, a substitution or expansion in a word, a background or negated
-// command and any compound command makes it false.
-func collectSimple(p *syntax.Printer, st *syntax.Stmt, out *[]string) bool {
+// plain reports whether st is made only of plain word lists joined by &&, || or
+// |. A redirect, an assignment, a substitution or expansion in a word, a
+// background or negated command and any compound command makes it false.
+func plain(st *syntax.Stmt) bool {
 	if st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
 		return false
 	}
 	switch c := st.Cmd.(type) {
 	case *syntax.CallExpr:
-		text, literal := callText(p, c)
-		if !literal || len(c.Assigns) > 0 || len(c.Args) == 0 {
-			return false
-		}
-		*out = append(*out, text)
-		return true
+		return len(c.Assigns) == 0 && len(c.Args) > 0 && !slices.ContainsFunc(c.Args, func(w *syntax.Word) bool {
+			_, ok := literalWord(w)
+			return !ok
+		})
 	case *syntax.BinaryCmd:
-		if c.Op != syntax.AndStmt && c.Op != syntax.OrStmt && c.Op != syntax.Pipe {
-			return false
-		}
-		return collectSimple(p, c.X, out) && collectSimple(p, c.Y, out)
+		return (c.Op == syntax.AndStmt || c.Op == syntax.OrStmt || c.Op == syntax.Pipe) && plain(c.X) && plain(c.Y)
 	}
 	return false
 }
 
 // callText joins call's words with single spaces, a literal word unquoted and
-// any other as written, and reports whether every word is literal. A literal
-// word with whitespace in it keeps its quotes as written, so it cannot read as
-// several words.
-func callText(p *syntax.Printer, call *syntax.CallExpr) (text string, literal bool) {
+// any other as written. A literal word with whitespace in it keeps its quotes as
+// written, so it cannot read as several words.
+func callText(p *syntax.Printer, call *syntax.CallExpr) string {
 	words := make([]string, len(call.Args))
-	literal = true
 	for i, w := range call.Args {
-		v, ok := literalWord(w)
-		if ok && !strings.ContainsFunc(v, unicode.IsSpace) {
+		if v, ok := literalWord(w); ok && !strings.ContainsFunc(v, unicode.IsSpace) {
 			words[i] = v
 			continue
 		}
-		literal = literal && ok
 		var b bytes.Buffer
 		_ = p.Print(&b, w)
 		words[i] = b.String()
 	}
-	return strings.Join(words, " "), literal
+	return strings.Join(words, " ")
 }
 
 // literalWord returns what the shell makes of w when it is a plain word, with
@@ -130,11 +120,7 @@ func callText(p *syntax.Printer, call *syntax.CallExpr) (text string, literal bo
 func literalWord(w *syntax.Word) (string, bool) {
 	for _, part := range w.Parts {
 		switch p := part.(type) {
-		case *syntax.Lit:
-		case *syntax.SglQuoted:
-			if p.Dollar {
-				return "", false
-			}
+		case *syntax.Lit, *syntax.SglQuoted:
 		case *syntax.DblQuoted:
 			for _, in := range p.Parts {
 				if _, ok := in.(*syntax.Lit); !ok {
@@ -150,30 +136,14 @@ func literalWord(w *syntax.Word) (string, bool) {
 	return v, err == nil
 }
 
-// tightens reports whether the pattern matches the command's text or any
-// simple command in it, which is enough for a rule that denies or asks.
-func (p *commandPattern) tightens(s *script) bool {
-	if p.re.MatchString(s.raw) {
-		return true
-	}
-	for _, c := range s.all {
-		if p.re.MatchString(c) {
-			return true
-		}
-	}
-	return false
+// tightens reports whether re matches the command's text or any simple command
+// in it, which is enough for a rule that denies or asks.
+func (s *script) tightens(re *regexp.Regexp) bool {
+	return re.MatchString(s.raw) || slices.ContainsFunc(s.all, re.MatchString)
 }
 
-// loosens reports whether the script is only plain simple commands and the
-// pattern matches every one of them.
-func (p *commandPattern) loosens(s *script) bool {
-	if len(s.simple) == 0 {
-		return false
-	}
-	for _, c := range s.simple {
-		if !p.re.MatchString(c) {
-			return false
-		}
-	}
-	return true
+// loosens reports whether the script is only plain simple commands and match
+// accepts every one of them.
+func (s *script) loosens(match func(string) bool) bool {
+	return s.plain && len(s.all) > 0 && !slices.ContainsFunc(s.all, func(c string) bool { return !match(c) })
 }

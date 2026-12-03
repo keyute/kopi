@@ -47,7 +47,7 @@ type rule struct {
 	patterns []string
 	// command is the pattern of a rule on a tool that runs a command; nil for
 	// every other rule.
-	command *commandPattern
+	command *regexp.Regexp
 	// spec is the path as written, which SetDirs extends to added directories;
 	// extra holds those patterns. Only extra changes after NewRules.
 	spec  string
@@ -439,28 +439,30 @@ func (r *Rules) decide(tool string, t *Target, command string) (eff effect, text
 // a command rule in some source's allow list, in which no exception matches the
 // call. It returns the first command's rule and source.
 func (r *Rules) commandAllowed(tool string, c *call) (text, src string, ok bool) {
-	if c.script == nil || len(c.script.simple) == 0 {
+	if c.script == nil {
 		return "", "", false
 	}
-	for i, simple := range c.script.simple {
-		found := false
-		for _, s := range r.sources {
-			if found || r.excepted(s.allow, tool, c) {
-				continue
-			}
+	var sources []source
+	for _, s := range r.sources {
+		if !r.excepted(s.allow, tool, c) {
+			sources = append(sources, s)
+		}
+	}
+	first := true
+	if !c.script.loosens(func(command string) bool {
+		for _, s := range sources {
 			for _, ru := range s.allow {
-				if !ru.except && ru.command != nil && nameMatches(ru.name, tool) && ru.command.re.MatchString(simple) {
-					if i == 0 {
-						text, src = ru.text, s.name
+				if !ru.except && ru.command != nil && nameMatches(ru.name, tool) && ru.command.MatchString(command) {
+					if first {
+						text, src, first = ru.text, s.name, false
 					}
-					found = true
-					break
+					return true
 				}
 			}
 		}
-		if !found {
-			return "", "", false
-		}
+		return false
+	}) {
+		return "", "", false
 	}
 	return text, src, true
 }
@@ -493,19 +495,20 @@ func (r *Rules) Hides(tool string, root, t Target) bool {
 }
 
 func (r *Rules) listHides(rules []rule, tool string, root, t Target) bool {
-	_, rootJudged := r.listMatches(rules, tool, &call{target: &root}, true)
+	atRoot, atT := &call{target: &root}, &call{target: &t}
+	_, rootJudged := r.listMatches(rules, tool, atRoot, true)
 	hit := false
 	for _, ru := range rules {
 		if !nameMatches(ru.name, tool) {
 			continue
 		}
 		if ru.except {
-			if r.matches(ru, &call{target: &t}, false) {
+			if r.matches(ru, atT, false) {
 				return false
 			}
 			continue
 		}
-		if ru.patterns != nil && r.matches(ru, &call{target: &t}, true) && (!rootJudged || !r.matches(ru, &call{target: &root}, true)) {
+		if ru.patterns != nil && r.matches(ru, atT, true) && (!rootJudged || !r.matches(ru, atRoot, true)) {
 			hit = true
 		}
 	}
@@ -573,9 +576,9 @@ func (r *Rules) matches(ru rule, c *call, tightening bool) bool {
 		case c.script == nil:
 			return false
 		case tightening:
-			return ru.command.tightens(c.script)
+			return c.script.tightens(ru.command)
 		}
-		return ru.command.loosens(c.script)
+		return c.script.loosens(ru.command.MatchString)
 	}
 	if ru.patterns == nil {
 		return true

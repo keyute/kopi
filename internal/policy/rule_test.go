@@ -35,7 +35,7 @@ func (d dirs) rules(t *testing.T, sources ...Source) *Rules {
 func at(p string) *Target { return &Target{Path: p, Real: p} }
 
 func TestValidateRule(t *testing.T) {
-	for _, s := range []string{"Read", "*", "Read(*.go)", "Edit(docs/**)", "Read(!.env.example)", "*(~/.ssh)", "Write(/etc/**)", "Read(a(1).txt)", "Bash", "Re-ad", "mcp__context7__resolve-library-id", "mcp__context7__*", "mcp__github__get_*", "mcp__*"} {
+	for _, s := range []string{"Read", "*", "Read(*.go)", "Edit(docs/**)", "Read(!.env.example)", "*(~/.ssh)", "Write(/etc/**)", "Read(a(1).txt)", "Bash", "Bash(test [ -f x ])", "Bash(echo {a)", "Re-ad", "mcp__context7__resolve-library-id", "mcp__context7__*", "mcp__github__get_*", "mcp__*"} {
 		assert.NoError(t, ValidateRule(s), s)
 	}
 	for _, s := range []string{"", "Read(", "Read()", "Read(!)", "Re ad", "Read(a))", "Read)", "(x)", "Read(x) ", "-Read", "Read*", "*Read", "mcp__x*y", "mcp__x__**", "mcp__x__y(src/**)", "mcp__x__*(!a)"} {
@@ -121,6 +121,26 @@ func TestCommandRulesFollowPrecedenceAndExceptions(t *testing.T) {
 	eff, _, _ = rules(Source{Name: "a", Allow: []string{"Bash(git *)", "Bash(!git push *)"}}).decide("Bash", nil, "git log")
 	assert.Equal(t, effectAllow, eff)
 
+	// A command is allowed when each simple command has a rule in some source.
+	eff, _, src := rules(Source{Name: "a", Allow: []string{"Bash(git status *)"}}, Source{Name: "b", Allow: []string{"Bash(go test *)"}}).decide("Bash", nil, "git status && go test ./...")
+	assert.Equal(t, effectAllow, eff)
+	assert.Equal(t, "a", src)
+
+	// An exception in one source does not reach another source's rule.
+	eff, _, src = rules(Source{Name: "a", Allow: []string{"Bash(git *)", "Bash(!git push *)"}}, Source{Name: "b", Allow: []string{"Bash(git push *)"}}).decide("Bash", nil, "git push")
+	assert.Equal(t, effectAllow, eff)
+	assert.Equal(t, "b", src)
+
+	// A bare allow with an exception allows a command only when no part of it
+	// matches the exception.
+	bare := Source{Name: "a", Allow: []string{"Bash", "Bash(!rm *)"}}
+	eff, _, _ = rules(bare).decide("Bash", nil, "ls")
+	assert.Equal(t, effectAllow, eff)
+	for _, command := range []string{"ls && rm x", "echo $(rm x)", "(rm x)"} {
+		eff, _, _ = rules(bare).decide("Bash", nil, command)
+		assert.Equal(t, effectNone, eff, command)
+	}
+
 	// An exception exempts only a command it matches in full, so it cannot
 	// hide a second command.
 	exempt := Source{Name: "c", Deny: []string{"Bash(git push *)", "Bash(!git push --dry-run *)"}}
@@ -128,6 +148,10 @@ func TestCommandRulesFollowPrecedenceAndExceptions(t *testing.T) {
 	assert.Equal(t, effectNone, eff)
 	eff, _, _ = rules(exempt).decide("Bash", nil, "git push --dry-run origin; git push")
 	assert.Equal(t, effectDeny, eff)
+	for _, command := range []string{"git push --dry-run origin > f", "git push --dry-run $(x)"} {
+		eff, _, _ = rules(exempt).decide("Bash", nil, command)
+		assert.Equal(t, effectDeny, eff, command)
+	}
 
 	// A word with whitespace is one word, not an option the exception names.
 	exemptRm := Source{Name: "c", Deny: []string{"Bash(rm *)", "Bash(!rm -i *)"}}
