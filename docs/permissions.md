@@ -50,7 +50,7 @@ Permission rules in `config.json` allow, ask about or deny calls:
   - `Bash` or `*` covers every command. `"ask": ["Bash"]` makes every command ask.
   - `Bash(pattern)` covers the commands the pattern matches. `*` matches any text, spaces included; with no `*` the command must match exactly; a trailing ` *` also matches the bare command (`Bash(git status *)` matches `git status` and `git status -s`, not `git statusx`). Whitespace in the pattern collapses to one space and matching is case-sensitive. A `!` exception takes a pattern too.
   - A command is read as a shell script. Each simple command is its words with literal quotes removed, joined by single spaces; a word with whitespace in it keeps its quotes as written.
-  - An allow rule applies only when the whole command is plain words joined by `&&`, `||`, `|`, `;` or newlines and every simple command matches an allow rule, in any source. A redirect, a command or process substitution, a `$` expansion, a word with an array subscript (`name[…]`), an assignment, `&`, `!`, a subshell, a compound command, `|&` or a command that does not parse never matches an allow rule: the default applies. Globs, `~` and braces are plain words, matched as written.
+  - An allow rule applies only when the whole command is plain words joined by `&&`, `||`, `|`, `;` or newlines and every simple command matches an allow rule, in any source. A redirect, a command or process substitution, a `$` expansion, an assignment, `&`, `!`, a subshell, a compound command, `|&` or a command that does not parse never matches an allow rule: the default applies. Globs, `~` and braces are plain words, matched as written.
   - A deny or ask rule applies when the whole command text matches or any simple command in it does, inside `$()` and subshells too; in a command that does not parse, its text and the commands before the error are judged. A `!` exception exempts a command only when it is plain words and the exception matches every simple command in it.
   - An allow rule that applies also allows calls that set [`unsandboxed`](sandbox.md#outside-the-sandbox).
 
@@ -146,6 +146,7 @@ The classifier is told to:
 
 - Rules are not an OS boundary: they match the path a call names. Only `Bash` runs under the OS [sandbox](sandbox.md).
 - A `Bash` deny or ask pattern is not a boundary: `/bin/rm x`, `bash -c 'rm x'`, `env rm x` and `git -C . push` do not match `Bash(rm *)` or `Bash(git push *)`. Use the sandbox, or deny the tool, to keep a command from running. A redirect, substitution or assignment in a command never matches an allow pattern, so the default applies.
+- A `Bash` allow pattern trusts the command with whatever `*` covers: `Bash(git *)` allows `git -c alias.x='!cmd' x`, `Bash(find *)` allows `find -exec`, and `Bash(read *)` allows `read 'a[$(cmd)]'`, where bash runs `cmd`. Spell out the subcommand, as in `Bash(git status *)`, and leave a command that runs others to the default.
 - A command you type with `!` is your action: no rule or approval applies, and plan mode does not restrict it. See [your own commands](usage.md#your-own-commands).
 - Kopi refuses no credential locations outside its home. Deny them with rules, such as `*(~/.ssh)`, and to `Bash` with `sandbox.denyRead`.
 - Symlinks are resolved:

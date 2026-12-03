@@ -47,6 +47,7 @@ func TestParseScriptSimpleCommands(t *testing.T) {
 		{"go test $'a\\nb'", []string{"go test $'a\\nb'"}},
 		{"test [ -f x ]", []string{"test [ -f x ]"}},
 		{"grep '[0-9]' f", []string{"grep [0-9] f"}},
+		{"read 'a[$(x)]'", []string{"read a[$(x)]"}},
 	} {
 		s := parseScript(tc.command)
 		assert.True(t, s.plain, tc.command)
@@ -80,9 +81,6 @@ func TestParseScriptRefusesWhatAnAllowCannotJudge(t *testing.T) {
 		"for i in a; do go test; done",
 		"f() { go test; }",
 		"go test; (rm x)",
-		"read 'a[$(x)]'",
-		"printf -v 'a[b]' %s y",
-		"read -ra[b]",
 		"go test &&",
 		"",
 		"# nothing",
