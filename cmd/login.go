@@ -52,7 +52,7 @@ func loginCmd() *cobra.Command {
 				}
 				return listLogins(out, providers)
 			}
-			return loginTo(ctx, rt, cmd.InOrStdin(), out, args[0], filepath.Join(paths.AgentDir, "auth.json"))
+			return loginTo(ctx, rt, cmd.InOrStdin(), out, args[0], filepath.Join(paths.RuntimeDir, "auth.json"))
 		},
 	}
 }

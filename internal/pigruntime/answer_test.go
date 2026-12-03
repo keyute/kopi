@@ -253,7 +253,7 @@ func TestAnswerFromLeavesTheSessionAlone(t *testing.T) {
 	sess := openTestSession(t, r)
 	_, err := sess.Send(t.Context(), Prompt{Text: "one"}, nil, nil)
 	require.NoError(t, err)
-	files := sessionFiles(t, filepath.Join(sb.agentDir, "sessions"))
+	files := sessionFiles(t, filepath.Join(sb.runtimeDir, "sessions"))
 	require.Len(t, files, 1)
 	before, err := os.ReadFile(files[0])
 	require.NoError(t, err)

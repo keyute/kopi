@@ -79,7 +79,6 @@
 - Esc or Ctrl+C dismisses the questions and stops the turn; the model sees that. There is no time limit.
 - Fullscreen only; `kopi -p` has no `AskUserQuestion`.
 - A response containing a question runs its tool calls one at a time. A subagent's approval request arriving meanwhile is shown first.
-
 - Keys while a question is open; Enter, Tab, Esc, Up, Down, PgUp, PgDn, Ctrl+V and the newline keys follow [`keys`](configuration.md#keys):
 
 | Where | Key | Action |
@@ -168,6 +167,7 @@
 - Thinking shown while it streams, and a row while the model is still writing a call.
 - An exact line count past 15000 bytes of running output.
 - Holding a selection in the rows below the transcript.
+- Scrolling a dialog by dragging a selection to its edge.
 - Domain rules for `WebFetch`; domain filters, citation markers and other backends for `WebSearch` (an MCP server can provide one); PDF and image pages.
 - Typed questions for `AskUserQuestion` (yes/no, text only, number), questions in print mode, and MCP elicitation.
 - Clearing the context when a plan is approved, `/plan <task>`, a tool that lets the model enter plan mode, and plan approval in print mode.

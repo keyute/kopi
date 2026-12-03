@@ -1,7 +1,6 @@
 package tool
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -42,9 +41,9 @@ func mcpNamePart(s string) string {
 	}, s)
 }
 
-// mcpLabel is <server>/<tool> of the name MCPName gives; the server part never
+// MCPLabel is <server>/<tool> of the name MCPName gives; the server part never
 // contains "__" (ValidateMCPServerName).
-func mcpLabel(name string) string {
+func MCPLabel(name string) string {
 	rest := strings.TrimPrefix(name, policy.MCPPrefix)
 	if server, tool, ok := strings.Cut(rest, "__"); ok {
 		return server + "/" + tool
@@ -55,15 +54,13 @@ func mcpLabel(name string) string {
 // MCPDisplay is how a call of the MCP tool named name reads. It needs only the
 // name, so a stored call reads the same while its server is not connected.
 func MCPDisplay(name string) Display {
-	label := mcpLabel(name)
+	label := MCPLabel(name)
 	// It runs before the arguments are validated, so it decodes leniently.
 	title := func(raw json.RawMessage) string {
-		line := label
-		var compact bytes.Buffer
-		if json.Compact(&compact, raw) == nil && compact.String() != "{}" {
-			line += " " + compact.String()
+		if line := argsLine(raw); line != "" {
+			return titleLine(label + " " + line)
 		}
-		return titleLine(line)
+		return titleLine(label)
 	}
 	return Display{
 		Title: title,
@@ -80,8 +77,7 @@ func MCPDisplay(name string) Display {
 			}
 			return lineCount(countLines(output))
 		},
-		Preview: jsonPreview,
-		Action:  Action{Verb: "Called", One: "MCP tool", Many: "MCP tools"},
+		Action: Action{Verb: "Called", One: "MCP tool", Many: "MCP tools"},
 	}
 }
 
@@ -118,7 +114,7 @@ func NewMCP(t MCPTool, call func(ctx context.Context, args json.RawMessage) (str
 	}
 	return Tool{
 		Name:        name,
-		Label:       mcpLabel(name),
+		Label:       MCPLabel(name),
 		Description: description,
 		Parameters:  t.Parameters,
 		Capability:  capability,
@@ -146,13 +142,4 @@ func NewMCP(t MCPTool, call func(ctx context.Context, args json.RawMessage) (str
 		},
 		Display: MCPDisplay(name),
 	}
-}
-
-// jsonPreview is raw indented, or as it is when it is not valid JSON.
-func jsonPreview(raw json.RawMessage) []PreviewLine {
-	var pretty bytes.Buffer
-	if json.Indent(&pretty, raw, "", "  ") != nil {
-		return previewLines(Context, string(raw))
-	}
-	return previewLines(Context, pretty.String())
 }

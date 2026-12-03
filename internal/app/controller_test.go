@@ -2001,7 +2001,7 @@ func searchSandbox(t *testing.T) pigruntimetest.Sandbox {
 	t.Helper()
 	sb := pigruntimetest.NewSandbox(t)
 	models := `{"providers":{"kopi-search":{"baseUrl":"http://127.0.0.1:1","api":"openai-responses","apiKey":"synthetic-key","models":[{"id":"search-1"}]}}}`
-	require.NoError(t, os.WriteFile(filepath.Join(sb.AgentDir, "models.json"), []byte(models), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(sb.RuntimeDir, "models.json"), []byte(models), 0o600))
 	return sb
 }
 
@@ -2043,7 +2043,7 @@ func TestWebSearchFollowsModelCommandWhenSmallModelIsUnset(t *testing.T) {
 	config := fmt.Sprintf(`{"providers":{`+
 		`"kopi-search":{"baseUrl":"http://127.0.0.1:1","api":"openai-responses","apiKey":"synthetic-key","models":[{"id":"search-1"}]},`+
 		`"kopi-search-new":{"baseUrl":%q,"api":"openai-responses","apiKey":"synthetic-key","models":[{"id":"search-2"}]}}}`, server.URL)
-	require.NoError(t, os.WriteFile(filepath.Join(sb.AgentDir, "models.json"), []byte(config), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(sb.RuntimeDir, "models.json"), []byte(config), 0o600))
 	h := newHarness(t, sb, Config{Model: "kopi-search/search-1"})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 	i := slices.IndexFunc(h.c.tools, func(t tool.Tool) bool { return t.Name == "WebSearch" })

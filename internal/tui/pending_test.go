@@ -238,7 +238,7 @@ func TestPendingCacheBudgetDoesNotAlterFullBox(t *testing.T) {
 	km, th := newKeyMap(testOptions().Keys), mocha()
 	queued := []event.Queued{{Text: linesOf(30)}}
 	full := c.rows(queued, "", nil, &km, 80, 100, 100, th)
-	box := append([]string(nil), c.box...)
+	box := slices.Clone(c.box)
 	for budget := 0; budget < 40; budget++ {
 		assert.LessOrEqual(t, len(c.rows(queued, "", nil, &km, 80, 8, budget, th)), budget)
 		assert.Equal(t, box, c.box)
@@ -269,7 +269,7 @@ func TestPendingRowsStyleSkillTokens(t *testing.T) {
 
 	rows := pendingRows([]event.Queued{{Text: "run /skill:a"}}, "", spans, &km, 40, 8, 20, th)
 
-	assert.Contains(t, rows[1], spanStyle(th, app.KindCommand).Render("/skill:a"))
+	assert.Contains(t, rows[1].text, spanStyle(th, app.KindCommand).Render("/skill:a"))
 }
 
 func queuedCommand(command string, state event.CommandState) event.Queued {
@@ -280,7 +280,7 @@ func queuedCommand(command string, state event.CommandState) event.Queued {
 func pendingText(m *model) []string {
 	out := make([]string, len(m.pending))
 	for i, r := range m.pending {
-		out[i] = strings.TrimRight(ansi.Strip(r), " ")
+		out[i] = strings.TrimRight(ansi.Strip(r.text), " ")
 	}
 	return out
 }
@@ -511,7 +511,7 @@ func cutRows(m *model, q []event.Queued, maxContent, maxRows int) []string {
 	var c pendingCache
 	var out []string
 	for _, r := range c.rows(q, app.Main, nil, &m.keys, 60, maxContent, maxRows, m.th) {
-		out = append(out, strings.TrimRight(ansi.Strip(r), " "))
+		out = append(out, strings.TrimRight(ansi.Strip(r.text), " "))
 	}
 	return out
 }
@@ -548,4 +548,30 @@ func TestQueueEditTakesPromptsAndKeepsCommands(t *testing.T) {
 	assert.Equal(t, "a\n\nb", m.composer.value())
 	require.Len(t, m.view().queued, 1)
 	assert.Equal(t, "ls", m.view().queued[0].Command.Command)
+}
+
+func TestPendingRowsCarryTheirProducersSpans(t *testing.T) {
+	km, th := newKeyMap(testOptions().Keys), mocha()
+	rows := pendingRows([]event.Queued{{Text: "fix the flaky test and rerun it"}, queuedCommand("ls", event.CommandQueued)}, "", nil, &km, 20, 20, 40, th)
+
+	assert.Equal(t, [][]string{nil, {"fix the flaky test"}, {"and rerun it"}, nil}, spanTexts(rows[:4]))
+	assert.Equal(t, joinSpace, rows[2].spans[0].join)
+	assert.Equal(t, []span{{}}, rows[len(rows)-1].spans, "a gap is an empty line of text")
+	assert.Equal(t, [][]string{{"queued ·"}}, spanTexts(rows[5:6]), "the note under the prompt box, its arrow not text")
+	assert.Equal(t, []span{{from: 4, to: 10}}, rows[14].spans, "a command's hint")
+
+	cut := pendingRows([]event.Queued{{Text: linesOf(30)}}, "", nil, &km, 20, 6, 9, th)
+	i := slices.IndexFunc(cut, func(r line) bool { return strings.Contains(ansi.Strip(r.text), "more lines") })
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, span{from: 2, to: ansi.StringWidth(strings.TrimRight(ansi.Strip(cut[i].text), " "))}, cut[i].spans[0], "the count ends where its text does, not at the padding")
+}
+
+func TestQueueMoreRowsAreCutToTheWidth(t *testing.T) {
+	c := pendingCache{width: minWidth, th: mocha(), box: plain([]string{"a", "b", "c", "d"})}
+
+	rows := append(c.shadedCut(0, 1, [2]int{0, 4}, 1_000_000), c.more(1_000_000))
+
+	for _, r := range rows {
+		assert.LessOrEqual(t, ansi.StringWidth(r.text), minWidth, ansi.Strip(r.text))
+	}
 }

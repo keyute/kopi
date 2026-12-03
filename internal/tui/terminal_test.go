@@ -198,7 +198,7 @@ func TestProgramStatusStates(t *testing.T) {
 }
 
 func TestProgramStatusIgnoresTheShownView(t *testing.T) {
-	m, c := subagentLineModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
+	m, c := subagentRowsModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 	c.status.Agents = 1
 	send(m, event.TasksChanged{})
 	require.Equal(t, tea.ProgramStateWorking, state(m))

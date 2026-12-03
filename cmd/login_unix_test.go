@@ -128,7 +128,7 @@ func TestLoginInterrupt(t *testing.T) {
 	after, err := term.GetState(int(slave.Fd()))
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
-	content, err := os.ReadFile(filepath.Join(e.agentDir, "auth.json"))
+	content, err := os.ReadFile(filepath.Join(e.runtimeDir, "auth.json"))
 	require.NoError(t, err)
 	var credentials map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(content, &credentials))

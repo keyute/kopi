@@ -190,7 +190,7 @@ func TestWorkflowRowDescriptionEdgeCases(t *testing.T) {
 		assert.Equal(t, "  ○ audit route h… audit route h…", set(long, lineOf([]string{"$description"}, "$description"), 35))
 		assert.Equal(t, "  ○  audit route… · audit route…", set(long, lineOf(nil, "$description", "$description"), 34))
 		assert.Equal(t, "  ○ 監査ルート… · 監査ルート…", set("監査ルートハンドラーを確認する", lineOf([]string{"$description", "$description"}), 30))
-		assert.Equal(t, "  ○  audit", set(long, lineOf(nil, "$description"), 10))
+		assert.Equal(t, "  ○  audit route …", set(long, lineOf(nil, "$description"), 20))
 		assert.Equal(t, "  ○ 123456789012345678👩\u200d💻/123456789012345678👩\u200d💻",
 			set("123456789012345678👩", lineOf([]string{"$description\u200d💻/$description\u200d💻", "$bar"}), 45))
 		assert.Equal(t, "  ○ "+strings.Repeat("a\U0001F3FB", 9)+"a…",
@@ -292,7 +292,7 @@ func TestWorkflowDialogBulletsFollowTheState(t *testing.T) {
 		for i, want := range []string{
 			fg(th.success).Render("•"), fg(th.muted).Render("•"), fg(th.error).Render("•"), fg(th.dim).Render("•"),
 		} {
-			assert.Contains(t, w.d.options[i].drawn[len(w.d.options[i].drawn)-1], "    "+want+" ", "option %d", i)
+			assert.Contains(t, w.d.options[i].drawn[len(w.d.options[i].drawn)-1].text, "    "+want+" ", "option %d", i)
 		}
 	})
 }

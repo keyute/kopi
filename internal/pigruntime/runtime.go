@@ -41,7 +41,7 @@ const pigSettings = `{"retry":{"enabled":true},"compaction":{"enabled":true},"ca
 
 type Options struct {
 	// Home is Kopi's home; PiG's own home is pinned beneath it.
-	Home, AgentDir, CWD string
+	Home, RuntimeDir, CWD string
 	// catalogURL is the remote model catalog's base URL; empty selects PiG's
 	// default host. Tests point it at a local server.
 	catalogURL string
@@ -84,9 +84,9 @@ type Runtime struct {
 // untrusted project, and (in Open) no resources, no built-in tools. Leaving
 // any of these nil makes PiG read ~/.pig, project settings or AGENTS.md.
 // New also pins PiG's environment process-wide (see isolate) and creates the
-// agent dir; Home and AgentDir must be absolute.
+// runtime dir; Home and RuntimeDir must be absolute.
 func New(ctx context.Context, opts Options) (*Runtime, error) {
-	if err := isolate(opts.Home, opts.AgentDir); err != nil {
+	if err := isolate(opts.Home, opts.RuntimeDir); err != nil {
 		return nil, err
 	}
 	var s coding.Settings
@@ -95,12 +95,12 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	// RefreshOnCreate and AllowModelNetwork stay unset: creating the runtime
 	// only restores the stored catalog and never reaches the network.
-	modelsPath := filepath.Join(opts.AgentDir, "models.json")
+	modelsPath := filepath.Join(opts.RuntimeDir, "models.json")
 	// CreateModelRuntime always calls PiG's internal AgentDir(), which reads
 	// PIG_CODING_AGENT_DIR and PIG_HOME and panics when the user home cannot be
 	// resolved, even though every path is passed explicitly.
 	models, err := coding.CreateModelRuntime(ctx, coding.CreateModelRuntimeOptions{
-		AuthPath:       filepath.Join(opts.AgentDir, "auth.json"),
+		AuthPath:       filepath.Join(opts.RuntimeDir, "auth.json"),
 		ModelsPath:     new(&modelsPath),
 		CatalogBaseURL: opts.catalogURL,
 	})
@@ -109,7 +109,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	svcs, err := coding.CreateAgentSessionServices(coding.CreateAgentSessionServicesOptions{
 		CWD:             opts.CWD,
-		AgentDir:        opts.AgentDir,
+		AgentDir:        opts.RuntimeDir,
 		ProjectTrusted:  new(false),
 		SettingsManager: coding.NewInMemorySettingsManager(s),
 		ModelRuntime:    models,

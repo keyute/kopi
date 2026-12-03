@@ -509,7 +509,7 @@ func TestRootFullscreenSameProviderModelWithoutCredentialReachesLogin(t *testing
 			case <-time.After(waitLimit):
 				t.Fatal("timed out waiting for fullscreen exit")
 			}
-			credentials, err := os.ReadFile(filepath.Join(e.agentDir, "auth.json"))
+			credentials, err := os.ReadFile(filepath.Join(e.runtimeDir, "auth.json"))
 			require.NoError(t, err)
 			assert.JSONEq(t, `{}`, string(credentials), "cancelling login must store no credentials")
 		})
@@ -650,7 +650,7 @@ func TestRootFullscreenUnknownWorkflowsModelFailsAtStart(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"workflows.model" in `+filepath.Join(e.kopiHome, "config.json"))
-	assert.Contains(t, err.Error(), `unknown model "nosuch/model-1": declare the model in `+filepath.Join(e.agentDir, "models.json"))
+	assert.Contains(t, err.Error(), `unknown model "nosuch/model-1": declare the model in `+filepath.Join(e.runtimeDir, "models.json"))
 }
 
 func TestRootFullscreenSameProviderUnknownSmallModelWithoutCredentialFailsAtStart(t *testing.T) {

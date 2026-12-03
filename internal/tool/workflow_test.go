@@ -186,7 +186,7 @@ func TestStructuredOutputDisplay(t *testing.T) {
 	assert.Nil(t, display.Body)
 	summary, lines := display.Change(json.RawMessage(`{"a":1}`))
 	assert.Empty(t, summary)
-	assert.Equal(t, []PreviewLine{{Kind: Context, Text: "{"}, {Kind: Context, Text: `  "a": 1`}, {Kind: Context, Text: "}"}}, lines)
+	assert.Equal(t, []PreviewLine{{Kind: Context, Label: "a:", Text: "1"}}, lines)
 	_, lines = display.Change(json.RawMessage(`not json`))
 	assert.Equal(t, []PreviewLine{{Kind: Context, Text: "not json"}}, lines)
 }

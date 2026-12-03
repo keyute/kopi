@@ -44,7 +44,7 @@ type questionDialog struct {
 	// previews are rendered previews by tab and option, for previewWidth and
 	// previewTheme; sizes are by tab the widest line and the most lines among
 	// them.
-	previews     map[[2]int][]string
+	previews     map[[2]int][]line
 	sizes        map[int][2]int
 	previewWidth int
 	previewTheme theme
@@ -228,7 +228,7 @@ func (q *questionDialog) strip(width int, th theme) string {
 	for i := start; i < len(cells); i++ {
 		b.WriteString(styles[i].Render(cells[i]))
 	}
-	return "  " + ansi.Truncate(b.String(), max(0, width-2), "…")
+	return "  " + ansi.Truncate(b.String(), width-2, "…")
 }
 
 // dialog is the shown page with its tab strip, key hints and preview or
@@ -278,7 +278,7 @@ func (q *questionDialog) fillPage(width int, th theme) {
 					ol := q.previewLines(i, textWidth, th)
 					size[1] = max(size[1], len(ol))
 					for _, l := range ol {
-						size[0] = max(size[0], ansi.StringWidth(l))
+						size[0] = max(size[0], ansi.StringWidth(l.text))
 					}
 				}
 				q.sizes[q.tab] = size
@@ -300,7 +300,7 @@ func naturalWidth(d *dialog) int {
 		}
 		w = max(w, 2+ansi.StringWidth(head))
 		for _, r := range o.detail {
-			w = max(w, 2+ansi.StringWidth(r))
+			w = max(w, 2+ansi.StringWidth(r.text))
 		}
 		if o.field != nil {
 			indent := 2
@@ -320,17 +320,17 @@ func naturalWidth(d *dialog) int {
 
 // previewLines is option i's preview rendered at width, none for the custom
 // row or an option without one.
-func (q *questionDialog) previewLines(i, width int, th theme) []string {
+func (q *questionDialog) previewLines(i, width int, th theme) []line {
 	opts := q.qs[q.tab].Options
 	if i >= len(opts) || opts[i].Preview == "" {
 		return nil
 	}
 	if q.previews == nil || q.previewWidth != width || q.previewTheme != th {
-		q.previews, q.sizes, q.previewWidth, q.previewTheme = map[[2]int][]string{}, map[int][2]int{}, width, th
+		q.previews, q.sizes, q.previewWidth, q.previewTheme = map[[2]int][]line{}, map[int][2]int{}, width, th
 	}
 	at := [2]int{q.tab, i}
 	if _, ok := q.previews[at]; !ok {
-		q.previews[at] = newMarkdown(width, th).lines("", opts[i].Preview)
+		q.previews[at] = newMarkdown(width, th).rows("", opts[i].Preview)
 	}
 	return q.previews[at]
 }
@@ -353,13 +353,13 @@ func (q *questionDialog) label(p *questionPage, qu tool.Question, width int, th 
 		d := &p.d.options[i]
 		d.label, d.chosen, d.detail, d.fieldPrefix = label, on, nil, ""
 		if o.Description != "" {
-			d.detail = hang("", muted, o.Description, muted, width-2)
+			d.detail = hangLines("", muted, o.Description, muted, width-2)
 		}
 		switch {
 		case p.noting == i:
 			d.fieldPrefix = "↳ note: "
 		case p.notes[i] != "":
-			d.detail = append(d.detail, hang("", muted, "↳ note: "+p.notes[i], muted, width-2)...)
+			d.detail = append(d.detail, hangLines("", muted, "↳ note: "+p.notes[i], muted, width-2)...)
 		}
 	}
 	c := &p.d.options[len(qu.Options)]
@@ -383,12 +383,12 @@ func (q *questionDialog) fillReview(width int, th theme) {
 	d.body = nil
 	muted := fg(th.muted)
 	for i, qu := range q.qs {
-		d.body = append(d.body, hang("", muted, fmt.Sprintf("%d. %s", i+1, qu.Question), fg(th.text).Bold(true), width-2)...)
+		d.body = append(d.body, hangLines("", muted, fmt.Sprintf("%d. %s", i+1, qu.Question), fg(th.text).Bold(true), width-2)...)
 		if !q.answered(i) {
-			d.body = append(d.body, hang("", fg(th.warning), "↳ Answer required", fg(th.warning), width-2)...)
+			d.body = append(d.body, hangLines("", fg(th.warning), "↳ Answer required", fg(th.warning), width-2)...)
 			continue
 		}
-		d.body = append(d.body, hang("", muted, "↳ "+q.pages[i].summary(qu), muted, width-2)...)
+		d.body = append(d.body, hangLines("", muted, "↳ "+q.pages[i].summary(qu), muted, width-2)...)
 	}
 }
 

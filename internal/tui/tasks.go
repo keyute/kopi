@@ -28,7 +28,7 @@ type taskDialog struct {
 	th    theme
 	// out is info's output as body rows for outWidth and outTheme, kept
 	// across renders.
-	out      []string
+	out      []line
 	outWidth int
 	outTheme theme
 }
@@ -210,12 +210,12 @@ func (t *taskDialog) setOptions() {
 	} else {
 		d.title = "Background tasks"
 		for i, info := range t.list {
-			var rows []string
+			var rows []line
 			running := info.Status == tool.TaskRunning
 			if !running && (i == 0 || t.list[i-1].Status == tool.TaskRunning) {
-				rows = append(rows, "  "+fg(t.th.muted).Render("Finished"))
+				rows = append(rows, inset("  "+fg(t.th.muted).Render("Finished"), 2))
 			}
-			d.options = append(d.options, option{drawn: append(rows, taskRow(info, now, t.width, t.th))})
+			d.options = append(d.options, option{drawn: append(rows, inset(taskRow(info, now, t.width, t.th), 2))})
 		}
 	}
 	d.sel = min(d.sel, len(d.options)-1)
@@ -251,9 +251,9 @@ func (t *taskDialog) load(info tool.TaskInfo) {
 }
 
 // wrapped is the output as body rows for width and th.
-func (t *taskDialog) wrapped(width int, th theme) []string {
+func (t *taskDialog) wrapped(width int, th theme) []line {
 	if t.out == nil || t.outWidth != width || t.outTheme != th {
-		t.out = hang("  ", fg(th.muted), strings.TrimRight(t.info.Output, "\n"), fg(th.muted), width)
+		t.out = hangLines("  ", fg(th.muted), strings.TrimRight(t.info.Output, "\n"), fg(th.muted), width)
 		t.outWidth, t.outTheme = width, th
 	}
 	return t.out

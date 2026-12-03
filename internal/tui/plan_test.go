@@ -67,7 +67,7 @@ func TestPlanDialogKeepsRulesAndSelectionOnAShortTerminal(t *testing.T) {
 			}
 			rows := screen(m)
 			require.Len(t, rows, 10)
-			prompt := plainRows(m.prompt)
+			prompt := plainRows(texts(m.prompt))
 			require.GreaterOrEqual(t, len(prompt), 3)
 			rule := strings.Repeat("─", 100)
 			assert.Equal(t, rule, prompt[0])

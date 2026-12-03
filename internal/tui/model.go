@@ -31,6 +31,9 @@ const (
 	// busyRows is what the working row adds: the row and the blank row
 	// below it.
 	busyRows = 2
+	// minWidth is the narrowest terminal Kopi lays out for: a narrower one is
+	// laid out as this wide and the terminal cuts what is past its edge.
+	minWidth = 20
 	flashFor = 2 * time.Second
 	// barEvery is under Ghostty's removal of a progress bar 15 s after its last
 	// report.
@@ -46,6 +49,9 @@ type geometry struct {
 	fields []fieldArea
 	// working is the working row's index in model.below, -1 without one.
 	working int
+	// side is the box of a preview beside a dialog's options, h 0 without one:
+	// its first screen row y, its rows h and its left column x.
+	side struct{ y, h, x int }
 }
 
 // fieldArea is where an editable field is drawn: its first text row y and
@@ -133,8 +139,12 @@ type model struct {
 	// sel is the selection in the space selIn names, drawn in reverse video.
 	sel   selection
 	selIn region
-	// below is the rows under the transcript as drawn.
-	below  []line
+	// below is the rows under the transcript, their spans the text a copy
+	// takes: a dialog's and the queue's as those draw it, any other row whole.
+	below []line
+	// side is below's rows with spans only on the box of a preview beside a
+	// dialog's options.
+	side   []line
 	drag   drag
 	clicks clicks
 	// ticking is set while an autoScrollMsg is due, so one chain runs at a
@@ -158,7 +168,7 @@ type model struct {
 	// activitySince is when activity last went from empty to text.
 	activitySince time.Time
 	// pending is the shown view's queued rows.
-	pending      []string
+	pending      []line
 	pendingCache pendingCache
 	// flashText is the notice until flashMsg{flashSeq}.
 	flashText string
@@ -170,7 +180,7 @@ type model struct {
 	// prompts are the open prompts, the front one first; prompt is the front
 	// one's rows, drawn in place of the composer.
 	prompts []held
-	prompt  []string
+	prompt  []line
 	menu    menu
 	// seen is the draft, shown session and cursor syncInput last reconciled.
 	seen struct {
@@ -248,7 +258,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		m.width, m.height = max(msg.Width, minWidth), msg.Height
 		m.deselect()
 		m.drag = drag{}
 		m.composer.resize(m.width, m.height)
@@ -789,7 +799,7 @@ func (m *model) holdTop(change func()) {
 
 // relayout rebuilds the transcript's lines: the header, then each block
 // that draws anything with one blank line above it. A selection, which holds
-// line indices, is dropped once any line up to its end changes. While a drag is
+// line indices, is dropped once a line it covers changes. While a drag is
 // held in the transcript the lines stay as they are and stale is set; Update
 // lays out once the drag has ended.
 func (m *model) relayout() {
@@ -807,21 +817,23 @@ func (m *model) relayout() {
 	v.folds.settle(blocks)
 	spans := func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }
 	old := v.lines
-	v.lines = header(m.version, m.th)
+	v.lines = header(m.version, m.width, m.th)
 	for _, b := range blocks {
 		ls := v.cache.lines(b, v.folds.of(b), spans, now, m.width, m.th)
 		if len(ls) == 0 {
 			continue
 		}
-		v.lines = append(v.lines, line{})
+		v.lines = append(v.lines, blank())
 		v.lines = append(v.lines, ls...)
 	}
 	if m.selIn != regionTranscript {
 		return
 	}
-	n := max(m.sel.anchor.line, m.sel.head.line) + 1
+	// Only the selected rows count: a row above that ticks leaves it alone.
+	from, to := m.sel.ordered()
+	rows := func(ls []line) []line { return ls[min(max(from.line, 0), len(ls)):min(to.line+1, len(ls))] }
 	sameText := func(a, b line) bool { return a.text == b.text }
-	if !slices.EqualFunc(old[:min(n, len(old))], v.lines[:min(n, len(v.lines))], sameText) {
+	if from.line >= len(v.lines) || !slices.EqualFunc(rows(old), rows(v.lines), sameText) {
 		m.clearSelection()
 	}
 }
@@ -833,15 +845,15 @@ func (m *model) relayout() {
 // covers reads differently; a row that was and is the working row is skipped,
 // so the spinner's ticks keep a selection crossing it.
 func (m *model) arrange() {
-	old, wasWorking := m.below, m.geo.working
+	old, wasWorking, wasSide := m.below, m.geo.working, m.geo.side
 	m.place()
 	if m.drag.region == regionTranscript && m.transcriptHeight() == 0 {
 		m.clearSelection()
 	}
-	if m.selIn != regionRows {
+	if m.selIn != regionRows && m.selIn != regionPane {
 		return
 	}
-	if len(old) != len(m.below) {
+	if len(old) != len(m.below) || (m.selIn == regionPane && (len(m.side) == 0 || m.geo.side != wasSide)) {
 		m.clearSelection()
 		return
 	}
@@ -854,83 +866,135 @@ func (m *model) arrange() {
 	}
 }
 
-// place computes the heights and field areas and builds the lower rows.
+// place hands out the terminal's rows and builds the lower rows from them. A
+// part takes what it needs of what is left, in order of how little the screen
+// can do without it, and the transcript takes the rest, so the rows always
+// total the height.
 func (m *model) place() {
-	m.geo, m.prompt, m.pending, m.below = geometry{working: -1}, nil, nil, nil
-	if m.width <= 0 {
+	m.geo, m.prompt, m.pending, m.below, m.side = geometry{working: -1}, nil, nil, nil, nil
+	if m.width <= 0 || m.height <= 0 {
 		return
 	}
-	free := m.height - chromeRows
-	working, shown := m.workingText()
-	if shown {
-		free -= busyRows
+	room := m.height
+	// take gives up to n rows; whole gives n or nothing.
+	take := func(n int) int {
+		n = min(n, room)
+		room -= n
+		return n
 	}
-	input := m.composer.height()
+	whole := func(n int) bool {
+		if n > room {
+			return false
+		}
+		room -= n
+		return true
+	}
+	working, shown := m.workingText()
 	var d *dialog
+	var input int
+	var status, framed bool
 	if front := m.front(); front != nil {
-		free++
 		d = front.dialog(m.width, m.th)
 		d.scrollHint, d.notice = scrollHint(&m.keys), m.flashText
-		m.prompt = d.rows(m.width, free+2, max(2, m.height/3), m.th)
-		// The prompt takes the composer's frame rows too.
-		input = len(m.prompt) - 2
+		m.prompt = d.lines(m.width, room, max(2, m.height/3), m.th)
+		room -= len(m.prompt)
 	} else {
-		m.geo.menu = max(0, min(m.menu.want(), free-input))
+		input = take(m.composer.height())
+		status = whole(1)
+		framed = whole(2)
 	}
-	free -= input + m.geo.menu
+	shown = shown && whole(1)
+	spacer := shown && whole(1)
+	gap := whole(1)
+	if d == nil {
+		m.geo.menu = take(m.menu.want())
+	}
 	m.pendingCache.tail = nil
-	m.pendingCache.backgroundable = m.front() == nil
+	m.pendingCache.backgroundable = d == nil
 	m.pendingCache.stoppable = m.pendingCache.backgroundable && m.shown == app.Main && !m.view().busy && (m.menuHeight() == 0 || m.holding())
 	if m.queuedRunning() {
 		m.pendingCache.tail = m.c.CommandOutput
 	}
-	m.pending = m.pendingCache.rows(m.view().queued, m.shown, func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }, &m.keys, m.width, max(2, m.height/3), free, m.th)
-	m.geo.transcript = max(0, free-len(m.pending))
-	// The rows take only what is left of the transcript.
+	m.pending = m.pendingCache.rows(m.view().queued, m.shown, func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }, &m.keys, m.width, max(2, m.height/3), room, m.th)
+	room -= len(m.pending)
 	var agentRows []string
 	if d == nil {
-		agentRows = m.agentRows(m.geo.transcript)
+		agentRows = m.agentRows(room)
 		m.geo.agents = len(agentRows)
-		m.geo.transcript -= m.geo.agents
+		room -= m.geo.agents
 	}
+	m.geo.transcript = room
 
-	rows := append([]string{""}, m.pending...)
+	var rows []line
+	if gap {
+		rows = append(rows, blank())
+	}
+	rows = append(rows, m.pending...)
 	if shown {
 		m.geo.working = len(rows)
-		rows = append(rows, workingRow(&m.spinner, working, m.workingHint(), m.th), "")
+		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.workingHint(), m.width, m.th)})...)
+		if spacer {
+			rows = append(rows, blank())
+		}
 	}
-	// The +1 is the shaded top row that the composer and the prompt both draw.
-	m.geo.composerTop = m.geo.transcript + len(rows) + 1
+	// The screen row of the shaded row that the composer and the prompt both draw first.
+	top := m.geo.transcript + len(rows)
+	promptAt := len(rows)
 	if d != nil {
+		m.geo.composerTop = top + 1
 		rows = append(rows, m.prompt...)
 		// The prompt's first row is the composer's top shaded row.
 		for _, fa := range d.areas {
 			// A secret is never selectable, so it has no area.
 			if !fa.c.secret {
-				fa.y += m.geo.composerTop - 1
+				fa.y += top
 				m.geo.fields = append(m.geo.fields, fa)
 			}
 		}
 	} else {
-		rows = append(rows, m.composer.view(m.width, m.th)...)
-		rows = append(rows, m.menuRows()...)
-		m.geo.fields = []fieldArea{{c: &m.composer, y: m.geo.composerTop, h: m.composer.height()}}
+		view := m.composer.view(m.width, m.th)
+		text := view[1 : len(view)-1]
+		m.geo.composerTop = top
+		if framed {
+			m.geo.composerTop++
+			rows = append(rows, plain(view[:1])...)
+		}
+		rows = append(rows, plain(text[:min(input, len(text))])...)
+		if framed {
+			rows = append(rows, plain(view[len(view)-1:])...)
+		}
+		rows = append(rows, plain(m.menuRows())...)
+		m.geo.fields = []fieldArea{{c: &m.composer, y: m.geo.composerTop, h: input}}
 	}
-	if d == nil {
-		rows = append(rows, statusLine(m.statusInput(), m.layout, m.width, m.th))
-		rows = append(rows, agentRows...)
+	if status {
+		rows = append(rows, plain([]string{statusLine(m.statusInput(), m.layout, m.width, m.th)})...)
 	}
-	m.below = make([]line, len(rows))
-	for i, r := range rows {
-		m.below[i] = line{text: r}
+	rows = append(rows, plain(agentRows)...)
+	m.below = rows
+	if d != nil && len(d.side.rows) > 0 {
+		m.placeSide(d, top, promptAt)
 	}
+}
+
+// placeSide builds m.side from m.below and d's preview beside its options,
+// whose rows are those of the prompt from index start of m.below, drawn from
+// screen row top.
+func (m *model) placeSide(d *dialog, top, start int) {
+	m.side = make([]line, len(m.below))
+	for i, r := range m.below {
+		m.side[i] = line{text: r.text}
+	}
+	for j, r := range d.side.rows {
+		m.side[start+d.side.at+j].spans = r.spans
+	}
+	m.geo.side.y, m.geo.side.h, m.geo.side.x = top+d.side.at, len(d.side.rows), d.side.col
 }
 
 func (m *model) transcriptHeight() int { return m.geo.transcript }
 
-// composerTop is the screen row of the composer's first text line, below
-// the transcript, the blank row, the pending rows, the busy rows and the
-// shaded row.
+// composerTop is the screen row of the composer's first text line: below the
+// transcript, the queue and the busy rows, and under the blank row and the
+// shaded row only when place() granted them.
 func (m *model) composerTop() int { return m.geo.composerTop }
 
 func (m *model) maxOffset() int {
@@ -953,25 +1017,41 @@ func (m *model) top() int {
 // scroll moves the view by n lines; reaching the bottom resumes following.
 func (m *model) scroll(n int) {
 	v := m.view()
-	v.offset = min(max(0, m.top()+n), m.maxOffset())
-	v.follow = v.offset == m.maxOffset()
+	limit := m.maxOffset()
+	if m.drag.region == regionTranscript {
+		// The held view may lie past the bottom of lines that grew under it.
+		limit = max(limit, m.drag.top)
+	}
+	v.offset = min(max(0, m.top()+n), limit)
+	v.follow = v.offset >= m.maxOffset()
 	if m.drag.region == regionTranscript {
 		m.drag.top = v.offset
 	}
 }
 
-// selected is line i of space r with the part of it the selection covers
+// lit is the cells of each line of space r that the selection covers, to be
 // reversed.
-func (m *model) selected(r region, i int) string {
-	lines, _ := m.space(r)
-	text := lines[i].text
+func (m *model) lit(r region) map[int][]lipgloss.Range {
 	if m.selIn != r {
-		return text
+		return nil
 	}
-	if from, to := m.sel.span(i, ansi.StringWidth(text)); from < to {
-		return lipgloss.StyleRanges(text, lipgloss.NewRange(from, to, lipgloss.NewStyle().Reverse(true)))
+	lines, _ := m.space(r)
+	out := map[int][]lipgloss.Range{}
+	for _, p := range m.sel.pieces(lines) {
+		if p.from < p.to {
+			out[p.line] = append(out[p.line], lipgloss.NewRange(p.from, p.to, lipgloss.NewStyle().Reverse(true)))
+		}
 	}
-	return text
+	return out
+}
+
+// selected is line i of space r with the cells in lit reversed.
+func (m *model) selected(r region, i int, lit map[int][]lipgloss.Range) string {
+	lines, _ := m.space(r)
+	if rs := lit[i]; len(rs) > 0 {
+		return lipgloss.StyleRanges(lines[i].text, rs...)
+	}
+	return lines[i].text
 }
 
 func (m *model) View() tea.View {
@@ -991,15 +1071,19 @@ func (m *model) View() tea.View {
 	lines := m.view().lines
 	h, top := m.transcriptHeight(), m.top()
 	rows := make([]string, 0, h+len(m.below))
+	litTranscript, litBelow := m.lit(regionTranscript), m.lit(regionRows)
+	if m.selIn == regionPane {
+		litBelow = m.lit(regionPane)
+	}
 	for i := top; i < top+h; i++ {
 		if i < len(lines) {
-			rows = append(rows, m.selected(regionTranscript, i))
+			rows = append(rows, m.selected(regionTranscript, i, litTranscript))
 		} else {
 			rows = append(rows, "")
 		}
 	}
 	for i := range m.below {
-		rows = append(rows, m.selected(regionRows, i))
+		rows = append(rows, m.selected(regionRows, i, litBelow))
 	}
 	v.SetContent(strings.Join(rows, "\n"))
 	return v
