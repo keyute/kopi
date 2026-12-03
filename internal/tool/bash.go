@@ -232,6 +232,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			"additionalProperties": false,
 		},
 		Capability:    policy.Exec,
+		Command:       bashCommand,
 		Sandboxed:     sh.Sandboxed(),
 		PlanSandboxed: planSandboxed,
 		PlanAdmitted:  true,

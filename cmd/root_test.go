@@ -262,14 +262,12 @@ func TestRootToolSearchRules(t *testing.T) {
 	}
 }
 
-func TestRootRejectsPathRuleForBash(t *testing.T) {
+func TestRootTakesCommandPatternForBash(t *testing.T) {
 	e := newTestEnv(t)
 
-	_, _, err := execute(t, "", "--model", mockModel, "--allowed-tools", "Bash(ls)", "-p", "hi")
+	_, _, err := execute(t, "", "--model", "nosuch/model-1", "--allowed-tools", "Bash(ls *)", "-p", "hi")
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "takes no path")
-	assert.NoDirExists(t, e.runtimeDir)
+	assert.EqualError(t, err, unknownModelText(e, "--model"))
 }
 
 func TestRootRejectsPathRuleForWebFetch(t *testing.T) {
