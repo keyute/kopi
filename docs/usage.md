@@ -194,7 +194,7 @@ The bullet is green for success, yellow for a call you or a rule refused, interr
 - A `Bash` row whose title cut the command (a second line, or over 80 characters) opens to the whole command above its output.
 - An agent's launch row opens to its prompt, a workflow's to its script, a message row to the message, an end row to the final reply (a failed one shows its reason on the `↳` line), a shell's end row to the last output lines sent to the model, a plan decision to the plan as presented. Feedback on a plan sent back or dismissed, and on a dismissed question, shows under the row.
 
-In a reply, HTML is shown as written, a line break inside a paragraph is kept, a link shows as its text with the URL in parentheses and an image as its text and URL. Footnotes are not supported: `[^1]` reads as a link reference. A table wider than the terminal wraps its cells; one too narrow for a cell per column shows as pipe text.
+In a reply, HTML is shown as written, a line break inside a paragraph is kept, a link shows as its text with the URL in parentheses and an image as its text and URL. Footnotes are not supported: `[^1]` reads as a link reference. A table wider than the terminal wraps its cells; one too narrow for a cell per column shows as pipe text. A closed `mermaid` flowchart, sequence diagram or ER diagram is drawn as the diagram when it fits the terminal; an open one, another diagram type, one it cannot parse and one wider than the terminal show as code.
 
 ## Menus and highlighting
 
@@ -239,7 +239,7 @@ A command is a shaded block: `!` and the command, a status line, then the newest
 - Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line; dragging after either extends by words or lines.
 - A transcript drag copies the text without the bullets, quote bars, table rules and the columns a row's body sits in. A wrapped row is one line, and a list item's and code's own indentation is kept. Triple-click takes the whole line across its wraps.
 - A drag inside one table cell stays in that cell. A drag across cells copies them separated by tabs, one table row per line.
-- A drag in a dialog or over queued input copies the text without Kopi's frame: the gutter, the cursor mark, a diff's sign column, the bar beside a multi-line argument and a preview's box. A preview beside a question's options is selected on its own. The status line, the agent and workflow rows, the menu and the working row are copied as drawn. There is no rectangle selection of cells, and markdown marks (backticks, `**`) are not restored; [`/copy`](#copy) gives the reply's source.
+- A drag in a dialog or over queued input copies the text without Kopi's frame: the gutter, the cursor mark, a diff's sign column, the bar beside a multi-line argument and a preview's box. A preview beside a question's options is selected on its own. The status line, the agent and workflow rows, the menu and the working row are copied as drawn. There is no rectangle selection of cells, and markdown marks (backticks, `**`) are not restored. A drawn diagram is copied as drawn; [`/copy`](#copy) gives the reply's source, a diagram's included.
 - While you hold a drag in the transcript, it holds still until you let go, press a key or switch away from the terminal; the rows below it do not hold.
 - The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
 

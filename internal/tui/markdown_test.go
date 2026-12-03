@@ -865,3 +865,57 @@ func TestMarkdownTableSpans(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownMermaid(t *testing.T) {
+	const flow = "```mermaid\ngraph LR\n  A[Start] --> B[End]\n```"
+	const sequence = "```mermaid\nsequenceDiagram\n  Alice->>Bob: Hi\n```"
+	drawn := strings.Join(renderMarkdown(flow, 80), "\n")
+	assert.Contains(t, drawn, "│ Start ├")
+	assert.Contains(t, drawn, "│ End │")
+	assert.NotContains(t, drawn, "-->")
+	assert.Contains(t, strings.Join(renderMarkdown(sequence, 80), "\n"), "│ Alice │")
+
+	source := []string{"graph LR", "  A[Start] --> B[End]"}
+	assert.Equal(t, source, renderMarkdown(strings.TrimSuffix(flow, "\n```"), 80), "an open fence shows its source")
+	assert.Equal(t, []string{"classDiagram", "  A <|-- B"}, renderMarkdown("```mermaid\nclassDiagram\n  A <|-- B\n```", 80), "a type it cannot draw shows its source")
+	narrow := renderMarkdown(flow, 12)
+	assert.Equal(t, "graph LR", narrow[0], "a diagram wider than the width shows its source")
+	assert.NotContains(t, strings.Join(narrow, ""), "│")
+
+	for width := 1; width <= 120; width++ {
+		for _, row := range renderMarkdown(flow+"\n\n"+sequence, width) {
+			assert.LessOrEqual(t, lipgloss.Width(row), width, "width %d", width)
+		}
+	}
+}
+
+func TestMarkdownMermaidStreamingEndsLikeWholeRender(t *testing.T) {
+	const doc = "Here:\n\n```mermaid\ngraph LR\n  A[Start] --> B[End]\n```\n\nDone."
+	md := newMarkdown(80, mocha())
+	var got []line
+	// A prefix ending at a line break is the fence open with the same HTML as
+	// the closed one, so one growth step is only the closing fence.
+	for end := range len(doc) {
+		if doc[end] == '\n' {
+			md.rows("k", doc[:end+1])
+		}
+	}
+	got = md.rows("k", doc)
+	want := newMarkdown(80, mocha()).rows("k", doc)
+
+	assert.Equal(t, want, got)
+	assert.Contains(t, strings.Join(stripped(texts(got)), "\n"), "│ Start ├")
+}
+
+func TestMarkdownMermaidSelectionCopiesTheDrawing(t *testing.T) {
+	rows := newMarkdown(80, mocha()).rows("k", "```mermaid\ngraph LR\n  A[Start] --> B[End]\n```")
+	copied := selection{point{0, 0}, point{len(rows), 0}}.text(rows)
+
+	assert.Contains(t, copied, "│ Start ├")
+	assert.Contains(t, copied, "│ End │")
+	for _, r := range rows {
+		require.Len(t, r.spans, 1)
+		assert.Equal(t, span{to: lipgloss.Width(r.text), join: joinLine}, r.spans[0])
+		assert.Equal(t, strings.TrimRight(ansi.Strip(r.text), " "), ansi.Strip(r.text), "no padding on the right")
+	}
+}
