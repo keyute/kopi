@@ -50,7 +50,10 @@ type script struct {
 func parseScript(command string) *script {
 	s := &script{raw: strings.Join(strings.Fields(command), " "), plain: true}
 	var stmts []*syntax.Stmt
-	for st, err := range syntax.NewParser(syntax.Variant(syntax.LangBash)).StmtsSeq(strings.NewReader(command)) {
+	// The parser reads \r as a blank and bash as part of a word, so it is handed
+	// a byte the parser also reads as part of a word.
+	parsed := strings.NewReader(strings.ReplaceAll(command, "\r", "\x01"))
+	for st, err := range syntax.NewParser(syntax.Variant(syntax.LangBash)).StmtsSeq(parsed) {
 		if err != nil {
 			s.plain = false
 			break

