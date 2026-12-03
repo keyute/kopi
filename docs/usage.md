@@ -194,7 +194,7 @@ The bullet is green for success, yellow for a call you or a rule refused, interr
 - A `Bash` row whose title cut the command (a second line, or over 80 characters) opens to the whole command above its output.
 - An agent's launch row opens to its prompt, a workflow's to its script, a message row to the message, an end row to the final reply (a failed one shows its reason on the `↳` line), a shell's end row to the last output lines sent to the model, a plan decision to the plan as presented. Feedback on a plan sent back or dismissed, and on a dismissed question, shows under the row.
 
-In a reply, HTML is shown as written, a line break inside a paragraph is kept, a link shows as its text with the URL in parentheses and an image as its text and URL. Footnotes are not supported: `[^1]` reads as a link reference. A table wider than the terminal wraps its cells; one too narrow for a cell per column shows as pipe text. A closed `mermaid` flowchart, sequence diagram or ER diagram is drawn as the diagram when it fits the terminal; an open one, another diagram type, one it cannot parse and one wider than the terminal show as code.
+In a reply, HTML is shown as written, a line break inside a paragraph is kept, a link shows as its text with the URL in parentheses and an image as its text and URL. Footnotes are not supported: `[^1]` reads as a link reference. A table wider than the terminal wraps its cells; one too narrow for a cell per column shows as pipe text. A closed `mermaid` sequence diagram or ER diagram is drawn as the diagram when it fits the terminal; an open one, a flowchart or other diagram type, one it cannot parse and one wider than the terminal show as code.
 
 ## Menus and highlighting
 

@@ -85,7 +85,7 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 			lines = append(lines, "If the OS sandbox blocks a command, retry it with `unsandboxed` before handing it to the user.")
 		}
 		lines = append(lines, "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.")
-		lines = append(lines, "A `mermaid` flowchart, sequence diagram or ER diagram in a code block is drawn for the user as the diagram.")
+		lines = append(lines, "A `mermaid` sequence diagram or ER diagram in a code block is drawn for the user as the diagram.")
 	}
 	parts := []pigruntime.PromptPart{{Name: "preamble", Text: strings.Join(lines, "\n")}}
 	if def != nil && strings.TrimSpace(def.Prompt) != "" {

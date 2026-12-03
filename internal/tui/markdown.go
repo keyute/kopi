@@ -395,8 +395,8 @@ func (md *markdown) inline(n ast.Node, src []byte, st lipgloss.Style) string {
 	return b.String()
 }
 
-// code draws a code block: a closed mermaid block as its diagram when it fits,
-// else plain text in the theme's code colour, and the tokens of a language
+// code draws a code block: a closed mermaid sequence or ER diagram as the
+// diagram when it fits, else plain text in the theme's code colour, and the tokens of a language
 // Chroma knows in the code theme's colours. A line wider than width is cut, not
 // wrapped at a word. closed is whether a fenced block has its closing fence.
 func (md *markdown) code(lang, body string, closed bool, width int) []line {
@@ -429,25 +429,31 @@ func (md *markdown) code(lang, body string, closed bool, width int) []line {
 	return out
 }
 
-// diagram draws mermaid source as its diagram in the code colour, one text row
-// per line of the drawing. It returns nil, for the source to show instead, when
-// the library cannot draw it or the drawing is wider than width.
+// diagram draws a mermaid sequence or ER diagram in the code colour, one text
+// row per line of the drawing. It returns nil, for the source to show instead,
+// for a flowchart, when the library cannot draw it or when the drawing is wider
+// than width.
 func (md *markdown) diagram(body string, width int) (rows []line) {
-	// mermaid-ascii panics on some flowcharts: an index out of range in its
-	// layout at a narrow width, or "Unknown direction" in pkg/graph/direction.go.
+	// mermaid-ascii's layout has panicked with an index out of range on input
+	// it accepts; a reply must not end Kopi.
 	defer func() {
 		if recover() != nil {
 			rows = nil
 		}
 	}()
+	// The flowchart parser draws any line it does not know as a node instead of
+	// failing, so a flowchart could be drawn as a different graph.
+	src, _ := diagram.StripFrontmatter(body)
+	if d, _ := render.DiagramFactory(src); d.Type() == "graph" {
+		return nil
+	}
 	cfg := diagram.DefaultConfig()
 	cfg.MaxWidth = width
 	drawing, _, err := render.RenderDiagramWithStatus(body, cfg)
 	if err != nil {
 		return nil
 	}
-	// classDef colours come out as escape sequences; the drawing is one colour.
-	drawn := strings.Split(xansi.Strip(drawing), "\n")
+	drawn := strings.Split(drawing, "\n")
 	for i, r := range drawn {
 		drawn[i] = strings.TrimRight(r, " ")
 	}
