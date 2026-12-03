@@ -355,7 +355,7 @@ func (s *Session) SetEffort(e Effort) error {
 // setModel switches the model, then asks again for the level the session was
 // given, which the old model may have clamped. PiG sets the agent's model
 // before it appends the change and then the level to the session file (PiG
-// v0.8.0 coding/session.go beginModelChangeState; recheck on a bump), so a
+// v0.9.0 coding/session.go beginModelChangeState; recheck on a bump), so a
 // failed append of either leaves the session on model: that error wraps
 // ErrModelNotSaved. A failure that left the model as it was is returned as it
 // is.
@@ -464,7 +464,7 @@ func (s *Session) Subscribe(fn func(event.Event)) func() {
 	var j textJoiner
 	unsubscribe := s.inner.Subscribe(func(ev agent.AgentEvent) {
 		// PiG emits recovery edits in order, including before a resumed prompt
-		// (PiG v0.8.0; recheck on a bump).
+		// (PiG v0.9.0; recheck on a bump).
 		// Snapshot at the edit ID; the session lock can be held by PiG here.
 		if appended, ok := ev.(agent.EntryAppendedEvent); ok {
 			var entry struct{ Type, ID string }
@@ -724,7 +724,7 @@ func (s *Session) Send(ctx context.Context, p Prompt, notices []Notice, more fun
 	s.inner.Agent().ClearSteeringQueue()
 	s.inner.Agent().TakePendingNextTurn()
 	// PiG can omit error or length responses with context edits after MessageEnd
-	// (PiG v0.8.0; recheck on a bump).
+	// (PiG v0.9.0; recheck on a bump).
 	// Only the retained branch is authoritative once delivery and recovery settle.
 	if provisional {
 		text, branchErr := branchCopyTarget(s.inner.SessionManager().GetBranch(), nil)
@@ -840,7 +840,7 @@ func (s *Session) notify(e event.Event) {
 // steerContent resizes p's images to the model's limits and omits one that
 // cannot be processed, noting the omission in the text. PiG's QueueSteer would
 // do both at delivery, but it also appends a note to the text of every image
-// it resizes; resized here, the text stays as typed (PiG v0.8.0; recheck on a
+// it resizes; resized here, the text stays as typed (PiG v0.9.0; recheck on a
 // bump).
 func (s *Session) steerContent(p Prompt) (string, []ai.ImageContent) {
 	text := p.Text

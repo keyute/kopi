@@ -68,7 +68,7 @@
 - PiG's built-in providers use ambient credentials: environment API keys, Google application-default credentials, and the AWS profile and credential chain.
 - Importing PiG changes the TLS settings of Go's default HTTP transport, process-wide.
 - `runtime/models.json` is trusted configuration: its `apiKey` can run a shell command.
-- Requests carry no PiG attribution headers but still identify as PiG: Codex requests send `originator: pig` and the user agent is `pig/…`.
+- Requests identify as PiG: the user agent is `pig/…`, Codex requests send `originator: pig`, and OpenRouter, NVIDIA NIM and OpenCode requests carry PiG's attribution headers.
 - Codex and xAI name windows by length; one that is not five hours, a week or a month has no segment. Naming a window the provider lacks still makes Kopi call it.
 
 ## Not implemented

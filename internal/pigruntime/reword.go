@@ -2,7 +2,7 @@ package pigruntime
 
 import "strings"
 
-// pigTexts rewrites the PiG v0.8.0 messages that tell the user to run another
+// pigTexts rewrites the PiG v0.9.0 messages that tell the user to run another
 // tool's command. Recheck them on a PiG bump: a reworded upstream message
 // shows through unchanged.
 var pigTexts = strings.NewReplacer(
