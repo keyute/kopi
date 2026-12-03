@@ -82,9 +82,15 @@ func parseScript(command string) *script {
 	return s
 }
 
+// arraySubscript finds an array subscript in a word: a builtin that takes a
+// variable name, such as read, printf -v or test -v, evaluates it, quoted or
+// not, and that runs any command substitution in it or in a variable it names.
+var arraySubscript = regexp.MustCompile(`[A-Za-z0-9_]\[`)
+
 // plain reports whether st is made only of plain word lists joined by &&, || or
-// |. A redirect, an assignment, a substitution or expansion in a word, a
-// background or negated command and any compound command makes it false.
+// |. A redirect, an assignment, a substitution or expansion in a word, an array
+// subscript in a word, a background or negated command and any compound
+// command makes it false.
 func plain(st *syntax.Stmt) bool {
 	if st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
 		return false
@@ -92,8 +98,8 @@ func plain(st *syntax.Stmt) bool {
 	switch c := st.Cmd.(type) {
 	case *syntax.CallExpr:
 		return len(c.Assigns) == 0 && len(c.Args) > 0 && !slices.ContainsFunc(c.Args, func(w *syntax.Word) bool {
-			_, ok := literalWord(w)
-			return !ok
+			v, ok := literalWord(w)
+			return !ok || arraySubscript.MatchString(v)
 		})
 	case *syntax.BinaryCmd:
 		return (c.Op == syntax.AndStmt || c.Op == syntax.OrStmt || c.Op == syntax.Pipe) && plain(c.X) && plain(c.Y)
