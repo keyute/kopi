@@ -327,9 +327,9 @@ func Capture(t testing.TB, requests chan<- Request, text string) ai.FauxResponse
 			case *ai.UserMessage:
 				req.UserTexts = append(req.UserTexts, userText(*m))
 			case ai.ToolResultMessage:
-				req.ToolResults = append(req.ToolResults, contentText(m.Content))
+				req.ToolResults = append(req.ToolResults, ai.ContentText(m.Content))
 			case *ai.ToolResultMessage:
-				req.ToolResults = append(req.ToolResults, contentText(m.Content))
+				req.ToolResults = append(req.ToolResults, ai.ContentText(m.Content))
 			}
 		}
 		requests <- req
@@ -342,23 +342,7 @@ func userText(m ai.UserMessage) string {
 	case ai.UserText:
 		return string(c)
 	case ai.UserContentBlocks:
-		var parts []string
-		for _, b := range c {
-			if text, ok := b.(ai.TextContent); ok {
-				parts = append(parts, text.Text)
-			}
-		}
-		return strings.Join(parts, "\n")
+		return ai.ContentText(c)
 	}
 	return ""
-}
-
-func contentText(content []ai.ToolResultMessageContent) string {
-	var parts []string
-	for _, c := range content {
-		if text, ok := c.(ai.TextContent); ok {
-			parts = append(parts, text.Text)
-		}
-	}
-	return strings.Join(parts, "\n")
 }

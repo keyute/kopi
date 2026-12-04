@@ -190,6 +190,22 @@ func TestServersNonTextResult(t *testing.T) {
 	assert.Equal(t, "[image]\ntaken", out)
 }
 
+func TestServersResourceLinkResult(t *testing.T) {
+	fake := &mcpfake.Server{
+		Tools: []map[string]any{echoTool("find")},
+		Reply: func(string, json.RawMessage) map[string]any {
+			return map[string]any{"content": []any{
+				map[string]any{"type": "resource_link", "uri": "file:///notes.md", "name": "notes", "title": "Notes", "mimeType": "text/markdown", "size": 2048, "description": "meeting notes"},
+			}}
+		},
+	}
+	s, _ := startFakes(t, map[string]*mcpfake.Server{"srv": fake})
+
+	out, err := call(t, s.Wait(t.Context())[0].Tools[0], `{}`)
+	require.NoError(t, err)
+	assert.Equal(t, `[Resource file:///notes.md "Notes" (text/markdown, 2.0KB): meeting notes]`, out)
+}
+
 func TestServersWithoutToolsCapability(t *testing.T) {
 	fake := &mcpfake.Server{NoTools: true, Instructions: "hi", Tools: []map[string]any{echoTool("hidden")}}
 	s, _ := startFakes(t, map[string]*mcpfake.Server{"srv": fake})

@@ -23,7 +23,6 @@
 - The list is saved in `runtime/models-store.json`, read first at every start; its entries replace that provider's built-in ones, base URL included, while newer than Kopi's built-in list. `PIG_OFFLINE` set to `1`, `true` or `yes`, or `PI_OFFLINE` set to any value, stops the refresh and the fetch, not the read.
 - A refreshed list applies to the running session. A model known only from a saved list, or any `openrouter` model, becomes unknown once a refreshed list drops it, at the next start or fullscreen session open.
 - Declare a model in `runtime/models.json`. It takes the API, base URL and credential of its built-in provider; a provider with no built-in base URL, such as `azure`, also needs `baseUrl`.
-
 ```json
 {"providers": {"mistral": {"models": [{"id": "brand-new"}]}}}
 ```
@@ -42,8 +41,9 @@
 ## Identity
 
 - After an `anthropic` sign-in Kopi notes that Anthropic bills third-party tools as per-token extra usage, not from Claude plan limits.
-- Sign-in names the app `Kopi` to OpenAI's Sign in with ChatGPT (`openai`, which also gets `installation_id`) and `kopi` to other sign-ins that take a name.
-- Still PiG's: the browser sign-in's return page (pi's logo), the `radius` sign-in URL (`pi-gateway` on `radius.pi.dev`) and xAI's `referrer: pig`.
+- Sign-in names the app `Kopi` to OpenAI's Sign in with ChatGPT (`openai`, which also gets `installation_id`), and `kopi` as the `openai-codex` sign-in's `originator`.
+- These sign-ins use a client ID PiG ships and take no name, so the provider's screen names the app it holds that ID for: `anthropic`, `github-copilot`, `kimi-coding`, `meta`, `xai` (also `referrer: pig`) and `radius` (`pi-gateway` on `radius.pi.dev`).
+- The browser sign-in's return page is PiG's, with pi's logo.
 
 ## Plan limits
 
@@ -68,7 +68,7 @@
 - PiG's built-in providers use ambient credentials: environment API keys, Google application-default credentials, and the AWS profile and credential chain.
 - Importing PiG changes the TLS settings of Go's default HTTP transport, process-wide.
 - `runtime/models.json` is trusted configuration: its `apiKey` can run a shell command.
-- Requests carry no PiG attribution headers but still identify as PiG: Codex requests send `originator: pig` and the user agent is `pig/…`.
+- Requests identify as PiG: the user agent is `pig/…`, Codex requests send `originator: pig`, and a session's OpenRouter, NVIDIA NIM and OpenCode requests carry PiG's attribution headers. Kopi's own requests (titles, `WebFetch`, `WebSearch`, the approval classifier, `/btw`) carry none.
 - Codex and xAI name windows by length; one that is not five hours, a week or a month has no segment. Naming a window the provider lacks still makes Kopi call it.
 
 ## Not implemented

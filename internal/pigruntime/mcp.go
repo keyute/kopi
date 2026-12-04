@@ -421,7 +421,7 @@ func (s *server) call(name string) func(context.Context, json.RawMessage) (strin
 			}
 			return "", s.redact(fmt.Errorf("failed to call %s: %w", name, err))
 		}
-		text := resultText(result)
+		text := resultText(s.name, result)
 		if result.IsError != nil && *result.IsError {
 			return text, ErrToolError
 		}
@@ -453,9 +453,9 @@ type redactedError struct {
 func (e *redactedError) Error() string { return e.text }
 func (e *redactedError) Unwrap() error { return e.err }
 
-func resultText(r *mcp.CallToolResult) string {
+func resultText(server string, r *mcp.CallToolResult) string {
 	var parts []string
-	for _, c := range mcp.ToLLMContent(*r) {
+	for _, c := range mcp.ToMcpModelContent(server, *r, mcp.McpModelContentOptions{}) {
 		if c.Type == mcp.LLMContentTypeImage {
 			parts = append(parts, "[image]")
 			continue

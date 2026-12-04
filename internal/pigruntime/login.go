@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/MichaelKinsy/PiG/coding"
 )
 
 // signInNames are the names Kopi introduces itself with during a provider's
@@ -153,6 +154,13 @@ func (r *Runtime) Login(ctx context.Context, provider string, ui LoginUI) (notic
 	if deviceErr != nil {
 		return "", fmt.Errorf("failed to log in to %q: %w", provider, deviceErr)
 	}
+	// PiG saves the credential before it synchronizes its model state, and
+	// reports a failure of the second as this error (PiG v0.9.0
+	// internal/codingagent/native_model_runtime.go Login; recheck on a bump).
+	if _, unsynced := errors.AsType[*coding.CredentialSynchronizationError](err); unsynced {
+		slog.Warn("failed to synchronize after login", "provider", provider, "error", err)
+		err = nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("failed to log in to %q: %w", provider, reword(err))
 	}
@@ -175,7 +183,13 @@ func (r *Runtime) Logout(ctx context.Context, provider string) error {
 		}
 		return fmt.Errorf("failed to log out of %q: %w", provider, ErrNotLoggedIn)
 	}
-	if err := r.svcs.ModelRuntime().Logout(ctx, provider); err != nil {
+	err = r.svcs.ModelRuntime().Logout(ctx, provider)
+	// The credential is already removed, as in Login.
+	if _, unsynced := errors.AsType[*coding.CredentialSynchronizationError](err); unsynced {
+		slog.Warn("failed to synchronize after logout", "provider", provider, "error", err)
+		err = nil
+	}
+	if err != nil {
 		return fmt.Errorf("failed to log out of %q: %w", provider, reword(err))
 	}
 	return nil

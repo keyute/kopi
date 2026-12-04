@@ -28,6 +28,8 @@ import (
 // ListSessions resolves PiG's default agent dir, not the runtime's.
 type Session struct {
 	inner *coding.Session
+	// own is the PiG runtime a child session was started on; nil for a root.
+	own *coding.Runtime
 	// gate admits the session's tool calls; joining is the runtime's extension.
 	gate    *policy.Gate
 	joining *extension.Extension
@@ -331,7 +333,7 @@ func (s *Session) CompactAt() (tokens int, ok bool) {
 // Effort reports the reasoning level the session runs at, in the names
 // ParseEffort takes. It is "" when the model does not reason.
 func (s *Session) Effort() string {
-	if !reasons(s.inner.AvailableThinkingLevels()) {
+	if !s.inner.SupportsThinking() {
 		return ""
 	}
 	return string(s.inner.ThinkingLevel())
@@ -355,7 +357,7 @@ func (s *Session) SetEffort(e Effort) error {
 // setModel switches the model, then asks again for the level the session was
 // given, which the old model may have clamped. PiG sets the agent's model
 // before it appends the change and then the level to the session file (PiG
-// v0.8.0 coding/session.go beginModelChangeState; recheck on a bump), so a
+// v0.9.0 coding/session.go beginModelChangeState; recheck on a bump), so a
 // failed append of either leaves the session on model: that error wraps
 // ErrModelNotSaved. A failure that left the model as it was is returned as it
 // is.
@@ -366,7 +368,7 @@ func (s *Session) setModel(model *ai.Model) error {
 	err := s.inner.SetModel(model)
 	if err != nil {
 		now := s.inner.Model()
-		if sameModel(was, model) || !sameModel(now, model) {
+		if ai.ModelsAreEqual(was, model) || !ai.ModelsAreEqual(now, model) {
 			return err
 		}
 		err = fmt.Errorf("%w: %w", ErrModelNotSaved, err)
@@ -375,10 +377,6 @@ func (s *Session) setModel(model *ai.Model) error {
 		err = errors.Join(err, fmt.Errorf("failed to restore the effort after the model change: %w: %w", ErrModelNotSaved, lerr))
 	}
 	return err
-}
-
-func sameModel(a, b *ai.Model) bool {
-	return a.ProviderMeta.ProviderID == b.ProviderMeta.ProviderID && a.ID == b.ID
 }
 
 // raise lifts the level to e for the rest of the Send, remembering the level
@@ -390,7 +388,7 @@ func (s *Session) raise(e Effort, continuation *EffortContinuation) {
 	if e == DefaultEffort && continuation != nil && continuation.revision == s.effortRevision {
 		e = continuation.effort
 	}
-	if e == DefaultEffort || s.raised != DefaultEffort || !reasons(s.inner.AvailableThinkingLevels()) {
+	if e == DefaultEffort || s.raised != DefaultEffort || !s.inner.SupportsThinking() {
 		return
 	}
 	prev := s.inner.ThinkingLevel()
@@ -427,19 +425,14 @@ func (s *Session) restoreEffort() {
 // Efforts lists the levels the model supports, in the names ParseEffort takes.
 // It is nil when the model does not reason.
 func (s *Session) Efforts() []string {
-	levels := s.inner.AvailableThinkingLevels()
-	if !reasons(levels) {
+	if !s.inner.SupportsThinking() {
 		return nil
 	}
 	var out []string
-	for _, l := range levels {
+	for _, l := range s.inner.AvailableThinkingLevels() {
 		out = append(out, string(l))
 	}
 	return out
-}
-
-func reasons(levels []ai.ModelThinkingLevel) bool {
-	return slices.ContainsFunc(levels, func(l ai.ModelThinkingLevel) bool { return l != ai.ThinkingOff })
 }
 
 // Usage reports the tool calls the session has made and the cost of its
@@ -464,7 +457,7 @@ func (s *Session) Subscribe(fn func(event.Event)) func() {
 	var j textJoiner
 	unsubscribe := s.inner.Subscribe(func(ev agent.AgentEvent) {
 		// PiG emits recovery edits in order, including before a resumed prompt
-		// (PiG v0.8.0; recheck on a bump).
+		// (PiG v0.9.0; recheck on a bump).
 		// Snapshot at the edit ID; the session lock can be held by PiG here.
 		if appended, ok := ev.(agent.EntryAppendedEvent); ok {
 			var entry struct{ Type, ID string }
@@ -724,7 +717,7 @@ func (s *Session) Send(ctx context.Context, p Prompt, notices []Notice, more fun
 	s.inner.Agent().ClearSteeringQueue()
 	s.inner.Agent().TakePendingNextTurn()
 	// PiG can omit error or length responses with context edits after MessageEnd
-	// (PiG v0.8.0; recheck on a bump).
+	// (PiG v0.9.0; recheck on a bump).
 	// Only the retained branch is authoritative once delivery and recovery settle.
 	if provisional {
 		text, branchErr := branchCopyTarget(s.inner.SessionManager().GetBranch(), nil)
@@ -840,7 +833,7 @@ func (s *Session) notify(e event.Event) {
 // steerContent resizes p's images to the model's limits and omits one that
 // cannot be processed, noting the omission in the text. PiG's QueueSteer would
 // do both at delivery, but it also appends a note to the text of every image
-// it resizes; resized here, the text stays as typed (PiG v0.8.0; recheck on a
+// it resizes; resized here, the text stays as typed (PiG v0.9.0; recheck on a
 // bump).
 func (s *Session) steerContent(p Prompt) (string, []ai.ImageContent) {
 	text := p.Text
@@ -913,6 +906,9 @@ func abortOnEvent(ctx context.Context, abort func()) func(agent.AgentEvent) {
 func (s *Session) Close(ctx context.Context) error {
 	abortErr := s.inner.Abort(ctx)
 	closeErr := s.inner.Close()
+	if s.own != nil {
+		closeErr = errors.Join(closeErr, s.own.Close())
+	}
 	if abortErr != nil {
 		return fmt.Errorf("failed to stop session run: %w: %w", ErrJoinTimeout, abortErr)
 	}

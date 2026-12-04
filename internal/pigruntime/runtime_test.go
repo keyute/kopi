@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -202,7 +200,7 @@ func toolResultTexts(msgs []ai.Message) []string {
 			content = m.Content
 		}
 		if len(content) > 0 {
-			texts = append(texts, toolResultContentText(content))
+			texts = append(texts, ai.ContentText(content))
 		}
 	}
 	return texts
@@ -263,7 +261,7 @@ func TestSeamOpenStreamsFauxTurnWithZeroAmbient(t *testing.T) {
 	assert.Equal(t, []string{"Probe"}, sess.inner.ActiveToolNames())
 	assert.Equal(t, 4, sess.MessageCount())
 
-	// PiG v0.8.0 carries the system prompt and tool set as system messages in
+	// PiG v0.9.0 carries the system prompt and tool set as system messages in
 	// the transcript, not in ai.Context.SystemPrompt/Tools.
 	req := <-requests
 	assert.Equal(t, []string{"Probe"}, toolSchemaNames(ai.GetCurrentTools(req)))
@@ -286,39 +284,6 @@ func writeAgentFile(t *testing.T, sb sandbox, name, content string) {
 	require.NoError(t, os.WriteFile(filepath.Join(sb.runtimeDir, name), []byte(content), 0o600))
 }
 
-func TestRuntimeOmitsPiGAttribution(t *testing.T) {
-	sb := newSandbox(t)
-	t.Setenv("PIG_TELEMETRY", "1")
-	t.Setenv("PI_TELEMETRY", "1")
-	requests := make(chan http.Header, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests <- r.Header.Clone()
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	}))
-	t.Cleanup(server.Close)
-	writeAgentFile(t, sb, "models.json", fmt.Sprintf(`{"providers":{"openrouter":{"baseUrl":%q,"api":"openai-completions","apiKey":"synthetic-key","models":[{"id":"attribution-test"}]}}}`, server.URL))
-	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws})
-	require.NoError(t, err)
-	t.Cleanup(r.Close)
-	sess, err := r.Open(t.Context(), OpenOptions{
-		Model: "openrouter/attribution-test", SystemPrompt: kopiPrompt,
-		Tools: []tool.Tool{}, Authority: policy.NewAuthority(),
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
-
-	res, err := sess.Send(t.Context(), Prompt{Text: "hello"}, nil, nil)
-	require.NoError(t, err)
-	assert.True(t, res.Sent)
-	assert.Equal(t, event.Outcome{Status: event.Completed}, res.Outcome)
-
-	headers := <-requests
-	for _, name := range []string{"HTTP-Referer", "X-OpenRouter-Title", "X-OpenRouter-Categories"} {
-		assert.NotContains(t, headers, http.CanonicalHeaderKey(name))
-	}
-}
-
 func sessionFiles(t *testing.T, root string) []string {
 	t.Helper()
 	var jsonl []string
@@ -331,7 +296,7 @@ func sessionFiles(t *testing.T, root string) []string {
 	return jsonl
 }
 
-// PiG v0.8.0 behaviour: an abort during a running tool cancels the tool's
+// PiG v0.9.0 behaviour: an abort during a running tool cancels the tool's
 // ctx, and PiG's Send returns a nil error whose last assistant message has
 // StopReason "aborted" with ErrorMessage "context canceled".
 // Kopi reports Interrupted because it requested the abort.
@@ -567,7 +532,7 @@ func TestAbortOnEvent(t *testing.T) {
 	}
 }
 
-// PiG v0.8.0 behaviour, recorded for the login/diagnostic step: a native
+// PiG v0.9.0 behaviour, recorded for the login/diagnostic step: a native
 // provider with API-key auth reports a check with an empty Source, and a
 // built-in OAuth provider without a credential reports (nil, nil).
 func TestSeamCheckAuthOnFauxProvider(t *testing.T) {

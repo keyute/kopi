@@ -28,16 +28,15 @@ import (
 )
 
 // pigSettings is unmarshalled rather than built because the nested settings
-// types live in a PiG internal package and cannot be named here. Install
-// telemetry off is what stops PiG attributing requests to itself. The default
+// types live in a PiG internal package and cannot be named here. The default
 // thinking level is PiG's own at open; set, it is also what PiG's
 // thinkingLevelForModelSwitch picks, which otherwise carries over the level
-// the old model clamped (PiG v0.8.0; recheck on a bump). Session.setModel
+// the old model clamped (PiG v0.9.0; recheck on a bump). Session.setModel
 // reapplies the level the session was opened with or last given by SetEffort.
 // "steeringMode":"all" is what Session.Send's mode-line bookkeeping rests on:
 // everything handed over at a turn boundary is in the session before the next
-// boundary (PiG v0.8.0; recheck on a bump).
-const pigSettings = `{"retry":{"enabled":true},"compaction":{"enabled":true},"cacheWarming":"off","defaultThinkingLevel":"medium","steeringMode":"all","enableInstallTelemetry":false}`
+// boundary (PiG v0.9.0; recheck on a bump).
+const pigSettings = `{"retry":{"enabled":true},"compaction":{"enabled":true},"cacheWarming":"off","defaultThinkingLevel":"medium","steeringMode":"all"}`
 
 type Options struct {
 	// Home is Kopi's home; PiG's own home is pinned beneath it.
@@ -54,7 +53,7 @@ type Runtime struct {
 	// that join after an open. PiG fixes the tools a session is created with;
 	// a refresh re-admits those and reads an extension's registrations again,
 	// so the registrations are the only tools that can change
-	// (PiG v0.8.0 coding/session_tool_registry.go refresh; recheck on a bump).
+	// (PiG v0.9.0 coding/session_tool_registry.go refresh; recheck on a bump).
 	// It holds tool registrations only: no handlers, commands or flags.
 	joining          extension.Extension
 	installationFile string
@@ -91,7 +90,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	var s coding.Settings
 	if err := json.Unmarshal([]byte(pigSettings), &s); err != nil {
-		return nil, fmt.Errorf("failed to decode pig settings: %w", err)
+		return nil, fmt.Errorf("failed to decode runtime settings: %w", err)
 	}
 	// RefreshOnCreate and AllowModelNetwork stay unset: creating the runtime
 	// only restores the stored catalog and never reaches the network.
@@ -105,7 +104,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		CatalogBaseURL: opts.catalogURL,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create pig model runtime: %w", err)
+		return nil, fmt.Errorf("failed to create the model runtime: %w", err)
 	}
 	svcs, err := coding.CreateAgentSessionServices(coding.CreateAgentSessionServicesOptions{
 		CWD:             opts.CWD,
@@ -116,7 +115,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	})
 	if err != nil {
 		models.Close()
-		return nil, fmt.Errorf("failed to create pig services: %w", err)
+		return nil, fmt.Errorf("failed to create the runtime services: %w", err)
 	}
 	joining := extension.Extension{Name: "kopi", Path: "<kopi>"}
 	// The runner PiG builds keeps a copy, which shares this registry.
@@ -125,7 +124,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	if err != nil {
 		svcs.Close()
 		models.Close()
-		return nil, fmt.Errorf("failed to create pig runtime: %w", err)
+		return nil, fmt.Errorf("failed to create the runtime: %w", err)
 	}
 	// The browser's own output would land in the terminal mid-prompt.
 	browser.Stdout, browser.Stderr = io.Discard, io.Discard
@@ -295,11 +294,13 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 		}
 	}
 	sections := promptSections(o.SystemPrompt)
-	// InitialActiveToolNames must be set too: nil falls back to PiG's
-	// read/bash/edit/write defaults. An explicit Model also stops a resumed
-	// session from restoring the model it was saved with. The same holds for
-	// ThinkingLevel, and PiG restores the saved level when it is empty, so
-	// DefaultEffort is sent as medium.
+	// PiG reads InitialActiveToolNames only when it builds its own tools, which
+	// SkipBuiltinTools turns off (PiG v0.9.0 coding/session_tool_registry.go
+	// createSessionToolRegistry; recheck on a bump); it is set so that a nil
+	// never selects PiG's read/bash/edit/write defaults. An explicit Model
+	// stops a resumed session from restoring the model it was saved with. The
+	// same holds for ThinkingLevel, and PiG restores the saved level when it is
+	// empty, so DefaultEffort is sent as medium.
 	level := cmp.Or(o.Effort.thinkingLevel(), MediumEffort.thinkingLevel())
 	start := coding.SessionStartOptions{
 		Model:                  model,
@@ -314,16 +315,15 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 	}
 	if o.Parent != nil {
 		// PiG lists, resumes and continues only the *.jsonl files directly in a
-		// session directory, so a transcript in a subdirectory is never listed,
-		// and PiG's public API cannot record a parent on a new session: the
-		// directory is the link.
-		parentFile := o.Parent.inner.Path()
-		start.SessionDir = filepath.Join(filepath.Dir(parentFile), o.Parent.ID())
+		// session directory, so a transcript in a subdirectory is never listed:
+		// the directory is the link.
+		start.SessionDir = filepath.Join(o.Parent.inner.SessionManager().GetSessionDir(), o.Parent.ID())
 	}
 	var sess *coding.Session
+	var own *coding.Runtime
 	switch {
 	case o.Parent != nil:
-		sess, err = r.newChild(start)
+		sess, own, err = r.newChild(start)
 	case o.ResumeID != "":
 		sess, err = r.rt.Resume(o.ResumeID, start)
 	case o.Continue:
@@ -334,11 +334,13 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 	if err != nil {
 		return nil, fmt.Errorf("failed to open session: %w", reword(err))
 	}
-	// With SkipBuiltinTools PiG activates every ExtraTool whatever
-	// InitialActiveToolNames says, and a resumed session restores the tools
-	// its transcript last declared, so deferred tools are deactivated here.
+	// PiG activates every ExtraTool whatever InitialActiveToolNames says, and a
+	// child's deferred tools are ExtraTools, so they are deactivated here. A
+	// root's are registrations of the runtime's extension, which do not start
+	// active (PiG v0.9.0 coding/session_loadout.go ExtensionToolStartsActive;
+	// recheck on a bump).
 	sess.SetActiveToolsByName(names)
-	s := &Session{inner: sess, gate: gate, parts: slices.Clone(o.SystemPrompt)}
+	s := &Session{inner: sess, own: own, gate: gate, parts: slices.Clone(o.SystemPrompt)}
 	if o.Parent == nil {
 		s.joining = &r.joining
 	}
@@ -493,30 +495,23 @@ func (r *Runtime) SetModel(ctx context.Context, s *Session, ref string) error {
 	return nil
 }
 
-// newChild starts a new session that has an extension runner of its own.
-// Runtime.New would hand it the runtime's single extension runner, which every
-// session started through the runtime rebinds in NewSession; that write races
-// with the reads of other live sessions' tool calls, and leaves the runner
-// bound to the newest session. NewSession with a nil Runner builds a private
-// one, and the explicit NoResources keeps it from discovering resources.
-func (r *Runtime) newChild(start coding.SessionStartOptions) (*coding.Session, error) {
-	manager, err := coding.SessionManagerFor(r.svcs, start)
+// newChild starts a new session on a PiG runtime of its own over the shared
+// services, so it has an extension runner of its own. r.rt would hand it the
+// runtime's single extension runner, which every session started through the
+// runtime rebinds in NewSession; that write races with the reads of other
+// live sessions' tool calls, and leaves the runner bound to the newest
+// session. PiG leaves a runtime's runner to the runtime, so the returned
+// runtime is closed after the session.
+func (r *Runtime) newChild(start coding.SessionStartOptions) (*coding.Session, *coding.Runtime, error) {
+	rt, err := coding.NewRuntime(coding.RuntimeOptions{Services: r.svcs})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return coding.NewSession(r.svcs, coding.SessionOptions{
-		SessionManager:         manager,
-		Model:                  start.Model,
-		ThinkingLevel:          start.ThinkingLevel,
-		SystemPromptSections:   start.SystemPromptSections,
-		ResourceLoader:         start.ResourceLoader,
-		Tools:                  start.ExtraTools,
-		AllowedTools:           start.AllowedTools,
-		InitialActiveToolNames: start.InitialActiveToolNames,
-		SkipBuiltinTools:       start.SkipBuiltinTools,
-		BeforeToolCall:         start.BeforeToolCall,
-		Transport:              ai.Transport(r.svcs.Settings().Transport),
-	})
+	sess, err := rt.New(start)
+	if err != nil {
+		return nil, nil, errors.Join(err, rt.Close())
+	}
+	return sess, rt, nil
 }
 
 // usableModel returns the model ref ("provider/id") names once its provider
@@ -585,7 +580,7 @@ func (r *Runtime) Close() {
 	// The refresh must have returned before the runtime it calls is closed.
 	// Closing the model runtime then joins a refresh's store and credential
 	// writes, but not a login or a request's own credential callbacks
-	// (PiG v0.8.0 ai Models.Drain; recheck on a bump).
+	// (PiG v0.9.0 ai Models.Drain; recheck on a bump).
 	r.refreshMu.Lock()
 	if r.stopRefresh != nil {
 		// Under refreshMu, so refreshLateLocked starts nothing after it.
@@ -594,7 +589,7 @@ func (r *Runtime) Close() {
 	r.refreshMu.Unlock()
 	r.refreshes.Wait()
 	if err := r.rt.Close(); err != nil {
-		slog.Warn("failed to close pig runtime", "error", err)
+		slog.Warn("failed to close the runtime", "error", err)
 	}
 	r.svcs.Close()
 	// svcs does not close a model runtime it was handed.

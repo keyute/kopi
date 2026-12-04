@@ -22,7 +22,7 @@ const abortedCall = "Operation aborted"
 // toolEnd builds a ToolEnd from a PiG result, live or stored. A call PiG
 // aborted before it ran is marked interrupted, as a cancelled call is.
 func toolEnd(callID, name string, content []ai.ToolResultMessageContent, isError bool, details any) event.ToolEnd {
-	end := event.ToolEnd{CallID: callID, Name: name, Output: toolResultContentText(content), IsError: isError}
+	end := event.ToolEnd{CallID: callID, Name: name, Output: ai.ContentText(content), IsError: isError}
 	var marker struct {
 		Interrupted bool `json:"kopiInterrupted"`
 	}
@@ -54,7 +54,7 @@ func translate(ev agent.AgentEvent) (event.Event, bool) {
 		if at, ok := ev.PartialResult.Details.(time.Time); ok {
 			return event.ToolBegan{CallID: ev.ToolCallID, At: at}, true
 		}
-		return event.ToolOutput{CallID: ev.ToolCallID, Text: toolResultContentText(ev.PartialResult.Content)}, true
+		return event.ToolOutput{CallID: ev.ToolCallID, Text: ai.ContentText(ev.PartialResult.Content)}, true
 	case agent.ToolExecutionEndEvent:
 		return toolEnd(ev.ToolCallID, ev.ToolName, ev.Result.Content, ev.IsError, ev.Result.Details), true
 	case agent.AutoRetryStartEvent:
@@ -159,14 +159,4 @@ func compactJSON(raw json.RawMessage) string {
 		return string(raw)
 	}
 	return b.String()
-}
-
-func toolResultContentText(content []ai.ToolResultMessageContent) string {
-	var parts []string
-	for _, c := range content {
-		if text, ok := c.(ai.TextContent); ok {
-			parts = append(parts, text.Text)
-		}
-	}
-	return strings.Join(parts, "\n")
 }

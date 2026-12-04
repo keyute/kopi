@@ -34,7 +34,7 @@
 - Print mode waits at most 10 seconds; a server not connected by then is left out.
 - A failed or timed-out server is reported (stderr in print mode) and its tools are absent for the run.
 - Server instructions join the system prompt, at most 2 KB each.
-- Results are text, capped like other tool output; a longer one is [saved to a file](tools.md#saved-output). Images and other content show as placeholders.
+- Results are text, capped like other tool output; a longer one is [saved to a file](tools.md#saved-output). A resource link shows as its URI, title, type, size and description, and a text-typed binary resource as its text; images and other content show as placeholders.
 
 ## Tool names
 

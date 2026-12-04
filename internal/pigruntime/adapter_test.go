@@ -127,7 +127,7 @@ func TestToolResultKeepsOversizedImageForPiGToResize(t *testing.T) {
 
 	res, err := (agentTool{tool: probe, gate: gate}).Execute(t.Context(), "call-1", args, func(agent.AgentToolResult) {})
 	require.NoError(t, err)
-	require.False(t, res.IsError, toolResultContentText(res.Content))
+	require.False(t, res.IsError, ai.ContentText(res.Content))
 	require.Len(t, res.Content, 2)
 	assert.Equal(t, ai.TextContent{Text: "wide image"}, res.Content[0])
 	img, ok := res.Content[1].(ai.ImageContent)
@@ -211,7 +211,7 @@ func TestExecuteRefusesCallRevokedAfterBefore(t *testing.T) {
 	res, err := agentTool{tool: execTool(&ran), gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), func(agent.AgentToolResult) {})
 	require.NoError(t, err)
 	assert.True(t, res.IsError)
-	assert.Contains(t, toolResultContentText(res.Content), policy.ErrRevoked.Error())
+	assert.Contains(t, ai.ContentText(res.Content), policy.ErrRevoked.Error())
 	assert.Zero(t, ran.Load())
 }
 
@@ -235,7 +235,7 @@ func TestExecutePassesTheAdmittedModeToTheTool(t *testing.T) {
 
 		res, err := agentTool{tool: exec, gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), func(agent.AgentToolResult) {})
 		require.NoError(t, err)
-		assert.False(t, res.IsError, toolResultContentText(res.Content))
+		assert.False(t, res.IsError, ai.ContentText(res.Content))
 		assert.Equal(t, want, <-got)
 	}
 }
@@ -542,7 +542,7 @@ func TestRealToolsRejectApprovalRetarget(t *testing.T) {
 				result, err := (agentTool{tool: realTool, gate: gate}).Execute(t.Context(), "call", raw, func(agent.AgentToolResult) {})
 				require.NoError(t, err)
 				require.True(t, result.IsError)
-				text := toolResultContentText(result.Content)
+				text := ai.ContentText(result.Content)
 				assert.Contains(t, text, policy.ErrChangedCall.Error())
 				assert.NotContains(t, text, "denied-secret")
 				assert.NotContains(t, text, "denied-filename")
@@ -554,7 +554,7 @@ func TestRealToolsRejectApprovalRetarget(t *testing.T) {
 				assert.ErrorIs(t, gate.Before(t.Context(), "new-call", name, raw), policy.ErrDenied)
 				result, err = (agentTool{tool: realTool, gate: gate}).Execute(t.Context(), "call", raw, func(agent.AgentToolResult) {})
 				require.NoError(t, err)
-				assert.Contains(t, toolResultContentText(result.Content), policy.ErrNoGrant.Error())
+				assert.Contains(t, ai.ContentText(result.Content), policy.ErrNoGrant.Error())
 			})
 		}
 	}
@@ -576,8 +576,8 @@ func TestFailedPreparationConsumesGrant(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "missing"), []byte("now exists"), 0o600))
 	result, err = (agentTool{tool: read, gate: gate}).Execute(t.Context(), "call", raw, func(agent.AgentToolResult) {})
 	require.NoError(t, err)
-	assert.Contains(t, toolResultContentText(result.Content), policy.ErrNoGrant.Error())
-	assert.NotContains(t, toolResultContentText(result.Content), "now exists")
+	assert.Contains(t, ai.ContentText(result.Content), policy.ErrNoGrant.Error())
+	assert.NotContains(t, ai.ContentText(result.Content), "now exists")
 }
 
 func TestSessionMCPAdmission(t *testing.T) {
@@ -714,11 +714,11 @@ func TestExecuteStreamsOutputAfterTheMark(t *testing.T) {
 	var u updates
 	res, err := agentTool{tool: streaming, gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), u.send)
 	require.NoError(t, err)
-	assert.Equal(t, "done", toolResultContentText(res.Content))
+	assert.Equal(t, "done", ai.ContentText(res.Content))
 	require.Len(t, u.got, 3)
 	assert.IsType(t, time.Time{}, u.got[0].Details)
-	assert.Equal(t, "one", toolResultContentText(u.got[1].Content))
-	assert.Equal(t, "one\ntwo", toolResultContentText(u.got[2].Content))
+	assert.Equal(t, "one", ai.ContentText(u.got[1].Content))
+	assert.Equal(t, "one\ntwo", ai.ContentText(u.got[2].Content))
 }
 
 func TestExecuteNilUpdate(t *testing.T) {
@@ -754,12 +754,12 @@ func TestExecuteNilUpdate(t *testing.T) {
 				res, err := run()
 				require.NoError(t, err)
 				require.False(t, res.IsError)
-				assert.Equal(t, execOutput, toolResultContentText(res.Content))
+				assert.Equal(t, execOutput, ai.ContentText(res.Content))
 				assert.Equal(t, int32(1), ran.Load())
 				res, err = run()
 				require.NoError(t, err)
 				assert.True(t, res.IsError)
-				assert.Contains(t, toolResultContentText(res.Content), policy.ErrNoGrant.Error())
+				assert.Contains(t, ai.ContentText(res.Content), policy.ErrNoGrant.Error())
 				assert.Equal(t, int32(1), ran.Load())
 			})
 		}
@@ -854,7 +854,7 @@ func TestBashCancellationDetailsLiveAndRestored(t *testing.T) {
 	gate := policy.NewGate(policy.NewAuthority(), nil, nil, nil, nil)
 	result := (agentTool{tool: bash, gate: gate}).run(t.Context(), "c1", nil, nil)
 	require.True(t, result.IsError)
-	assert.Equal(t, printed+"\ncontext canceled", toolResultContentText(result.Content))
+	assert.Equal(t, printed+"\ncontext canceled", ai.ContentText(result.Content))
 	live, ok := translate(agent.ToolExecutionEndEvent{ToolCallID: "c1", ToolName: "Bash", Result: result, IsError: true})
 	require.True(t, ok)
 	assert.Equal(t, event.EndInterrupted, live.(event.ToolEnd).Kind)

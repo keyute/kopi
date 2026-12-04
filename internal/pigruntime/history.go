@@ -263,15 +263,9 @@ func storedTurnEnd(m *agent.AssistantMessage) (event.TurnEnd, bool) {
 func userText(content ai.UserContent) string {
 	switch c := content.(type) {
 	case ai.UserText:
-		return string(c)
+		return ai.ContentText(c)
 	case ai.UserContentBlocks:
-		var parts []string
-		for _, b := range c {
-			if text, ok := b.(ai.TextContent); ok {
-				parts = append(parts, text.Text)
-			}
-		}
-		return strings.Join(parts, "\n")
+		return ai.ContentText(c)
 	}
 	return ""
 }

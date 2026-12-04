@@ -27,6 +27,7 @@
 - List sessions with `Runtime.Sessions` and observe a session with `Subscribe`. Never call `Session.ListSessions` (it resolves PiG's default agent dir, not the runtime's) or `Session.Events` (an undrained channel stalls the agent loop).
 - A workaround for PiG behaviour lives in `internal/pigruntime` with a comment naming that behaviour. Recheck them when PiG is bumped.
 - `internal/pigruntime`'s exported API is stated in Kopi's terms; nothing exported may exist only because of how PiG works internally.
+- What a person reads is Kopi's: the name a sign-in shows where PiG takes one, and PiG's messages that name its own commands, reworded in `reword.go`. What a provider reads (user agent, `originator`, attribution headers) is PiG's; no code changes it.
 
 ## Authority
 

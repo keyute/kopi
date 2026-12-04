@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MichaelKinsy/PiG/agent"
 	"github.com/MichaelKinsy/PiG/ai"
 )
 
@@ -209,7 +210,7 @@ func (s *Session) cacheExpires(model *ai.Model, messages []usageMessage) time.Ti
 	var tier string
 	for i := len(messages) - 1; i >= 0; i-- {
 		m := &messages[i]
-		if m.Usage == nil || m.Usage.Input+m.Usage.CacheRead+m.Usage.CacheWrite == 0 {
+		if m.Usage == nil || agent.CalculatePromptTokens(*m.Usage) == 0 {
 			continue
 		}
 		if last == nil {

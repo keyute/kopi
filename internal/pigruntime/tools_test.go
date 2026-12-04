@@ -168,9 +168,13 @@ func TestRankTools(t *testing.T) {
 		{Name: "Read", Description: "Read a file from the workspace."},
 		{Name: "Grep", Description: "Search file contents with a regular expression."},
 		{Name: "WebFetch", Description: "Fetch a URL over HTTP."},
+		{Name: "Post", Description: "Post a message.", Parameters: map[string]any{
+			"type": "object", "properties": map[string]any{"channel": map[string]any{"type": "string"}},
+		}},
 	}
 	assert.Equal(t, "Grep", RankTools("Grep", tools, 3)[0])
 	assert.Equal(t, []string{"Grep"}, RankTools("regular", tools, 3))
+	assert.Equal(t, []string{"Post"}, RankTools("channel", tools, 3))
 	assert.Len(t, RankTools("file", tools, 1), 1)
 	assert.Empty(t, RankTools("zebra", tools, 3))
 }
@@ -501,7 +505,7 @@ func TestToolAddedToAResumedSessionIsNotCallableUntilLoadedAgain(t *testing.T) {
 
 	// A new process has a runtime whose extension holds no tool yet. PiG keeps
 	// the tools a transcript last declared pending until they are registered
-	// (PiG v0.8.0 coding/session_tools.go restoreToolsFromTranscript).
+	// (PiG v0.9.0 coding/session_tools.go restoreToolsFromTranscript).
 	r, faux = newTestRuntime(t, sb)
 	resumed := open(r, sess.ID())
 	t.Cleanup(func() { assert.NoError(t, resumed.Close(context.Background())) })

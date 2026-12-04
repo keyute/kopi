@@ -20,10 +20,10 @@ github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2 h1:XFJZFWESIWlUEHHjzBuv8R
 github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2/go.mod h1:BHWO8lJzttJLqwuV8Rb1B3OG2OSzLbssZDI1FRg2eAA=
 github.com/MakeNowJust/heredoc v1.0.0 h1:cXCdzVdstXyiTqTvfqk9SDHpKNjxuom+DOlyEeQ4pzQ=
 github.com/MakeNowJust/heredoc v1.0.0/go.mod h1:mG5amYoWBHf8vpLOuehzbGGw0EHxpZZ6lCpQ4fNJ8LE=
-github.com/MichaelKinsy/PiG v0.8.0 h1:IuCSRYg4Xns9RbF1xnr2Zx8jWPRv4fxOXpjKTQrGI7g=
-github.com/MichaelKinsy/PiG v0.8.0/go.mod h1:KVUMlTl7dMsIaf629x3SVT5yTF6c69/HcNbEhhACM20=
-github.com/MichaelKinsy/PiG/extensions/sdk v0.8.0 h1:PW4zHHH0TBNvvhYxaBThbZpDU2fj86M1bdtVCTNCQe4=
-github.com/MichaelKinsy/PiG/extensions/sdk v0.8.0/go.mod h1:4j0XhCW0EPOBWvqYE7XKjTvIAahI7K1VyyW3KpjTKj8=
+github.com/MichaelKinsy/PiG v0.9.0 h1:WUg8gMNFtAGWSHf/RLKVkD/pR2RmeR/wpUbLWdJdB+I=
+github.com/MichaelKinsy/PiG v0.9.0/go.mod h1:bFRS5JmQbfT+E1QlUTwYvNfzqIn7Zdqu1nQscz7qLgs=
+github.com/MichaelKinsy/PiG/extensions/sdk v0.9.0 h1:er2DGR+cG5wzLt4jeLPtj7RuAo91WHr01zeWkzFbHg8=
+github.com/MichaelKinsy/PiG/extensions/sdk v0.9.0/go.mod h1:4j0XhCW0EPOBWvqYE7XKjTvIAahI7K1VyyW3KpjTKj8=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/alecthomas/assert/v2 v2.11.0 h1:2Q9r3ki8+JYXvGsDyBXwH3LcJ+WK5D0gc5E8vS6K3D0=
