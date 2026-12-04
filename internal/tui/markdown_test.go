@@ -865,3 +865,69 @@ func TestMarkdownTableSpans(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownMermaid(t *testing.T) {
+	const sequence = "```mermaid\nsequenceDiagram\n  Alice->>Bob: Hi\n```"
+	const er = "```mermaid\nerDiagram\n  CUSTOMER ||--o{ ORDER : places\n```"
+	const flow = "```mermaid\ngraph LR\n  A --> B;\n```"
+	drawn := strings.Join(renderMarkdown(sequence, 80), "\n")
+	assert.Contains(t, drawn, "│ Alice │")
+	assert.Contains(t, drawn, "│ Bob │")
+	assert.NotContains(t, drawn, "->>")
+	assert.Contains(t, strings.Join(renderMarkdown(er, 80), "\n"), "│ CUSTOMER │")
+
+	source := []string{"sequenceDiagram", "  Alice->>Bob: Hi"}
+	assert.Equal(t, source, renderMarkdown(strings.TrimSuffix(sequence, "\n```"), 80), "an open fence shows its source")
+	assert.Equal(t, []string{"graph LR", "  A --> B;"}, renderMarkdown(flow, 80), "a flowchart shows its source")
+	assert.Equal(t, []string{"classDiagram", "  A <|-- B"}, renderMarkdown("```mermaid\nclassDiagram\n  A <|-- B\n```", 80), "a type it cannot draw shows its source")
+	narrow := renderMarkdown(sequence, 16)
+	assert.Equal(t, "sequenceDiagram", narrow[0], "a diagram wider than the width shows its source")
+	assert.NotContains(t, strings.Join(narrow, ""), "│")
+
+	for _, c := range []struct{ open, closed string }{
+		{"> ```mermaid\n> sequenceDiagram\n> Alice->>Bob: Hi\n> ", "> ```mermaid\n> sequenceDiagram\n> Alice->>Bob: Hi\n> ```"},
+		{"- ```mermaid\n  sequenceDiagram\n  Alice->>Bob: Hi\n  ", "- ```mermaid\n  sequenceDiagram\n  Alice->>Bob: Hi\n  ```"},
+	} {
+		shown := strings.Join(renderMarkdown(c.open, 80), "\n")
+		assert.Contains(t, shown, "Alice->>Bob: Hi", "an open fence in a container shows its source: %q", c.open)
+		assert.NotContains(t, shown, "│ Alice │", "%q", c.open)
+		assert.Contains(t, strings.Join(renderMarkdown(c.closed, 80), "\n"), "│ Alice │", "%q", c.closed)
+	}
+
+	for width := 1; width <= 120; width++ {
+		for _, row := range renderMarkdown(sequence+"\n\n"+er, width) {
+			assert.LessOrEqual(t, lipgloss.Width(row), width, "width %d", width)
+		}
+	}
+}
+
+func TestMarkdownMermaidStreamingEndsLikeWholeRender(t *testing.T) {
+	const doc = "Here:\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: Hi\n```\n\nDone."
+	md := newMarkdown(80, mocha())
+	var got []line
+	// A prefix ending at a line break is the fence open with the same HTML as
+	// the closed one, so one growth step is only the closing fence.
+	for end := range len(doc) {
+		if doc[end] == '\n' {
+			md.rows("k", doc[:end+1])
+		}
+	}
+	got = md.rows("k", doc)
+	want := newMarkdown(80, mocha()).rows("k", doc)
+
+	assert.Equal(t, want, got)
+	assert.Contains(t, strings.Join(stripped(texts(got)), "\n"), "│ Alice │")
+}
+
+func TestMarkdownMermaidSelectionCopiesTheDrawing(t *testing.T) {
+	rows := newMarkdown(80, mocha()).rows("k", "```mermaid\nsequenceDiagram\n  Alice->>Bob: Hi\n```")
+	copied := selection{point{0, 0}, point{len(rows), 0}}.text(rows)
+
+	assert.Contains(t, copied, "│ Alice │")
+	assert.Contains(t, copied, "│ Bob │")
+	for _, r := range rows {
+		require.Len(t, r.spans, 1)
+		assert.Equal(t, span{to: lipgloss.Width(r.text), join: joinLine}, r.spans[0])
+		assert.Equal(t, strings.TrimRight(ansi.Strip(r.text), " "), ansi.Strip(r.text), "no padding on the right")
+	}
+}
