@@ -12,7 +12,7 @@ import (
 // pinned under Kopi home rather than left to fall back to ~/.pig or ~/.pi.
 func isolate(kopiHome, agentDir string) error {
 	if !filepath.IsAbs(kopiHome) || !filepath.IsAbs(agentDir) {
-		return fmt.Errorf("failed to isolate pig: home %q and agent dir %q must be absolute", kopiHome, agentDir)
+		return fmt.Errorf("failed to isolate the runtime: home %q and agent dir %q must be absolute", kopiHome, agentDir)
 	}
 	set := map[string]string{
 		"PIG_CODING_AGENT_DIR": agentDir,

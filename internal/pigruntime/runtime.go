@@ -90,7 +90,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	var s coding.Settings
 	if err := json.Unmarshal([]byte(pigSettings), &s); err != nil {
-		return nil, fmt.Errorf("failed to decode pig settings: %w", err)
+		return nil, fmt.Errorf("failed to decode runtime settings: %w", err)
 	}
 	// RefreshOnCreate and AllowModelNetwork stay unset: creating the runtime
 	// only restores the stored catalog and never reaches the network.
@@ -104,7 +104,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		CatalogBaseURL: opts.catalogURL,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create pig model runtime: %w", err)
+		return nil, fmt.Errorf("failed to create the model runtime: %w", err)
 	}
 	svcs, err := coding.CreateAgentSessionServices(coding.CreateAgentSessionServicesOptions{
 		CWD:             opts.CWD,
@@ -115,7 +115,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	})
 	if err != nil {
 		models.Close()
-		return nil, fmt.Errorf("failed to create pig services: %w", err)
+		return nil, fmt.Errorf("failed to create the runtime services: %w", err)
 	}
 	joining := extension.Extension{Name: "kopi", Path: "<kopi>"}
 	// The runner PiG builds keeps a copy, which shares this registry.
@@ -124,7 +124,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	if err != nil {
 		svcs.Close()
 		models.Close()
-		return nil, fmt.Errorf("failed to create pig runtime: %w", err)
+		return nil, fmt.Errorf("failed to create the runtime: %w", err)
 	}
 	// The browser's own output would land in the terminal mid-prompt.
 	browser.Stdout, browser.Stderr = io.Discard, io.Discard
@@ -589,7 +589,7 @@ func (r *Runtime) Close() {
 	r.refreshMu.Unlock()
 	r.refreshes.Wait()
 	if err := r.rt.Close(); err != nil {
-		slog.Warn("failed to close pig runtime", "error", err)
+		slog.Warn("failed to close the runtime", "error", err)
 	}
 	r.svcs.Close()
 	// svcs does not close a model runtime it was handed.

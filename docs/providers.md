@@ -41,8 +41,9 @@
 ## Identity
 
 - After an `anthropic` sign-in Kopi notes that Anthropic bills third-party tools as per-token extra usage, not from Claude plan limits.
-- Sign-in names the app `Kopi` to OpenAI's Sign in with ChatGPT (`openai`, which also gets `installation_id`) and `kopi` to other sign-ins that take a name.
-- Still PiG's: the browser sign-in's return page (pi's logo), the `radius` sign-in URL (`pi-gateway` on `radius.pi.dev`) and xAI's `referrer: pig`.
+- Sign-in names the app `Kopi` to OpenAI's Sign in with ChatGPT (`openai`, which also gets `installation_id`), and `kopi` as the `openai-codex` sign-in's `originator`.
+- These sign-ins use a client ID PiG ships and take no name, so the provider's screen names the app it holds that ID for: `anthropic`, `github-copilot`, `kimi-coding`, `meta`, `xai` (also `referrer: pig`) and `radius` (`pi-gateway` on `radius.pi.dev`).
+- The browser sign-in's return page is PiG's, with pi's logo.
 
 ## Plan limits
 
