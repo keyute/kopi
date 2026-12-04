@@ -43,8 +43,11 @@ type rule struct {
 	name   string
 	except bool
 	// patterns are slash-separated absolute globs; nil for a bare rule, which
-	// matches every call of its tool.
+	// matches every call of its tool, and for a command rule.
 	patterns []string
+	// command is the pattern of a rule on a tool that runs a command; nil for
+	// every other rule.
+	command *regexp.Regexp
 	// spec is the path as written, which SetDirs extends to added directories;
 	// extra holds those patterns. Only extra changes after NewRules.
 	spec  string
@@ -83,7 +86,8 @@ const (
 	effectDeny
 )
 
-// ValidateRule checks only the syntax of s, not that its tool exists.
+// ValidateRule checks only the syntax of s, not that its tool exists or that its
+// path is a valid glob.
 func ValidateRule(s string) error {
 	_, _, _, err := parseRule(s)
 	return err
@@ -122,9 +126,6 @@ func parseRule(s string) (name, spec string, except bool, err error) {
 	if spec == "" {
 		return "", "", false, fmt.Errorf("rule %q: empty path: %w", s, ErrInvalidRule)
 	}
-	if !doublestar.ValidatePattern(spec) {
-		return "", "", false, fmt.Errorf("rule %q: invalid glob: %w", s, ErrInvalidRule)
-	}
 	return name, spec, except, nil
 }
 
@@ -146,8 +147,9 @@ func balanced(s string) bool {
 
 // NewRules parses every source's rules; a rule name must be *, one of tools or
 // start with MCPPrefix, whose server may be absent in this run, and a rule with
-// a path must name * or a tool that acts on a path. Workspace and home must be
-// absolute.
+// a path must name * or a tool that acts on a path, and be a valid glob, or
+// name a tool that runs a command, and then it is a command pattern. Workspace
+// and home must be absolute.
 func NewRules(workspace, home string, tools map[string]ToolSpec, sources ...Source) (*Rules, error) {
 	for _, d := range []struct{ name, dir string }{{"workspace", workspace}, {"home", home}} {
 		if _, err := filepath.EvalSymlinks(d.dir); err != nil {
@@ -170,17 +172,26 @@ func NewRules(workspace, home string, tools map[string]ToolSpec, sources ...Sour
 				if err != nil {
 					return nil, fmt.Errorf("%s: %w", src.Name, err)
 				}
+				isCommand := false
 				if name != "*" && !strings.HasPrefix(name, MCPPrefix) {
 					ts, ok := tools[name]
 					if !ok {
 						return nil, fmt.Errorf("%s: rule %q: unknown tool %q: %w", src.Name, text, name, ErrInvalidRule)
 					}
-					if ts.Target == nil && spec != "" {
+					if ts.Target == nil && ts.Command == nil && spec != "" {
 						return nil, fmt.Errorf("%s: rule %q: tool %q takes no path: %w", src.Name, text, name, ErrInvalidRule)
 					}
+					isCommand = ts.Command != nil
 				}
 				ru := rule{text: text, name: name, except: except}
-				if spec != "" {
+				switch {
+				case spec == "":
+				case isCommand:
+					ru.command = compileCommand(spec)
+				default:
+					if !doublestar.ValidatePattern(spec) {
+						return nil, fmt.Errorf("%s: rule %q: invalid glob: %w", src.Name, text, ErrInvalidRule)
+					}
 					ru.patterns, ru.spec = forms(expand(spec, ws, hm)), spec
 				}
 				*l.out = append(*l.out, ru)
@@ -366,7 +377,7 @@ func (r *Rules) Removes(tool string) bool {
 			if !nameMatches(ru.name, tool) {
 				continue
 			}
-			bare = bare || (!ru.except && ru.patterns == nil)
+			bare = bare || (!ru.except && ru.patterns == nil && ru.command == nil)
 			exempt = exempt || ru.except
 		}
 		if bare && !exempt {
@@ -376,9 +387,21 @@ func (r *Rules) Removes(tool string) bool {
 	return false
 }
 
+// call is what rules judge: the path a call acts on, nil for a call on no
+// path, and the command it runs, nil for a call that runs none.
+type call struct {
+	target *Target
+	script *script
+}
+
 // decide returns the strongest effect any source's rules have on the call,
-// with the matching rule's text and source. t is nil for a call on no path.
-func (r *Rules) decide(tool string, t *Target) (eff effect, text, src string) {
+// with the matching rule's text and source. t is nil for a call on no path and
+// command is "" for a call that runs none.
+func (r *Rules) decide(tool string, t *Target, command string) (eff effect, text, src string) {
+	c := &call{target: t}
+	if command != "" {
+		c.script = parseScript(command)
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, l := range []struct {
@@ -399,12 +422,56 @@ func (r *Rules) decide(tool string, t *Target) (eff effect, text, src string) {
 			}
 		}
 		for _, s := range r.sources {
-			if text, ok := r.listMatches(l.rules(s), tool, t, l.tightening); ok {
+			if text, ok := r.listMatches(l.rules(s), tool, c, l.tightening); ok {
 				return l.eff, text, s.name
+			}
+		}
+		if l.eff == effectAllow {
+			if text, src, ok := r.commandAllowed(tool, c); ok {
+				return l.eff, text, src
 			}
 		}
 	}
 	return effectNone, "", ""
+}
+
+// commandAllowed reports whether every simple command of the call is matched by
+// a command rule in some source's allow list, in which no exception matches the
+// call. It returns the first command's rule and source.
+func (r *Rules) commandAllowed(tool string, c *call) (text, src string, ok bool) {
+	if c.script == nil {
+		return "", "", false
+	}
+	var sources []source
+	for _, s := range r.sources {
+		if !r.excepted(s.allow, tool, c) {
+			sources = append(sources, s)
+		}
+	}
+	first := true
+	if !c.script.loosens(func(command string) bool {
+		for _, s := range sources {
+			for _, ru := range s.allow {
+				if !ru.except && ru.command != nil && nameMatches(ru.name, tool) && ru.command.MatchString(command) {
+					if first {
+						text, src, first = ru.text, s.name, false
+					}
+					return true
+				}
+			}
+		}
+		return false
+	}) {
+		return "", "", false
+	}
+	return text, src, true
+}
+
+// excepted reports whether an exception in rules matches the call.
+func (r *Rules) excepted(rules []rule, tool string, c *call) bool {
+	return slices.ContainsFunc(rules, func(ru rule) bool {
+		return ru.except && nameMatches(ru.name, tool) && r.matches(ru, c, true)
+	})
 }
 
 // Hides reports whether a search by tool rooted at root leaves t out: a
@@ -428,19 +495,20 @@ func (r *Rules) Hides(tool string, root, t Target) bool {
 }
 
 func (r *Rules) listHides(rules []rule, tool string, root, t Target) bool {
-	_, rootJudged := r.listMatches(rules, tool, &root, true)
+	atRoot, atT := &call{target: &root}, &call{target: &t}
+	_, rootJudged := r.listMatches(rules, tool, atRoot, true)
 	hit := false
 	for _, ru := range rules {
 		if !nameMatches(ru.name, tool) {
 			continue
 		}
 		if ru.except {
-			if r.matches(ru, &t, false) {
+			if r.matches(ru, atT, false) {
 				return false
 			}
 			continue
 		}
-		if ru.patterns != nil && r.matches(ru, &t, true) && (!rootJudged || !r.matches(ru, &root, true)) {
+		if ru.patterns != nil && r.matches(ru, atT, true) && (!rootJudged || !r.matches(ru, atRoot, true)) {
 			hit = true
 		}
 	}
@@ -467,19 +535,23 @@ func (r *Rules) isMCPFile(p string) bool {
 // listMatches reports whether some positive rule in rules matches and no
 // exception does. An exception loosens what its positive rules tighten and
 // vice versa.
-func (r *Rules) listMatches(rules []rule, tool string, t *Target, tightening bool) (string, bool) {
+func (r *Rules) listMatches(rules []rule, tool string, c *call, tightening bool) (string, bool) {
 	text, found := "", false
 	for _, ru := range rules {
 		if !nameMatches(ru.name, tool) {
 			continue
 		}
 		if ru.except {
-			if r.matches(ru, t, !tightening) {
+			if r.matches(ru, c, !tightening) {
 				return "", false
 			}
 			continue
 		}
-		if !found && r.matches(ru, t, tightening) {
+		// An allow list's command rules judge the whole call in commandAllowed.
+		if ru.command != nil && !tightening {
+			continue
+		}
+		if !found && r.matches(ru, c, tightening) {
 			text, found = ru.text, true
 		}
 	}
@@ -495,11 +567,23 @@ func nameMatches(name, tool string) bool {
 
 // matches requires either the lexical or the resolved path to match when the
 // match tightens, and both when it loosens, so a symlink cannot be used to
-// slip past a rule.
-func (r *Rules) matches(ru rule, t *Target, tightening bool) bool {
+// slip past a rule. A command rule matches, when it tightens, if its pattern
+// matches the command or anything in it, and when it loosens, only if the
+// command is nothing but simple commands and the pattern matches every one.
+func (r *Rules) matches(ru rule, c *call, tightening bool) bool {
+	if ru.command != nil {
+		switch {
+		case c.script == nil:
+			return false
+		case tightening:
+			return c.script.tightens(ru.command)
+		}
+		return c.script.loosens(ru.command.MatchString)
+	}
 	if ru.patterns == nil {
 		return true
 	}
+	t := c.target
 	if t == nil {
 		return false
 	}

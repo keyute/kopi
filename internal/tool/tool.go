@@ -16,6 +16,8 @@ type Tool struct {
 	Capability policy.Capability
 	// Target is nil for a tool that acts on no path.
 	Target func(args json.RawMessage) (policy.Target, error)
+	// Command returns the command a call runs; nil for a tool that runs none.
+	Command func(args json.RawMessage) string
 	// Sandboxed reports that the OS confines what the tool's calls can do.
 	Sandboxed bool
 	// Ask makes calls ask by default whatever the capability.
@@ -61,7 +63,7 @@ type Image struct {
 func Specs(tools []Tool) map[string]policy.ToolSpec {
 	specs := make(map[string]policy.ToolSpec, len(tools))
 	for _, t := range tools {
-		specs[t.Name] = policy.ToolSpec{Capability: t.Capability, Target: t.Target, Sandboxed: t.Sandboxed, Ask: t.Ask, PlanSandboxed: t.PlanSandboxed, PlanAdmitted: t.PlanAdmitted, Unsandboxed: t.Unsandboxed}
+		specs[t.Name] = policy.ToolSpec{Capability: t.Capability, Target: t.Target, Command: t.Command, Sandboxed: t.Sandboxed, Ask: t.Ask, PlanSandboxed: t.PlanSandboxed, PlanAdmitted: t.PlanAdmitted, Unsandboxed: t.Unsandboxed}
 	}
 	return specs
 }

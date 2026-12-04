@@ -211,6 +211,62 @@ func TestPlanSandboxedObeysRulesInPlan(t *testing.T) {
 	assert.Empty(t, f.reqs)
 }
 
+// shellArgs is a call of the Shell tool of commandSpec.
+func shellArgs(command string, unsandboxed bool) json.RawMessage {
+	b, _ := json.Marshal(map[string]any{"command": command, "unsandboxed": unsandboxed})
+	return b
+}
+
+// commandSpec is a sandboxed tool that runs a command and may opt out of the sandbox.
+var commandSpec = ToolSpec{
+	Capability: Exec, Sandboxed: true, PlanSandboxed: true, PlanAdmitted: true,
+	Command: func(args json.RawMessage) string {
+		var a struct{ Command string }
+		_ = json.Unmarshal(args, &a)
+		return a.Command
+	},
+	Unsandboxed: func(args json.RawMessage) bool {
+		var a struct{ Unsandboxed bool }
+		_ = json.Unmarshal(args, &a)
+		return a.Unsandboxed
+	},
+}
+
+func TestCommandAllowRuleRunsUnsandboxedCallInPlanWithoutAsking(t *testing.T) {
+	f := &approver{answer: Reject}
+	_, g := sandboxedGate(t, commandSpec, f.approve, Source{Name: "config", Allow: []string{"Shell(git status *)"}})
+	args := shellArgs("git status && git status -s", true)
+	require.NoError(t, g.Before(t.Context(), "c1", "Shell", args))
+	assert.Empty(t, f.reqs)
+	mode, err := g.Admit("c1", "Shell", args, nil)
+	require.NoError(t, err)
+	assert.Equal(t, Plan, mode)
+}
+
+func TestCommandAllowRuleThatDoesNotMatchStillAsks(t *testing.T) {
+	f := &approver{answer: Allow}
+	_, g := sandboxedGate(t, commandSpec, f.approve, Source{Name: "config", Allow: []string{"Shell(git status *)"}})
+	require.NoError(t, g.Before(t.Context(), "c1", "Shell", shellArgs("git status; rm x", true)))
+	require.NoError(t, g.Before(t.Context(), "c2", "Shell", shellArgs("git status > f", true)))
+	require.Len(t, f.reqs, 2)
+	assert.Empty(t, f.reqs[0].Rule)
+
+	f.reqs = nil
+	require.NoError(t, g.Before(t.Context(), "c3", "Shell", shellArgs("git status; rm x", false)))
+	assert.Empty(t, f.reqs)
+}
+
+func TestCommandDenyRuleRefusesSandboxedCall(t *testing.T) {
+	f := &approver{answer: Allow}
+	a, g := sandboxedGate(t, commandSpec, f.approve, Source{Name: "config", Deny: []string{"Shell(rm *)"}})
+	a.EnterExecute()
+	err := g.Before(t.Context(), "c1", "Shell", shellArgs("echo $(rm -rf x)", false))
+	require.ErrorIs(t, err, ErrDenied)
+	assert.Contains(t, err.Error(), "Shell(rm *) (config)")
+	assert.Empty(t, f.reqs)
+	require.NoError(t, g.Before(t.Context(), "c2", "Shell", shellArgs("ls", false)))
+}
+
 func TestPlanSandboxedGrantIsRevokedOnModeChange(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
