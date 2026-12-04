@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,7 +20,7 @@ import (
 // cancel and interrupt keys and ctx's end return app.TrustCancelled.
 func AskTrust(ctx context.Context, in io.Reader, out io.Writer, opts Options, req app.TrustRequest) (app.TrustChoice, error) {
 	m := newTrustModel(req, opts.Keys, opts.Themes)
-	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler())
+	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(), tea.WithContext(ctx))
 	// Discard already queued input, not establish a render/readiness boundary.
 	// Keys arriving during Bubble Tea startup can still be accepted before the
 	// first draw; that timing limitation is accepted.
@@ -28,17 +29,10 @@ func AskTrust(ctx context.Context, in io.Reader, out io.Writer, opts Options, re
 			return app.TrustCancelled, fmt.Errorf("failed to discard typed-ahead input before the trust prompt: %w", err)
 		}
 	}
-	// Started only once Run is certain: Quit blocks until Run reads it.
-	stopped := make(chan struct{})
-	defer close(stopped)
-	go func() {
-		select {
-		case <-stopped:
-		case <-ctx.Done():
-			p.Quit()
-		}
-	}()
 	if _, err := p.Run(); err != nil {
+		if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
+			return app.TrustCancelled, nil
+		}
 		return app.TrustCancelled, fmt.Errorf("failed to run the trust prompt: %w", err)
 	}
 	return m.choice, nil
