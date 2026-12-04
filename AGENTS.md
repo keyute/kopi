@@ -60,15 +60,16 @@
 - The binary owns how Kopi works: mechanics, tool contracts and their limits, model-facing text about Kopi's own tools, the default look, and protection of Kopi's home and of the gate itself. These are constants, not config keys.
 - The binary assumes nothing that differs from one user's machine to the next: no built-in list of paths outside Kopi's home, other tools' stores, credential locations, providers, models or personal rules. The user states those in `config.json`. A shared place outside the project, such as `~/.agents/skills`, is the exception, and Kopi only reads it.
 - What agents share in one format and place is read there, in that format: a project's `AGENTS.md`, `.agents/skills` and `~/.agents/skills`, `.mcp.json` and the `mcpServers` entry shape. Kopi's home holds only what has no shared place, such as the global `AGENTS.md`, or what only Kopi reads. A place is shared when most peers read it. Kopi adds no fields of its own to a shared format; its extras live in `config.json`.
-- A behaviour users reasonably set differently is a `config.json` key with its default in `config.Defaults()`. A flag that overrides a key is a config layer over the file, never a separate code path.
+- A behaviour users reasonably set differently is a `config.json` key with its default in `config.Defaults()`. A flag that overrides a key is a config layer over the file, never a separate code path; a flag that adds to a list key (`--allowed-tools`, `--disallowed-tools`) is one more source after the file's.
 - A setting or grant a main session runs with has one lifetime, set by where its value came from:
   - Config: `config.json` as read at start (defaults, then the file) and a flag that overrides or adds to one of its keys (`--model`, `--mode`, `--allowed-tools`, `--disallowed-tools`). Applies at every session open, new or resumed, whoever starts Kopi.
   - Typed: what the human gives a running Kopi (`/model`, `/effort`, `/add-dir`), or gives at start with a flag that has no key behind it (`--add-dir`). Replaces config until Kopi exits.
   - Authority: what the human grants a session (a mode switched to, the edits grant, `Workflow` made callable by `ultracode`). Ends with that session (see Authority).
-  - Saved: the conversation and what is filed under its id. Never a setting or a grant.
+  - Saved: the conversation and what is filed under its id. It may record a setting or a grant as conversation (a model or effort change, a mode line); none is read back.
 - Nothing crosses: a saved session supplies no setting, a new session inherits no authority, and a command line Kopi gives something else to run (the terminal's resume command) carries only the session and the config flags.
 - A trust decision and a sign-in are filed in Kopi's home on the human's word and outlive the process on purpose; they are none of these.
 - A new flag, command or key is put in one lifetime when it is added.
+- A flag that only picks the session to open or how the process runs (`--resume`, `--continue`, `--print`, `--log-level`) carries no setting and has no lifetime.
 - Add a key only for a setting someone needs to change, never to move mechanics out of the binary.
 - A number in the binary bounds what one call does or returns, or stops a runaway, and is a constant. The exception is a number sized to something outside Kopi (a model's context, a slow server): it becomes a key when someone hits it, not before.
 - When it is unclear which side something is on, check what peer agents build in and follow the majority.
