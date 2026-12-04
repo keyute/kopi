@@ -25,6 +25,9 @@ type ToolSpec struct {
 	Capability Capability
 	// Target is nil for a tool that acts on no path.
 	Target func(args json.RawMessage) (Target, error)
+	// Command returns the command a call runs, for a tool whose rules take a
+	// command pattern; nil for a tool that runs none.
+	Command func(args json.RawMessage) string
 	// Sandboxed reports that the OS confines what a call can do, so in execute
 	// mode a call no rule matches runs without asking.
 	Sandboxed bool
@@ -198,7 +201,11 @@ func (g *Gate) Before(ctx context.Context, callID, tool string, args json.RawMes
 	}
 	req := Request{CallID: callID, Tool: tool, Args: bytes.Clone(args), Mode: mode}
 	wasReviewed := false
-	switch eff, rule, src := g.rules.decide(tool, target); eff {
+	command := ""
+	if spec.Command != nil {
+		command = spec.Command(args)
+	}
+	switch eff, rule, src := g.rules.decide(tool, target, command); eff {
 	case effectDeny:
 		return fmt.Errorf("tool %q is denied by rule %s (%s): %w", tool, rule, src, ErrDenied)
 	case effectAsk:
