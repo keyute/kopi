@@ -174,14 +174,20 @@ func TestASecondBtwCancelsTheFirst(t *testing.T) {
 	wait(t, reached)
 
 	require.NoError(t, h.c.btwCommand(t.Context(), "second"))
-	second := sideAsked(t, side)
 	wait(t, reached)
 	release()
 
+	// The first's cancellation may end before the second is announced.
+	var second event.SideQuestionAsked
 	ended := map[int]event.SideQuestionEnded{}
-	for range 2 {
-		e := nextEnded(t, side)
-		ended[e.ID] = e
+	for range 3 {
+		switch ev := nextSide(t, side).(type) {
+		case event.SideQuestionAsked:
+			second = ev
+		case event.SideQuestionEnded:
+			require.True(t, ev.ID == first.ID || ev.ID == second.ID)
+			ended[ev.ID] = ev
+		}
 	}
 	assert.NotEqual(t, first.ID, second.ID)
 	require.Len(t, ended, 2)
