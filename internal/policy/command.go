@@ -93,7 +93,15 @@ func plain(st *syntax.Stmt) bool {
 	}
 	switch c := st.Cmd.(type) {
 	case *syntax.CallExpr:
-		return len(c.Assigns) == 0 && len(c.Args) > 0 && !slices.ContainsFunc(c.Args, func(w *syntax.Word) bool {
+		if len(c.Assigns) > 0 || len(c.Args) == 0 {
+			return false
+		}
+		// bash starts an assignment at name= and name[ for names the parser does
+		// not take: it counts the bytes the locale calls letters.
+		if name, _ := literalWord(c.Args[0]); name != "" && strings.ContainsAny(name[1:], "=[") {
+			return false
+		}
+		return !slices.ContainsFunc(c.Args, func(w *syntax.Word) bool {
 			_, ok := literalWord(w)
 			return !ok
 		})
