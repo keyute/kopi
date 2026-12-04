@@ -121,14 +121,27 @@ func callText(p *syntax.Printer, call *syntax.CallExpr) string {
 }
 
 // literalWord returns what the shell makes of w when it is a plain word, with
-// no expansion in it: quotes and backslashes removed, nothing else changed.
+// no expansion in it: quotes and backslashes removed, nothing else changed. A
+// word with a $ outside single quotes is never one: the parser and bash differ
+// on where a $ starts an expansion (bash joins it to what follows a
+// backslash-newline) and on what $'…' decodes to.
 func literalWord(w *syntax.Word) (string, bool) {
 	for _, part := range w.Parts {
 		switch p := part.(type) {
-		case *syntax.Lit, *syntax.SglQuoted:
+		case *syntax.Lit:
+			if strings.Contains(p.Value, "$") {
+				return "", false
+			}
+		case *syntax.SglQuoted:
+			if p.Dollar {
+				return "", false
+			}
 		case *syntax.DblQuoted:
+			if p.Dollar {
+				return "", false
+			}
 			for _, in := range p.Parts {
-				if _, ok := in.(*syntax.Lit); !ok {
+				if lit, ok := in.(*syntax.Lit); !ok || strings.Contains(lit.Value, "$") {
 					return "", false
 				}
 			}
@@ -136,7 +149,8 @@ func literalWord(w *syntax.Word) (string, bool) {
 			return "", false
 		}
 	}
-	// A nil config expands no tilde and no glob.
+	// A nil config expands no glob and no ~; ~name reads as that user's home
+	// directory, as bash expands it.
 	v, err := shexpand.Literal(nil, w)
 	return v, err == nil
 }
