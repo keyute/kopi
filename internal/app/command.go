@@ -338,8 +338,11 @@ func (c *Controller) sessionCandidates(_ string) ([]Candidate, error) {
 	}
 	out := make([]Candidate, 0, len(sessions))
 	for _, s := range sessions {
-		first, _, _ := strings.Cut(s.FirstMessage, "\n")
-		out = append(out, Candidate{Value: s.ID, Label: s.Modified.Local().Format(time.DateTime), Description: first})
+		desc := s.Title
+		if desc == "" {
+			desc, _, _ = strings.Cut(s.FirstMessage, "\n")
+		}
+		out = append(out, Candidate{Value: s.ID, Label: s.Modified.Local().Format(time.DateTime), Description: desc})
 	}
 	return out, nil
 }

@@ -32,7 +32,7 @@ kopi version
 | `/execute` | Switch to execute mode |
 | `/effort <level>` | Set the main agent's reasoning effort until Kopi exits; `config.json` is untouched and `/new`, `/resume` and `/model` keep the level, subject to the exception under [`effort`](configuration.md#effort) |
 | `/new` | Start a new session |
-| `/resume <id>` | Resume a session |
+| `/resume <id>` | Resume a session; the menu lists sessions by title, else by first message |
 | `/model <provider/id>` | Switch the model until Kopi exits, [see below](#model) |
 | `/add-dir <path>` | Add a directory to the [workspace](#add-dir-and-remove-dir) |
 | `/remove-dir <path>` | Remove an added directory |

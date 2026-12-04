@@ -659,6 +659,13 @@ func TestSessionsListsOnlyKopiRuntimeDir(t *testing.T) {
 	assert.Equal(t, sess.ID(), infos[0].ID)
 	assert.Equal(t, "hello kopi", infos[0].FirstMessage)
 	assert.False(t, infos[0].Modified.IsZero())
+	assert.Empty(t, infos[0].Title)
+
+	require.NoError(t, sess.SetName("Greeting"))
+	infos, err = r.Sessions()
+	require.NoError(t, err)
+	require.Len(t, infos, 1)
+	assert.Equal(t, "Greeting", infos[0].Title)
 }
 
 // sendOnce opens a session on r, runs one turn and closes it.

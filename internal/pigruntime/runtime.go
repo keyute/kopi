@@ -153,6 +153,8 @@ type SessionInfo struct {
 	ID           string
 	Modified     time.Time
 	FirstMessage string
+	// Title is the session's generated title; empty when it has none.
+	Title string
 }
 
 // Sessions lists the sessions of the runtime's workspace, newest first.
@@ -163,7 +165,7 @@ func (r *Runtime) Sessions() ([]SessionInfo, error) {
 	}
 	out := make([]SessionInfo, 0, len(infos))
 	for _, info := range infos {
-		out = append(out, SessionInfo{ID: info.ID, Modified: info.Modified, FirstMessage: info.FirstMessage})
+		out = append(out, SessionInfo{ID: info.ID, Modified: info.Modified, FirstMessage: info.FirstMessage, Title: info.Name})
 	}
 	return out, nil
 }
