@@ -451,6 +451,25 @@ func TestLogout(t *testing.T) {
 	assert.ErrorIs(t, r.Logout(t.Context(), "no-such-provider"), ErrUnknownProvider)
 }
 
+func TestLoginAndLogoutSucceedWhenOnlySynchronizationFails(t *testing.T) {
+	sb := newSandbox(t)
+	r, _ := newTestRuntime(t, sb)
+	p := loginTestProvider(oauthProvider, ai.ProviderAuth{APIKey: storedKeyAuth()})
+	p.RefreshModels = func(ai.RefreshModelsContext) error { return errors.New("list unreadable") }
+	require.NoError(t, r.RegisterProvider(p))
+
+	_, err := r.Login(t.Context(), oauthProvider, script(syntheticToken).ui())
+	require.NoError(t, err)
+	ok, err := r.hasCredential(t.Context(), oauthProvider)
+	require.NoError(t, err)
+	assert.True(t, ok)
+
+	require.NoError(t, r.Logout(t.Context(), oauthProvider))
+	ok, err = r.hasCredential(t.Context(), oauthProvider)
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
 func TestLoginRejectsProvider(t *testing.T) {
 	sb := newSandbox(t)
 	r, _ := newTestRuntime(t, sb)

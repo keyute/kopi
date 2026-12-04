@@ -28,6 +28,8 @@ import (
 // ListSessions resolves PiG's default agent dir, not the runtime's.
 type Session struct {
 	inner *coding.Session
+	// own is the PiG runtime a child session was started on; nil for a root.
+	own *coding.Runtime
 	// gate admits the session's tool calls; joining is the runtime's extension.
 	gate    *policy.Gate
 	joining *extension.Extension
@@ -904,6 +906,9 @@ func abortOnEvent(ctx context.Context, abort func()) func(agent.AgentEvent) {
 func (s *Session) Close(ctx context.Context) error {
 	abortErr := s.inner.Abort(ctx)
 	closeErr := s.inner.Close()
+	if s.own != nil {
+		closeErr = errors.Join(closeErr, s.own.Close())
+	}
 	if abortErr != nil {
 		return fmt.Errorf("failed to stop session run: %w: %w", ErrJoinTimeout, abortErr)
 	}
