@@ -32,7 +32,7 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 | `version` | `1` |
 | `model` | `provider/id` of the model, optional, see [`model`](#model) |
 | `mode` | Mode sessions start in, see [`mode`](#mode) |
-| `effort` | Reasoning effort a new main session opens at, see [`effort`](#effort) |
+| `effort` | Reasoning effort every main session opens at, new or resumed, see [`effort`](#effort) |
 | `smallModel` | Model that answers `WebFetch` and `WebSearch` and writes session titles, see [`smallModel`](#smallmodel) |
 | `instructionFallbacks` | Fallback names for project instruction files, see [`instructionFallbacks`](#instructionfallbacks) |
 | `skills` | `skills.prefix`, see [`skills.prefix`](#skillsprefix) |

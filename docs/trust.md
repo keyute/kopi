@@ -42,7 +42,7 @@ A folder added with [`/add-dir` or `--add-dir`](usage.md#commands) follows the s
   - `Yes, but don't trust it` adds it with file access only and saves it as not trusted.
   - `No, don't add` and Esc add nothing and save nothing.
 - Print mode never asks: it adds an undecided folder with file access only and saves nothing.
-- Instruction files are found as for the start directory. They reach the model in a message, not the system prompt, only when the folder is trusted. A file an added directory already holds is not sent again in the session; a started or resumed session is told again.
+- Instruction files are found as for the start directory. They reach the model in a message, not the system prompt, only when the folder is trusted. A file an added directory already holds is not sent again in the session; a new session, or one resumed in a later run of Kopi, is told again.
 - [`/remove-dir`](usage.md#commands) keeps the saved decision, so adding the folder again asks nothing, unless it is your home directory or the root. It does not take back instruction files already sent.
 - The dialog lists the instruction files no added directory already holds. After a `/remove-dir` before you answer, a file it did not list can be sent with the folder.
 

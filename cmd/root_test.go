@@ -2908,3 +2908,38 @@ func TestRootPrunesOldSavedOutputAtStart(t *testing.T) {
 	assert.NoDirExists(t, filepath.Dir(old))
 	assert.FileExists(t, fresh)
 }
+
+func TestResumeCommandCarriesTheConfigLayerFlags(t *testing.T) {
+	root := newRoot()
+	require.NoError(t, root.ParseFlags([]string{
+		"--disallowed-tools", "Bash,Write", "--mode", "execute", "--add-dir", "../lib", "--log-level", "debug",
+		"--allowed-tools=Read", "--model", "a/b", "--continue", "--allowed-tools", "Edit(docs/**)", "--disallowed-tools=Glob",
+	}))
+
+	got := resumeCommand(root)
+
+	assert.Equal(t, []string{
+		"--model=a/b", "--mode=execute",
+		"--allowed-tools=Read", "--allowed-tools=Edit(docs/**)",
+		"--disallowed-tools=Bash,Write", "--disallowed-tools=Glob",
+	}, got[1:])
+	assert.True(t, filepath.Base(got[0]) == got[0] || filepath.IsAbs(got[0]), "program %q is bare or absolute", got[0])
+}
+
+func TestResumeCommandWithoutFlagsIsTheProgram(t *testing.T) {
+	root := newRoot()
+	require.NoError(t, root.ParseFlags(nil))
+
+	assert.Len(t, resumeCommand(root), 1)
+}
+
+func TestCommandsRemoveTheResumeTokenFromTheEnvironment(t *testing.T) {
+	newTestEnv(t)
+	t.Setenv("OSC7577_TOKEN", "aaaaaaaaaaaaaaaaaaaaaa")
+
+	_, _, err := execute(t, "", "version")
+
+	require.NoError(t, err)
+	_, set := os.LookupEnv("OSC7577_TOKEN")
+	assert.False(t, set)
+}

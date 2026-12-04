@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -77,6 +78,24 @@ func (m *model) terminalTitle(state tea.ProgramState) string {
 		glyph = "✗"
 	}
 	return glyph + " " + label
+}
+
+// TakeResumeToken returns the terminal's resume token and removes it from the
+// environment. The terminal gave it to Kopi alone; whatever Kopi starts would
+// otherwise replace Kopi's record or register a command of its own.
+func TakeResumeToken() string {
+	token := os.Getenv(ansi.ProgramResumeTokenEnv)
+	_ = os.Unsetenv(ansi.ProgramResumeTokenEnv)
+	return token
+}
+
+// programResume is the command the terminal runs to bring this session back,
+// nil while there is none: no command, no saved messages, or the human quit.
+func (m *model) programResume() *tea.ProgramResume {
+	if len(m.resume) == 0 || m.quitting || m.status.SessionID == "" || m.status.MessageCount == 0 {
+		return nil
+	}
+	return &tea.ProgramResume{Args: append(slices.Clip(m.resume), "--resume", m.status.SessionID), Dir: m.status.Workspace}
 }
 
 // recordsWrittenMsg acknowledges the snapshot after Bubble Tea prints its raw write.

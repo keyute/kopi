@@ -176,7 +176,12 @@ type model struct {
 	// exitArmed is set by a cancel at idle with an empty draft; the next
 	// cancel quits.
 	exitArmed bool
-	pickVerb  func() verb
+	// quitting is set when the human quits, so the last view withdraws the
+	// resume record that ending with the terminal keeps.
+	quitting bool
+	// resume is the command that brings Kopi back, without the session.
+	resume   []string
+	pickVerb func() verb
 	// prompts are the open prompts, the front one first; prompt is the front
 	// one's rows, drawn in place of the composer.
 	prompts []held
@@ -217,6 +222,7 @@ func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model
 		workflowSel:    map[string]int{},
 		pickVerb:       randomVerb,
 		terminal:       opts.Terminal,
+		resume:         opts.ResumeCommand,
 	}
 	m.composer.setHistory(c.History())
 	m.home, _ = os.UserHomeDir()
@@ -423,7 +429,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.c.Interrupt(m.shown)
 		return nil
 	case key.Matches(msg, km.quit) && m.composer.empty():
-		return tea.Quit
+		return m.quit()
 	case key.Matches(msg, km.submit):
 		return m.submit()
 	case key.Matches(msg, km.sendNow):
@@ -459,7 +465,7 @@ func (m *model) cancel() tea.Cmd {
 		m.composer.reset()
 		return nil
 	case m.exitArmed:
-		return tea.Quit
+		return m.quit()
 	}
 	m.exitArmed = true
 	k := "interrupt"
@@ -467,6 +473,12 @@ func (m *model) cancel() tea.Cmd {
 		k = ks[0]
 	}
 	return m.flash(k + " again to exit")
+}
+
+// quit ends the program at the human's request.
+func (m *model) quit() tea.Cmd {
+	m.quitting = true
+	return tea.Quit
 }
 
 // barWanted reports whether the progress bar shows: the option is on and the
@@ -536,7 +548,7 @@ func (m *model) submitted(err error) tea.Cmd {
 	m.composer.setHistory(m.c.History())
 	switch {
 	case errors.Is(err, app.ErrQuit):
-		return tea.Quit
+		return m.quit()
 	case errors.Is(err, app.ErrShowTasks):
 		m.composer.reset()
 		return m.showTasks()
@@ -1059,6 +1071,7 @@ func (m *model) View() tea.View {
 	attention := m.attention()
 	status := m.programStatus(attention)
 	v.ProgramStatus = &status
+	v.ProgramResume = m.programResume()
 	if m.terminal.Title {
 		v.WindowTitle = m.terminalTitle(attention.State)
 	}

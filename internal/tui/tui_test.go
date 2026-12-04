@@ -165,3 +165,30 @@ func TestRunReportsTheProgramStatusAndClearsItOnExit(t *testing.T) {
 	}
 	assert.True(t, strings.HasSuffix(out.String(), ansi.ClearProgramStatus+ansi.ResetModeLightDark), "output ends %q", out.String()[max(0, len(out.String())-60):])
 }
+
+func TestRunReportsTheResumeCommandAndKeepsItOnExit(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c := &fakeController{status: app.Status{SessionID: "s1", MessageCount: 1, Workspace: "/work/proj"}}
+	out := &watchBuffer{want: "\x1b]7577;", seen: make(chan struct{})}
+	opts := testOptions()
+	opts.ResumeCommand, opts.ResumeToken = []string{"kopi"}, "aaaaaaaaaaaaaaaaaaaaaa"
+	f := New(c, strings.NewReader(""), out, opts)
+	done := make(chan error, 1)
+	go func() { done <- f.Run(ctx, nil) }()
+
+	select {
+	case <-out.seen:
+	case <-time.After(waitLimit):
+		t.Fatal("no resume report")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(waitLimit):
+		t.Fatal("Run did not return")
+	}
+	assert.Contains(t, out.String(), "argv=")
+	assert.NotContains(t, out.String(), "clear=1")
+}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"reflect"
 	"testing"
 
@@ -846,4 +847,78 @@ func TestUnseenNoOutcomeWhenOnlyAgentsStop(t *testing.T) {
 	send(m, event.TasksChanged{})
 	assert.Equal(t, tea.ProgramStateIdle, state(m))
 	assert.Empty(t, *raw)
+}
+
+func resumableModel(t *testing.T, base ...string) (*model, *fakeController) {
+	t.Helper()
+	opts := testOptions()
+	opts.ResumeCommand = base
+	m, c := newTestModelWith(t, 40, 20, opts)
+	m.status.SessionID, m.status.MessageCount, m.status.Workspace = "s1", 1, "/work/proj"
+	return m, c
+}
+
+func TestProgramResume(t *testing.T) {
+	m, _ := resumableModel(t, "kopi", "--mode=execute")
+	assert.Equal(t, &tea.ProgramResume{Args: []string{"kopi", "--mode=execute", "--resume", "s1"}, Dir: "/work/proj"}, m.View().ProgramResume)
+
+	m.status.SessionID = ""
+	assert.Nil(t, m.View().ProgramResume, "no session")
+
+	m.status.SessionID, m.status.MessageCount = "s1", 0
+	assert.Nil(t, m.View().ProgramResume, "no message yet")
+
+	m.status.MessageCount = 1
+	m.quitting = true
+	assert.Nil(t, m.View().ProgramResume, "the human quit")
+
+	m, _ = resumableModel(t)
+	assert.Nil(t, m.View().ProgramResume, "no command")
+}
+
+func TestProgramResumeDoesNotGrowTheBaseCommand(t *testing.T) {
+	base := make([]string, 1, 4)
+	base[0] = "kopi"
+	m, _ := resumableModel(t, base...)
+	first := m.programResume()
+	m.status.SessionID = "s2"
+	second := m.programResume()
+
+	assert.Equal(t, []string{"kopi", "--resume", "s1"}, first.Args)
+	assert.Equal(t, []string{"kopi", "--resume", "s2"}, second.Args)
+	assert.Equal(t, []string{"kopi", "", "", ""}, base[:4])
+}
+
+func TestHumanQuitWithdrawsTheResumeRecord(t *testing.T) {
+	quits := map[string]func(m *model, c *fakeController) tea.Cmd{
+		"quit key": func(m *model, _ *fakeController) tea.Cmd { return press(m, ctrlD) },
+		"cancel twice": func(m *model, _ *fakeController) tea.Cmd {
+			press(m, ctrlC)
+			return press(m, ctrlC)
+		},
+		"/quit": func(m *model, c *fakeController) tea.Cmd {
+			c.submitErr = app.ErrQuit
+			return submitText(m, "/quit")
+		},
+	}
+	for name, quit := range quits {
+		t.Run(name, func(t *testing.T) {
+			m, c := resumableModel(t, "kopi")
+			require.NotNil(t, m.View().ProgramResume)
+
+			cmd := quit(m, c)
+			require.NotNil(t, cmd)
+			assert.Equal(t, tea.QuitMsg{}, cmd())
+			assert.Nil(t, m.View().ProgramResume)
+		})
+	}
+}
+
+func TestTakeResumeToken(t *testing.T) {
+	t.Setenv(ansi.ProgramResumeTokenEnv, "tok")
+
+	assert.Equal(t, "tok", TakeResumeToken())
+	_, set := os.LookupEnv(ansi.ProgramResumeTokenEnv)
+	assert.False(t, set)
+	assert.Empty(t, TakeResumeToken())
 }
