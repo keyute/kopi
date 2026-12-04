@@ -78,15 +78,19 @@ type Controller interface {
 // Options are the frontend's settings. Keys maps action names to key
 // strings; an action without keys is disabled. StatusLine is the config's
 // status line, Rows the layout of the rows under it. ImageDir holds saved clipboard images. Themes
-// come from LoadThemes.
+// come from LoadThemes. ResumeCommand is the command that brings Kopi back,
+// without the session, which the frontend adds; ResumeToken is the terminal's
+// token for reporting it, and without one nothing is reported.
 type Options struct {
-	Version    string
-	Keys       map[string][]string
-	StatusLine config.StatusLine
-	Rows       config.Rows
-	ImageDir   string
-	Themes     Themes
-	Terminal   config.Terminal
+	Version       string
+	Keys          map[string][]string
+	StatusLine    config.StatusLine
+	Rows          config.Rows
+	ImageDir      string
+	Themes        Themes
+	Terminal      config.Terminal
+	ResumeCommand []string
+	ResumeToken   string
 }
 
 type statusCommands interface {
@@ -129,8 +133,12 @@ func (f *Frontend) Run(ctx context.Context, interrupts <-chan os.Signal) error {
 
 	m := newModel(ctx, f.c, f.bridge, f.opts)
 	m.commands = f.commands
-	p := tea.NewProgram(m,
-		tea.WithInput(f.in), tea.WithOutput(f.out), tea.WithoutSignalHandler())
+	programOpts := []tea.ProgramOption{tea.WithInput(f.in), tea.WithOutput(f.out), tea.WithoutSignalHandler()}
+	if f.opts.ResumeToken != "" {
+		// Bubble Tea reads the token from its environment, which the process no longer has.
+		programOpts = append(programOpts, tea.WithEnvironment(append(os.Environ(), ansi.ProgramResumeTokenEnv+"="+f.opts.ResumeToken)))
+	}
+	p := tea.NewProgram(m, programOpts...)
 	stopped := make(chan struct{})
 	defer close(stopped)
 	// Send and Quit return once the program has stopped.

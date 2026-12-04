@@ -66,6 +66,7 @@ func rootCmd() *cobra.Command {
 	var resumeID string
 	var cont, printOnly bool
 	var allowed, disallowed, addDirs []string
+	var resumeToken string
 	cmd := &cobra.Command{
 		Use:           "kopi [prompt]",
 		Short:         "Kopi coding agent",
@@ -73,6 +74,9 @@ func rootCmd() *cobra.Command {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			// Runs for every subcommand before anything starts a child process,
+			// so none inherits the token.
+			resumeToken = tui.TakeResumeToken()
 			return setupLogging(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -80,7 +84,7 @@ func rootCmd() *cobra.Command {
 				{Name: "--allowed-tools", Allow: splitRules(allowed)},
 				{Name: "--disallowed-tools", Deny: splitRules(disallowed)},
 			}
-			return run(cmd, args, printOnly, flagRules, addDirs, app.OpenRequest{ResumeID: resumeID, Continue: cont})
+			return run(cmd, args, printOnly, resumeToken, flagRules, addDirs, app.OpenRequest{ResumeID: resumeID, Continue: cont})
 		},
 	}
 	cmd.PersistentFlags().String("model", "", "model as provider/id (overrides the config file)")
@@ -221,6 +225,38 @@ func resolveConfig(cmd *cobra.Command, paths config.Paths) (*config.Resolved, pi
 	return resolved, effort, nil
 }
 
+// resumeCommand is the command line the terminal runs to bring Kopi back,
+// without the session. It carries the flags that are config layers, since a
+// rerun opens the session from config like any other start: --model and --mode,
+// then each --allowed-tools and --disallowed-tools value as typed. The program
+// is os.Args[0] when that is a bare name (it survives an upgrade that moves the
+// binary) or absolute, else the running executable, since a relative path breaks
+// when the terminal starts elsewhere.
+func resumeCommand(cmd *cobra.Command) []string {
+	program := os.Args[0]
+	if filepath.Base(program) != program && !filepath.IsAbs(program) {
+		if exe, err := os.Executable(); err == nil {
+			program = exe
+		}
+	}
+	args := []string{program}
+	for _, name := range []string{"model", "mode"} {
+		if cmd.Flags().Changed(name) {
+			if v, err := cmd.Flags().GetString(name); err == nil {
+				args = append(args, "--"+name+"="+v)
+			}
+		}
+	}
+	for _, name := range []string{"allowed-tools", "disallowed-tools"} {
+		if vs, err := cmd.Flags().GetStringArray(name); err == nil {
+			for _, v := range vs {
+				args = append(args, "--"+name+"="+v)
+			}
+		}
+	}
+	return args
+}
+
 func openRuntime(ctx context.Context, paths config.Paths, cwd string) (*pigruntime.Runtime, error) {
 	return pigruntime.New(ctx, pigruntime.Options{Home: paths.Home, RuntimeDir: paths.RuntimeDir, CWD: cwd})
 }
@@ -248,7 +284,7 @@ func readPrompt(in io.Reader, args []string) (string, error) {
 	return strings.Join(prompt, "\n\n"), nil
 }
 
-func run(cmd *cobra.Command, args []string, printOnly bool, flagRules []policy.Source, addDirs []string, req app.OpenRequest) (err error) {
+func run(cmd *cobra.Command, args []string, printOnly bool, resumeToken string, flagRules []policy.Source, addDirs []string, req app.OpenRequest) (err error) {
 	paths, err := config.ResolvePaths()
 	if err != nil {
 		return err
@@ -520,13 +556,15 @@ func run(cmd *cobra.Command, args []string, printOnly bool, flagRules []policy.S
 	if fullscreen {
 		// Created before Start so the TUI shows the events Start emits.
 		f = tui.New(c, cmd.InOrStdin(), cmd.OutOrStdout(), tui.Options{
-			Version:    kopiVersion(),
-			Keys:       resolved.Config.Keys,
-			StatusLine: resolved.Config.StatusLine,
-			Rows:       resolved.Config.Rows,
-			ImageDir:   paths.ImageDir,
-			Themes:     themes,
-			Terminal:   resolved.Config.Terminal,
+			Version:       kopiVersion(),
+			Keys:          resolved.Config.Keys,
+			StatusLine:    resolved.Config.StatusLine,
+			Rows:          resolved.Config.Rows,
+			ImageDir:      paths.ImageDir,
+			Themes:        themes,
+			Terminal:      resolved.Config.Terminal,
+			ResumeCommand: resumeCommand(cmd),
+			ResumeToken:   resumeToken,
 		})
 	} else {
 		f = headless.New(c, prompt, cmd.OutOrStdout())
