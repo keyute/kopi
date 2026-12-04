@@ -227,18 +227,21 @@ func TestWorkflowAgentPreambleReplacesTheSubagentSentence(t *testing.T) {
 
 func TestOnlyTheMainSessionWithAUserShellIsToldToHandOverCommands(t *testing.T) {
 	const line = "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you."
+	const drawn = "A `mermaid` sequence diagram or ER diagram in a code block is drawn for the user as the diagram."
 	sb := pigruntimetest.NewSandbox(t)
 
 	with := newHarness(t, sb, Config{UserShell: tool.NewShell(sb.Workspace, nil), Agents: []subagent.Definition{agentDef("worker")}})
 	require.NoError(t, with.c.Open(t.Context(), OpenRequest{}))
-	assert.True(t, strings.HasSuffix(with.c.prompt[0].Text, "\n"+line))
+	assert.True(t, strings.HasSuffix(with.c.prompt[0].Text, "\n"+line+"\n"+drawn))
 	for _, spec := range slices.Concat(with.c.agents, with.c.workflowSpecs) {
 		assert.NotContains(t, spec.prompt[0].Text, line)
+		assert.NotContains(t, spec.prompt[0].Text, drawn)
 	}
 
 	without := newHarness(t, sb, Config{Agents: []subagent.Definition{agentDef("worker")}})
 	require.NoError(t, without.c.Open(t.Context(), OpenRequest{}))
 	assert.NotContains(t, without.c.prompt[0].Text, line)
+	assert.NotContains(t, without.c.prompt[0].Text, drawn)
 }
 
 func TestHandOverSentenceNamesUnsandboxedWhereItIsOffered(t *testing.T) {
@@ -247,10 +250,16 @@ func TestHandOverSentenceNamesUnsandboxedWhereItIsOffered(t *testing.T) {
 	text := buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, false, false, true, false)[0].Text
 
 	assert.True(t, strings.HasSuffix(text, "\nIf the OS sandbox blocks a command, retry it with `unsandboxed` before handing it to the user.\n"+
-		"If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you."))
-	assert.NotContains(t, buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, false, false, false, false)[0].Text, "`! command`")
-	assert.NotContains(t, buildPrompt("/w", []tool.Tool{offered}, nil, nil, &subagent.Definition{Name: "worker"}, false, false, false, false)[0].Text, "`! command`")
-	assert.NotContains(t, buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, true, false, false, false)[0].Text, "`! command`")
+		"If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.\n"+
+		"A `mermaid` sequence diagram or ER diagram in a code block is drawn for the user as the diagram."))
+	for _, text := range []string{
+		buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, false, false, false, false)[0].Text,
+		buildPrompt("/w", []tool.Tool{offered}, nil, nil, &subagent.Definition{Name: "worker"}, false, false, false, false)[0].Text,
+		buildPrompt("/w", []tool.Tool{offered}, nil, nil, nil, true, false, false, false)[0].Text,
+	} {
+		assert.NotContains(t, text, "`! command`")
+		assert.NotContains(t, text, "mermaid")
+	}
 }
 
 func TestContextOfSortsPartsAndToolsIntoCategories(t *testing.T) {

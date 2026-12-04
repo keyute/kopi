@@ -14,6 +14,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
+	"github.com/AlexanderGrooff/mermaid-ascii/pkg/diagram"
+	"github.com/AlexanderGrooff/mermaid-ascii/pkg/render"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
 	"github.com/alecthomas/chroma/v2/lexers"
@@ -53,7 +55,9 @@ type drawn struct {
 // to HTML, with raw HTML kept. Its rows are kept only while the text grows and
 // the HTML stays the same: growth changes a block's drawing only through what
 // that HTML carries (its text, a link a later reference definition resolves,
-// list and table attributes, a fence's language).
+// list and table attributes, a fence's language) and whether the block holds a
+// fence still open: a closing fence changes no HTML but turns a mermaid block
+// from its source into its diagram.
 type chunk struct {
 	key   string
 	lines []line
@@ -79,6 +83,9 @@ func (md *markdown) rows(key, text string) []line {
 		buf.Reset()
 		_ = markdownEngine.Renderer().Render(&buf, src, n)
 		c := chunk{key: buf.String()}
+		if hasOpenFence(n, src) {
+			c.key += "\x00open"
+		}
 		if i := len(chunks); i < len(prev) && prev[i].key == c.key {
 			c.lines = prev[i].lines
 		} else {
@@ -134,9 +141,9 @@ func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) 
 		}
 		return out
 	case *ast.FencedCodeBlock:
-		return md.code(string(n.Language(src)), rawText(n, src), width)
+		return md.code(string(n.Language(src)), rawText(n, src), fenceClosed(n, src), width)
 	case *ast.CodeBlock:
-		return md.code("", rawText(n, src), width)
+		return md.code("", rawText(n, src), false, width)
 	case *ast.ThematicBreak:
 		return []line{{text: fg(md.th.dim).Render(strings.Repeat("─", width))}}
 	case *east.Table:
@@ -152,6 +159,32 @@ func (md *markdown) block(n ast.Node, src []byte, width int, st lipgloss.Style) 
 		out = append(out, wrapRows(st.Render(l), width)...)
 	}
 	return out
+}
+
+// fenceClosed reports whether a fenced block has its closing fence. goldmark
+// keeps no closing line, so a fence with content is closed when the line after
+// its last content line, past any container's `>` and indent, starts a fence.
+func fenceClosed(n *ast.FencedCodeBlock, src []byte) bool {
+	l := n.Lines()
+	if l.Len() == 0 {
+		return false
+	}
+	next, _, _ := bytes.Cut(src[l.At(l.Len()-1).Stop:], []byte("\n"))
+	next = bytes.TrimLeft(next, " \t>")
+	return bytes.HasPrefix(next, []byte("```")) || bytes.HasPrefix(next, []byte("~~~"))
+}
+
+// hasOpenFence reports whether n is or holds a fenced block that is not closed.
+func hasOpenFence(n ast.Node, src []byte) bool {
+	open := false
+	_ = ast.Walk(n, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if f, ok := n.(*ast.FencedCodeBlock); ok && entering && !fenceClosed(f, src) {
+			open = true
+			return ast.WalkStop, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	return open
 }
 
 // gap reports whether a blank row goes above block n: always, except under a
@@ -367,10 +400,16 @@ func (md *markdown) inline(n ast.Node, src []byte, st lipgloss.Style) string {
 	return b.String()
 }
 
-// code draws a code block: plain text in the theme's code colour, and the
-// tokens of a language Chroma knows in the code theme's colours. A line wider
-// than width is cut, not wrapped at a word.
-func (md *markdown) code(lang, body string, width int) []line {
+// code draws a code block: a closed mermaid sequence or ER diagram as the
+// diagram when it fits, else plain text in the theme's code colour, and the tokens of a language
+// Chroma knows in the code theme's colours. A line wider than width is cut, not
+// wrapped at a word. closed is whether a fenced block has its closing fence.
+func (md *markdown) code(lang, body string, closed bool, width int) []line {
+	if lang == "mermaid" && closed {
+		if rows := md.diagram(body, width); rows != nil {
+			return rows
+		}
+	}
 	var rows []string
 	var it chroma.Iterator
 	if lexer := knownLexer(lang); lexer != nil {
@@ -393,6 +432,48 @@ func (md *markdown) code(lang, body string, width int) []line {
 		out = append(out, cutRow(r, width)...)
 	}
 	return out
+}
+
+// diagram draws a mermaid sequence or ER diagram in the code colour, one text
+// row per line of the drawing. It returns nil, for the source to show instead,
+// for a flowchart, when the library cannot draw it or when the drawing is wider
+// than width.
+func (md *markdown) diagram(body string, width int) (rows []line) {
+	// mermaid-ascii's layout has panicked with an index out of range on input
+	// it accepts; a reply must not end Kopi.
+	defer func() {
+		if recover() != nil {
+			rows = nil
+		}
+	}()
+	// The flowchart parser draws any line it does not know as a node instead of
+	// failing, so a flowchart could be drawn as a different graph.
+	src, _ := diagram.StripFrontmatter(body)
+	if d, _ := render.DiagramFactory(src); d.Type() == "graph" {
+		return nil
+	}
+	cfg := diagram.DefaultConfig()
+	cfg.MaxWidth = width
+	drawing, _, err := render.RenderDiagramWithStatus(body, cfg)
+	if err != nil {
+		return nil
+	}
+	drawn := strings.Split(drawing, "\n")
+	for i, r := range drawn {
+		drawn[i] = strings.TrimRight(r, " ")
+	}
+	for len(drawn) > 0 && drawn[len(drawn)-1] == "" {
+		drawn = drawn[:len(drawn)-1]
+	}
+	for _, r := range drawn {
+		if lipgloss.Width(r) > width {
+			return nil
+		}
+	}
+	for _, r := range drawn {
+		rows = append(rows, cutRow(fg(md.th.code).Render(r), width)...)
+	}
+	return rows
 }
 
 // cutRow cuts a row of text at width, not at a word; each row after the first
