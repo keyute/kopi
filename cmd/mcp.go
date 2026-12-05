@@ -55,7 +55,7 @@ func mcpListCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to resolve working directory: %w", err)
 			}
-			set, err := app.ResolveServers(resolved.Config.MCPServers, paths.TrustFile, cwd, userHome, nil, nil, nil)
+			set, err := app.ResolveServers(resolved.Config.MCPServers, paths.TrustFile, cwd, userHome, nil, nil, nil, false)
 			if err != nil {
 				return err
 			}

@@ -23,6 +23,7 @@ var (
 	ErrStartupInterrupted = errors.New("failed to start MCP servers: startup was interrupted")
 	ErrLoggingIn          = errors.New("a login is under way")
 	ErrNotAdded           = errors.New("directory was not added to the workspace")
+	ErrSavedUntrusted     = errors.New("is saved as not trusted")
 	ErrTooManyAgents      = fmt.Errorf("%d subagents are already running", maxAgents)
 
 	// ErrTooManyWorkflows is wrapped with the configured limit as "%d workflows are already running".

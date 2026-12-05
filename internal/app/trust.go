@@ -64,8 +64,10 @@ type AskTrust func(TrustRequest) (TrustChoice, error)
 // only when the project declares a server or has instruction files or skill
 // folders, which instructions and skills list; an undecided folder is asked
 // about through ask and the answer saved, and without ask it is untrusted for
-// this run.
-func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome string, instructions, skills []string, ask AskTrust) (ServerSet, error) {
+// this run, unless trustRun makes it trusted for this run with nothing saved.
+// trustRun fails with ErrSavedUntrusted when cwd or a folder above it is saved
+// as not trusted.
+func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome string, instructions, skills []string, ask AskTrust, trustRun bool) (ServerSet, error) {
 	s := ServerSet{Servers: maps.Clone(global), Project: map[string]bool{}}
 	if s.Servers == nil {
 		s.Servers = map[string]config.MCPServer{}
@@ -91,7 +93,11 @@ func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome
 		return ServerSet{}, err
 	}
 	switch {
+	case ok && d == trust.Untrusted && trustRun:
+		return ServerSet{}, fmt.Errorf("%s %w", cwd, ErrSavedUntrusted)
 	case ok:
+	case trustRun:
+		d = trust.Trusted
 	case ask == nil:
 		s.Undecided = true
 	default:
