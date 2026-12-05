@@ -83,7 +83,7 @@ A [subagent](subagents.md#permissions)'s calls follow the main agent's rules, co
 
 ## Workflows
 
-A [workflow](workflows.md#permissions-and-approvals) agent's calls follow the main agent's rules, confinement and sandbox. A bare `Workflow` in `deny` removes the tool. A bare `StructuredOutput` deny makes an `agent()` with a `schema` reject at once.
+A [workflow](workflows.md#permissions-and-approvals) agent's calls follow the main agent's rules, confinement and sandbox. A bare `Workflow` or `*` in `allow` makes the tool callable from the start of the session, without the `ultracode` word and in `kopi -p`; a bare `Workflow` in `deny` removes the tool and wins over `allow`. A bare `StructuredOutput` deny makes an `agent()` with a `schema` reject at once.
 
 ## Classifier
 

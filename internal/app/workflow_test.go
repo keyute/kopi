@@ -908,6 +908,58 @@ func TestKeywordStaysOnForTheSession(t *testing.T) {
 	assert.Contains(t, receive(t, requests).ToolNames, "Workflow")
 }
 
+func TestAllowRuleMakesWorkflowCallableFromTheFirstPrompt(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	rules := func(src policy.Source) *policy.Rules {
+		r, err := policy.NewRules(sb.Workspace, sb.Home, map[string]policy.ToolSpec{"Workflow": {}}, src)
+		require.NoError(t, err)
+		return r
+	}
+	for _, tc := range []struct {
+		name   string
+		rules  *policy.Rules
+		prompt string
+		submit bool
+		want   bool
+	}{
+		{name: "submit", rules: rules(policy.Source{Name: "test", Allow: []string{"Workflow"}}), prompt: "hi", submit: true, want: true},
+		{name: "prompt", rules: rules(policy.Source{Name: "test", Allow: []string{"Workflow"}}), prompt: "hi", want: true},
+		{name: "prompt with ultracode and no rule", rules: rules(policy.Source{Name: "test"}), prompt: "ultracode hi"},
+		{name: "deny beats allow", rules: rules(policy.Source{Name: "test", Allow: []string{"Workflow"}, Deny: []string{"Workflow"}}), prompt: "hi", submit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newAgentHarness(t, sb, Config{Rules: tc.rules})
+			requests := make(chan pigruntimetest.Request, 1)
+			a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Capture(t, requests, "ok")})
+
+			if tc.submit {
+				a.turn(t, tc.prompt)
+			} else {
+				w, err := a.c.Prompt(t.Context(), tc.prompt)
+				require.NoError(t, err)
+				wait(t, w.Done())
+			}
+
+			assert.Equal(t, tc.want, slices.Contains(receive(t, requests).ToolNames, "Workflow"))
+		})
+	}
+}
+
+func TestWorkflowDescriptionNamesUltracodeOnlyWithoutAnAllowRule(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	allow, err := policy.NewRules(sb.Workspace, sb.Home, map[string]policy.ToolSpec{"Workflow": {}}, policy.Source{Name: "test", Allow: []string{"Workflow"}})
+	require.NoError(t, err)
+	description := func(cfg Config) string {
+		a := newAgentHarness(t, sb, cfg)
+		i := slices.IndexFunc(a.c.tools, func(t tool.Tool) bool { return t.Name == "Workflow" })
+		require.GreaterOrEqual(t, i, 0)
+		return a.c.tools[i].Description
+	}
+
+	assert.Contains(t, description(Config{}), "The user typed ultracode")
+	assert.NotContains(t, description(Config{Rules: allow}), "ultracode")
+}
+
 func TestKeywordSetsPromptToolsOnlyForTheMainSessionWhenOffered(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	deny, err := policy.NewRules(sb.Workspace, sb.Home, map[string]policy.ToolSpec{"Workflow": {}}, policy.Source{Name: "test", Deny: []string{"Workflow"}})
@@ -920,7 +972,7 @@ func TestKeywordSetsPromptToolsOnlyForTheMainSessionWhenOffered(t *testing.T) {
 	}{
 		{name: "main", want: []string{"Workflow"}},
 		{name: "subagent", session: "child"},
-		{name: "unattended", cfg: Config{Unattended: true}},
+		{name: "unattended", cfg: Config{Unattended: true}, want: []string{"Workflow"}},
 		{name: "denied", cfg: Config{Rules: deny}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

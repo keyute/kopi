@@ -387,6 +387,30 @@ func (r *Rules) Removes(tool string) bool {
 	return false
 }
 
+// Allows reports whether a bare allow lets every call of tool run unasked. An
+// exception for tool in the same list exempts some calls, so it does not.
+func (r *Rules) Allows(tool string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, s := range r.sources {
+		bare, exempt := false, false
+		for _, ru := range s.allow {
+			if !nameMatches(ru.name, tool) {
+				continue
+			}
+			bare = bare || (!ru.except && ru.patterns == nil && ru.command == nil)
+			exempt = exempt || ru.except
+		}
+		if bare && !exempt {
+			return true
+		}
+	}
+	return false
+}
+
 // call is what rules judge: the path a call acts on, nil for a call on no
 // path, and the command it runs, nil for a call that runs none.
 type call struct {

@@ -8,7 +8,8 @@ A workflow is a JavaScript script the main agent writes to start agents and comb
 - It does not count inside an `@` reference, a skill command or a control command such as `/plan ultracode`. `ultracoder` does not match; `Ultracode.` does.
 - `/new` and `/resume` start with it off: type the word again.
 - The word is highlighted in the input and in sent messages, in the main view only. A prompt typed in a [subagent's view](subagents.md#views) does not turn it on.
-- Print mode (`kopi -p`) never offers `Workflow`. A bare `Workflow` rule in `deny` removes it and the highlight.
+- A bare `Workflow` or `*` rule in `allow` (`--allowed-tools Workflow`) makes it callable from the start of every session, in both interfaces; the tool's description then does not mention `ultracode`. `kopi -p` has no typed prompt, so only this rule turns it on there, and `kopi -p` waits for a running workflow and prints the reply that follows its result.
+- A bare `Workflow` rule in `deny` removes it and the highlight, and wins over `allow`.
 
 ## The script
 
@@ -34,7 +35,7 @@ A workflow is a JavaScript script the main agent writes to start agents and comb
 
 | Key | Meaning |
 | --- | --- |
-| `workflows.model` | `provider/id` of the model of agents without a definition `model`; default: the session's model. Checked at start as [any model key](configuration.md#model) is, its model and credential only in the fullscreen interface with no rule denying `Workflow`; the first-run login rule applies |
+| `workflows.model` | `provider/id` of the model of agents without a definition `model`; default: the session's model. Checked at start as [any model key](configuration.md#model) is, its model and credential only where `Workflow` can become callable: the fullscreen interface, or `kopi -p` with a bare `Workflow` allow rule, with no rule denying `Workflow`; the first-run login rule applies |
 | `workflows.maxWorkflows` | Workflows running at once, default 4, at least 1; a further `Workflow` call is refused with an error naming the limit |
 | `workflows.maxAgents` | Agents of one workflow running at once, default 16, at least 1; the rest wait |
 

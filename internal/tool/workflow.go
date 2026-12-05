@@ -31,11 +31,13 @@ type workflowArgs struct {
 // NewWorkflow returns the tool that starts a script whose agents may use the types in defs;
 // maxWorkflows and maxAgents are the limits the description states. agentOffered says the
 // Agent tool is offered with the same defs, so the description does not list them again.
-func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgents int, agentOffered bool) Tool {
+// typed says the user's typing ultracode is what makes the tool callable, which the
+// description then says.
+func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgents int, agentOffered, typed bool) Tool {
 	return Tool{
 		Name:        "Workflow",
 		Label:       "Workflow",
-		Description: workflowDescription(defs, maxWorkflows, maxAgents, agentOffered),
+		Description: workflowDescription(defs, maxWorkflows, maxAgents, agentOffered, typed),
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -125,7 +127,7 @@ func NewStructuredOutput(schema map[string]any, record func(json.RawMessage)) To
 	}
 }
 
-func workflowDescription(defs []subagent.Definition, maxWorkflows, maxAgents int, agentOffered bool) string {
+func workflowDescription(defs []subagent.Definition, maxWorkflows, maxAgents int, agentOffered, typed bool) string {
 	agentCall := "agent(prompt, {agentType, schema, label, phase}): starts an agent with its own context, which sees only prompt, and returns a promise of its final message. " +
 		"agentType names one of the agent types below; without it the agent has the tools a subagent can have."
 	if agentOffered {
@@ -136,7 +138,11 @@ func workflowDescription(defs []subagent.Definition, maxWorkflows, maxAgents int
 			"The agent has the tools a subagent can have."
 	}
 	var b strings.Builder
-	b.WriteString("Runs a JavaScript script that starts agents and combines their results. The user typed ultracode to have this task done by such a script, with agents checking what other agents found before you report it.\n" +
+	b.WriteString("Runs a JavaScript script that starts agents and combines their results.")
+	if typed {
+		b.WriteString(" The user typed ultracode to have this task done by such a script, with agents checking what other agents found before you report it.")
+	}
+	b.WriteString("\n" +
 		"The script is the body of an async function. The call returns at once with a task id while the script runs in the background; " +
 		"its end is reported to you with the value it returned or the error it threw. TaskStop stops the script and its agents.\n" +
 		"Agents share the working directory and the session's mode with you and with each other; nothing isolates those that write at the same time.\n" +

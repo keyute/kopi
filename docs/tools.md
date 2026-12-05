@@ -57,7 +57,7 @@
 - When a task completes or fails, the model is told at the next boundary of the running turn, or in a new turn when none runs: a command's status and last 20 non-empty output lines, a subagent's final message, a workflow's returned value or error. After an interrupt such notices wait for the next prompt.
 - A task you stop from `/tasks` is reported with the next prompt or notice, starting no turn; one the model stops is not reported again.
 - Completed, failed and `/tasks`-stopped tasks add a transcript row, restored on resume, see [Transcript](usage.md#transcript).
-- Tasks are stopped on exit, on `/new` or `/resume`, and at the end of `kopi -p`. `kopi -p` starts no turn for a command's end, so a command still running at the final reply is killed; it waits for running [subagents](subagents.md#what-you-see).
+- Tasks are stopped on exit, on `/new` or `/resume`, and at the end of `kopi -p`. `kopi -p` starts no turn for a command's end, so a command still running at the final reply is killed; it waits for running [subagents](subagents.md#what-you-see) and [workflows](workflows.md#what-you-see).
 
 ## Agent and SendMessage
 
@@ -66,7 +66,7 @@
 ## Workflow
 
 - Runs a JavaScript script that starts agents and combines their results, returning a task id at once; it runs in the background as a [workflow](workflows.md) whose end is reported like `Agent`'s.
-- Offered only in the fullscreen interface; callable once a prompt you type in the main session contains `ultracode`.
+- Callable once a prompt you type in the main session contains `ultracode`, or from the session's start when a bare `Workflow` or `*` rule in `allow` names it (also `kopi -p`, which has no typed prompt).
 - It works in plan mode and does not ask by default; a bare `Workflow` rule in `deny` removes it.
 
 ## AskUserQuestion

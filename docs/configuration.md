@@ -56,8 +56,8 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 - Every model key (`smallModel`, `classifier.model`, `workflows.model`, a [subagent](subagents.md) definition's `model`) is checked at start. A value that is not `provider/id` always fails. An unknown model, or one whose provider has no credential, fails naming the provider, but only where the key's feature can run:
   - `smallModel`: always.
   - `classifier.model`: when `classifier.enabled`.
-  - `workflows.model`: in the fullscreen interface with no `Workflow` deny rule.
-  - A definition's `model`: with no `Agent` deny rule, or in the fullscreen interface with no `Workflow` deny rule.
+  - `workflows.model`: in the fullscreen interface, or with a bare `Workflow` allow rule, and no `Workflow` deny rule.
+  - A definition's `model`: with no `Agent` deny rule, or where `Workflow` can become callable, as for `workflows.model`.
 - In the fullscreen interface, a model key that shares the provider of a configured `model` without a credential gets the first-run login instead, when that provider offers a sign-in or an API key and Kopi knows the id; an unknown id fails at start with the login hint.
 
 ## `mode`
@@ -68,6 +68,7 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 
 - `off`, `minimal`, `low`, `medium` (default), `high`, `xhigh` or `max`: the reasoning effort every main session opens at, new or resumed. [`/effort`](usage.md#commands) replaces it until Kopi exits. A level the model lacks is clamped to the nearest it has.
 - On a model that does not reason, `/effort` leaves the process-wide choice unchanged; switch to a reasoning model first to change it.
+- `kopi -p` takes its effort from this key; `ultrathink` is not read from its prompt.
 - [Subagents](subagents.md) use their definition's `effort`.
 - A wrong value fails at start.
 

@@ -379,7 +379,7 @@ func (c *Controller) setup() {
 	// Workflow never reaches a subagent's tools, which buildAgents builds from
 	// search and the servers' tools.
 	if c.workflowOffered() {
-		c.workflow = []tool.Tool{tool.NewWorkflow(c.cfg.Agents, workflowLauncher{c}, c.cfg.MaxWorkflows, c.cfg.MaxAgents, agentOffered)}
+		c.workflow = []tool.Tool{tool.NewWorkflow(c.cfg.Agents, workflowLauncher{c}, c.cfg.MaxWorkflows, c.cfg.MaxAgents, agentOffered, !c.cfg.Rules.Allows("Workflow"))}
 	}
 	c.rebuild()
 }
@@ -408,7 +408,7 @@ func (c *Controller) rebuild() {
 		servers = append(servers, server)
 	}
 	tools := slices.Concat(c.builtin, serverTools, c.workflow)
-	prompt := buildPrompt(c.cfg.Workspace, tools, c.cfg.Instructions, servers, nil, false, c.cfg.Servers != nil, c.cfg.UserShell != nil, false)
+	prompt := buildPrompt(c.cfg.Workspace, tools, c.cfg.Instructions, servers, nil, false, c.cfg.Servers != nil, !c.cfg.Unattended, c.cfg.UserShell != nil, false)
 	agents, workflowSpecs := c.buildAgents(c.search, serverTools, servers)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -742,9 +742,6 @@ func (c *Controller) SendNow(ctx context.Context, session, text string, images .
 // Submit, it returns a nil Work when the input is queued behind a running turn.
 func (c *Controller) Prompt(ctx context.Context, text string) (*Work, error) {
 	p := pigruntime.Prompt{Text: text, Skills: c.skillTexts(text)}
-	if len(keywordSpans(text, c.skills, ultrathinkWord)) > 0 {
-		p.Effort = pigruntime.MaxEffort
-	}
 	return c.main.submit(ctx, p, false)
 }
 
@@ -1338,6 +1335,9 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 		return err
 	}
 	c.offerSearch(sess)
+	if c.workflowOffered() && c.cfg.Rules.Allows("Workflow") {
+		sess.SetCallable("Workflow", true)
+	}
 
 	if w != nil {
 		c.releaseSwitch(w, oldEmit, true)
@@ -1491,7 +1491,7 @@ func (c *Controller) later() []string {
 
 // workflowOffered reports that the main session has the Workflow tool.
 func (c *Controller) workflowOffered() bool {
-	return !c.cfg.Unattended && !c.cfg.Rules.Removes("Workflow")
+	return !c.cfg.Rules.Removes("Workflow")
 }
 
 // openRequestLocked numbers a request and registers end, which emits its

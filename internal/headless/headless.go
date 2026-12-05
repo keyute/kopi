@@ -25,10 +25,10 @@ func New(c *app.Controller, prompt string, out io.Writer) *Frontend {
 }
 
 // Run sends the prompt and waits for its turn to end, then for the running
-// subagents and the turns their ends wake, and finishes with the last turn's
-// outcome; a turn that does not complete finishes the run at once. interrupts
-// delivers SIGINT, which interrupts the running turn or, with only subagents
-// left, ends the run.
+// subagents and workflows and the turns their ends wake, and finishes with the
+// last turn's outcome; a turn that does not complete finishes the run at once.
+// interrupts delivers SIGINT, which interrupts the running turn or, with only
+// subagents and workflows left, ends the run.
 func (f *Frontend) Run(ctx context.Context, interrupts <-chan os.Signal) error {
 	turns := f.c.FollowWork()
 	defer turns.Close()

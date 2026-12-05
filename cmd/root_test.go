@@ -357,7 +357,7 @@ func TestRootAcceptsWorkflowRulesWithoutTheTools(t *testing.T) {
 	assert.NotContains(t, toolNames(server.next(t)), "Workflow")
 }
 
-func TestRootPrintModeNeverOffersWorkflow(t *testing.T) {
+func TestRootPrintModeWithoutAnAllowRuleCannotCallWorkflow(t *testing.T) {
 	e := newTestEnv(t)
 	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
 	e.writeMockModels(t, server.URL)
@@ -366,6 +366,17 @@ func TestRootPrintModeNeverOffersWorkflow(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.NotContains(t, toolNames(server.next(t)), "Workflow")
+}
+
+func TestRootPrintModeWithAnAllowRuleCanCallWorkflow(t *testing.T) {
+	e := newTestEnv(t)
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
+	e.writeMockModels(t, server.URL)
+
+	_, _, err := execute(t, "", "--model", mockModel, "--allowed-tools", "Workflow", "-p", "hi")
+
+	require.NoError(t, err)
+	assert.Contains(t, toolNames(server.next(t)), "Workflow")
 }
 
 func TestRootOffersWebSearchForSearchingSmallModel(t *testing.T) {
@@ -757,7 +768,7 @@ func TestRootDisabledClassifierModelIsNotChecked(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// Print mode has no Workflow, so no workflow agent can run.
+// Without an allow rule print mode cannot call Workflow, so no workflow agent can run.
 func TestRootPrintModeDoesNotCheckWorkflowsModel(t *testing.T) {
 	e := newTestEnv(t)
 	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
@@ -765,7 +776,13 @@ func TestRootPrintModeDoesNotCheckWorkflowsModel(t *testing.T) {
 	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"workflows":{"model":"nosuch/model-1"}}`)
 
 	_, _, err := execute(t, "", "--model", mockModel, "-p", "hi")
+	require.NoError(t, err)
 
+	_, _, err = execute(t, "", "--model", mockModel, "--allowed-tools", "Workflow", "-p", "hi")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"workflows.model"`)
+
+	_, _, err = execute(t, "", "--model", mockModel, "--allowed-tools", "Workflow", "--disallowed-tools", "Workflow", "-p", "hi")
 	require.NoError(t, err)
 }
 
