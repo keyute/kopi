@@ -650,6 +650,19 @@ func TestRootPrintUsesConfiguredEffort(t *testing.T) {
 	assert.Equal(t, "high", server.next(t).body["reasoning_effort"])
 }
 
+func TestRootEffortFlagBeatsConfig(t *testing.T) {
+	e := newTestEnv(t)
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
+	e.writeFile(t, filepath.Join(e.runtimeDir, "models.json"), fmt.Sprintf(`{"providers":{"kopi-mock":{"baseUrl":%q,"api":"openai-completions","apiKey":%q,"models":[{"id":"mock-1","reasoning":true}]}}}`, server.URL+"/v1", syntheticKey))
+	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"effort":"low"}`)
+
+	stdout, _, err := execute(t, "", "--model", mockModel, "--effort", "high", "-p", "hi")
+
+	require.NoError(t, err)
+	assert.Equal(t, "ok\n", stdout)
+	assert.Equal(t, "high", server.next(t).body["reasoning_effort"])
+}
+
 func TestRootEffortFailsAtStart(t *testing.T) {
 	e := newTestEnv(t)
 	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "unused") })
@@ -661,6 +674,18 @@ func TestRootEffortFailsAtStart(t *testing.T) {
 
 	require.ErrorIs(t, err, pigruntime.ErrUnknownEffort)
 	assert.Contains(t, err.Error(), path)
+	assert.Empty(t, server.requests)
+}
+
+func TestRootRejectsInvalidEffortFlag(t *testing.T) {
+	e := newTestEnv(t)
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "unused") })
+	e.writeMockModels(t, server.URL)
+
+	_, _, err := execute(t, "", "--model", mockModel, "--effort", "huge", "-p", "hi")
+
+	require.ErrorIs(t, err, pigruntime.ErrUnknownEffort)
+	assert.Contains(t, err.Error(), "flags")
 	assert.Empty(t, server.requests)
 }
 
@@ -2969,14 +2994,14 @@ func TestRootPrunesOldSavedOutputAtStart(t *testing.T) {
 func TestResumeCommandCarriesTheConfigLayerFlags(t *testing.T) {
 	root := newRoot()
 	require.NoError(t, root.ParseFlags([]string{
-		"--disallowed-tools", "Bash,Write", "--mode", "execute", "--add-dir", "../lib", "--log-level", "debug",
+		"--disallowed-tools", "Bash,Write", "--mode", "execute", "--effort", "high", "--add-dir", "../lib", "--log-level", "debug",
 		"--allowed-tools=Read", "--model", "a/b", "--continue", "--allowed-tools", "Edit(docs/**)", "--disallowed-tools=Glob",
 	}))
 
 	got := resumeCommand(root)
 
 	assert.Equal(t, []string{
-		"--model=a/b", "--mode=execute",
+		"--model=a/b", "--mode=execute", "--effort=high",
 		"--allowed-tools=Read", "--allowed-tools=Edit(docs/**)",
 		"--disallowed-tools=Bash,Write", "--disallowed-tools=Glob",
 	}, got[1:])

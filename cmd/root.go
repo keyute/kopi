@@ -94,6 +94,7 @@ func rootCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&printOnly, "print", "p", false, "print the response to one prompt and exit")
 	cmd.Flags().BoolVar(&trustRun, "trust", false, "trust the start directory for this run (print mode only)")
 	cmd.PersistentFlags().String("mode", "", "mode sessions start in: plan or execute (overrides the config file)")
+	cmd.PersistentFlags().String("effort", "", "reasoning effort: off, minimal, low, medium, high, xhigh or max (overrides the config file)")
 	cmd.Flags().StringArrayVar(&allowed, "allowed-tools", nil, "permission rules to allow, comma-separated or repeated, e.g. \"Edit(docs/**)\"")
 	cmd.Flags().StringArrayVar(&disallowed, "disallowed-tools", nil, "permission rules to deny, comma-separated or repeated")
 	cmd.Flags().StringArrayVar(&addDirs, "add-dir", nil, "directory to add to the workspace, repeatable")
@@ -201,19 +202,14 @@ func resolveConfig(cmd *cobra.Command, paths config.Paths) (*config.Resolved, pi
 		return nil, pigruntime.DefaultEffort, err
 	}
 	flags := map[string]any{}
-	if cmd.Flags().Changed("model") {
-		model, err := cmd.Flags().GetString("model")
-		if err != nil {
-			return nil, pigruntime.DefaultEffort, err
+	for _, name := range []string{"model", "mode", "effort"} {
+		if cmd.Flags().Changed(name) {
+			v, err := cmd.Flags().GetString(name)
+			if err != nil {
+				return nil, pigruntime.DefaultEffort, err
+			}
+			flags[name] = v
 		}
-		flags["model"] = model
-	}
-	if cmd.Flags().Changed("mode") {
-		mode, err := cmd.Flags().GetString("mode")
-		if err != nil {
-			return nil, pigruntime.DefaultEffort, err
-		}
-		flags["mode"] = mode
 	}
 	resolved, err := config.Resolve(config.Defaults(), global, config.Map("flags", flags))
 	if err != nil {
@@ -228,7 +224,7 @@ func resolveConfig(cmd *cobra.Command, paths config.Paths) (*config.Resolved, pi
 
 // resumeCommand is the command line the terminal runs to bring Kopi back,
 // without the session. It carries the flags that are config layers, since a
-// rerun opens the session from config like any other start: --model and --mode,
+// rerun opens the session from config like any other start: --model, --mode and --effort,
 // then each --allowed-tools and --disallowed-tools value as typed. The program
 // is os.Args[0] when that is a bare name (it survives an upgrade that moves the
 // binary) or absolute, else the running executable, since a relative path breaks
@@ -241,7 +237,7 @@ func resumeCommand(cmd *cobra.Command) []string {
 		}
 	}
 	args := []string{program}
-	for _, name := range []string{"model", "mode"} {
+	for _, name := range []string{"model", "mode", "effort"} {
 		if cmd.Flags().Changed(name) {
 			if v, err := cmd.Flags().GetString(name); err == nil {
 				args = append(args, "--"+name+"="+v)
