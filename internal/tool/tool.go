@@ -31,6 +31,9 @@ type Tool struct {
 	// Unsandboxed reports that a call opts out of the OS sandbox; nil for a tool
 	// with no such opt-out.
 	Unsandboxed func(args json.RawMessage) bool
+	// Backgroundable reports that a call's command runs in the foreground,
+	// where the human can move it to the background; nil for a tool with none.
+	Backgroundable func(args json.RawMessage) bool
 	// Deferred keeps the tool out of the model's tool list until something
 	// loads it: ToolSearch for an MCP tool, a human prompt for Workflow, the
 	// controller for WebSearch when the model has hosted search.

@@ -26,38 +26,22 @@ import (
 // fakeTasks is a task manager whose tasks the test sets; end reports a task's
 // end through the registered callback, synchronously.
 type fakeTasks struct {
-	mu           sync.Mutex
-	onChange     func(tool.TaskInfo)
-	onForeground func()
-	infos        []tool.TaskInfo
-	fg           bool
-	detaches     int
-	stopAlls     int
-	stops        []string
-	stop         func(tool.TaskInfo) (tool.TaskInfo, error)
-	stopAll      func(int)
-	agents       *tool.Tasks
+	mu       sync.Mutex
+	onChange func(tool.TaskInfo)
+	infos    []tool.TaskInfo
+	fg       bool
+	detaches int
+	stopAlls int
+	stops    []string
+	stop     func(tool.TaskInfo) (tool.TaskInfo, error)
+	stopAll  func(int)
+	agents   *tool.Tasks
 }
 
 func (f *fakeTasks) OnChange(fn func(tool.TaskInfo)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.onChange = fn
-}
-
-func (f *fakeTasks) OnForeground(fn func()) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.onForeground = fn
-}
-
-// foreground sets whether a command runs in the foreground and signals it.
-func (f *fakeTasks) foreground(fg bool) {
-	f.mu.Lock()
-	f.fg = fg
-	fn := f.onForeground
-	f.mu.Unlock()
-	fn()
 }
 
 func (f *fakeTasks) Begin(context.Context, *tool.Shell, string) (*tool.Live, error) {
@@ -69,15 +53,6 @@ func (f *fakeTasks) Detach() bool {
 	defer f.mu.Unlock()
 	f.detaches++
 	return f.fg
-}
-
-func (f *fakeTasks) ForegroundSince() time.Time {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if !f.fg {
-		return time.Time{}
-	}
-	return time.Unix(1000, 0)
 }
 
 func (f *fakeTasks) List() []tool.TaskInfo {
@@ -764,7 +739,6 @@ func TestStatusCountsRunningTasks(t *testing.T) {
 	h, _ := openHarness(t, Config{})
 	assert.Zero(t, h.c.Status().Shells)
 	assert.Zero(t, h.c.Status().Agents)
-	assert.True(t, h.c.Status().ForegroundSince.IsZero())
 	h.tasks.set(runningTask("t1"))
 	h.tasks.set(endedTask("t2"))
 	h.tasks.set(runningTask("t3"))
@@ -775,7 +749,6 @@ func TestStatusCountsRunningTasks(t *testing.T) {
 	s := h.c.Status()
 	assert.Equal(t, 2, s.Shells)
 	assert.Zero(t, s.Agents)
-	assert.False(t, s.ForegroundSince.IsZero())
 	assert.Len(t, h.c.Tasks(), 3)
 	info, err := h.c.TaskOutput("t2")
 	require.NoError(t, err)
@@ -812,23 +785,6 @@ func TestNoticeText(t *testing.T) {
 	queued = h.queuedNotices()
 	require.Len(t, queued, 2)
 	assert.Equal(t, "Background task t8 failed (exit status 2): "+strings.Repeat("é", 80), queued[1].Text)
-}
-
-func TestForegroundSignalReportsTasksChanged(t *testing.T) {
-	h, _ := openHarness(t, Config{})
-	changes := subscribeTo[event.TasksChanged](h.c)
-
-	h.tasks.foreground(true)
-	receiveEvent(t, changes)
-	assert.False(t, h.c.Status().ForegroundSince.IsZero())
-	h.tasks.foreground(false)
-	receiveEvent(t, changes)
-	assert.True(t, h.c.Status().ForegroundSince.IsZero())
-
-	require.NoError(t, h.c.Close(t.Context()))
-	delivered := len(h.rec.all())
-	h.tasks.foreground(true)
-	assert.Len(t, h.rec.all(), delivered, "no event after Close")
 }
 
 const stopText = "Background task t1 stopped by the user: make t1\nbuilt t1"

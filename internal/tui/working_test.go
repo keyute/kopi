@@ -252,122 +252,27 @@ func TestWorkingRowApprovalWinsWhileIdle(t *testing.T) {
 	})
 }
 
-func TestWorkingRowNamesTheBackgroundKey(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		m, c := newTestModel(t, 60, 20)
-		working := func() string { s := screen(m); return s[len(s)-6] }
-		c.status.ForegroundSince = time.Now().Add(-hintDelay)
-		send(m, event.TasksChanged{})
-		assert.NotContains(t, screen(m), "⠋ Working… 0s · ctrl+b to background", "not while idle")
-
-		send(m, event.TurnStart{Prompt: "go"})
-		assert.Equal(t, "⠋ Working… 0s · ctrl+b to background", working())
-		th := m.th
-		assert.Contains(t, m.below[len(m.below)-6].text, fg(th.dim).Render(" · ctrl+b to background"))
-
-		c.status.ForegroundSince = time.Time{}
-		send(m, event.TasksChanged{})
-		assert.Equal(t, "⠋ Working… 0s", working(), "only while a foreground command runs")
-
-		c.status.ForegroundSince = time.Now().Add(-hintDelay)
-		ask := editApproval()
-		send(m, event.TasksChanged{}, ask)
-		assert.Contains(t, screen(m), "⠋ Waiting for you…", "not while an approval waits")
-		send(m, event.ApprovalEnded{Token: ask.Token})
-		assert.Equal(t, "⠋ Working… 0s · ctrl+b to background", working())
-
-		send(m, event.PlanRequested{Token: 9, Plan: "# plan"})
-		assert.Contains(t, screen(m), "⠋ Waiting for you…", "not while a plan waits")
-		assert.NotContains(t, screen(m), "to background")
-		send(m, event.PlanEnded{Token: 9})
-		assert.Equal(t, "⠋ Working… 0s · ctrl+b to background", working())
-	})
-}
-
-func TestWorkingRowNamesTheBackgroundKeyOnlyAfterTheDelay(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		m, c := newTestModel(t, 60, 20)
-		working := func() string { s := screen(m); return s[len(s)-6] }
-		c.status.ForegroundSince = time.Now()
-		send(m, event.TasksChanged{}, event.TurnStart{Prompt: "go"})
-		assert.Equal(t, "⠋ Working… 0s", working())
-
-		time.Sleep(hintDelay - time.Millisecond)
-		m.arrange()
-		assert.NotContains(t, working(), "to background")
-
-		time.Sleep(time.Millisecond)
-		m.arrange()
-		assert.Equal(t, "⠋ Working… 2s · ctrl+b to background", working())
-	})
-}
-
-func TestWorkingRowHidesBackgroundKeyWhileTasksOpen(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		m, c := tasksModel(t)
-		c.status.ForegroundSince = time.Now().Add(-hintDelay)
-		c.foreground = true
-		send(m, event.TasksChanged{}, event.TurnStart{Prompt: "go"})
-		assert.Contains(t, screen(m), "⠋ Working… 0s · ctrl+b to background")
-
-		submitText(m, "/tasks")
-
-		require.NotNil(t, tasksOf(m))
-		assert.Contains(t, screen(m), "⠋ Working… 0s")
-		assert.NotContains(t, screen(m), "⠋ Working… 0s · ctrl+b to background")
-		press(m, ctrlB)
-		assert.Zero(t, c.backgrounds, "the dialog swallows the background key")
-
-		press(m, escape)
-
-		require.Nil(t, tasksOf(m))
-		assert.Contains(t, screen(m), "⠋ Working… 0s · ctrl+b to background")
-		press(m, ctrlB)
-		assert.Equal(t, 1, c.backgrounds, "the background key works again after closing")
-	})
-}
-
-func TestWorkingRowUsesTheConfiguredBackgroundKey(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		for keys, want := range map[string]string{"ctrl+g": "⠋ Working… 0s · ctrl+g to background", "": "⠋ Working… 0s"} {
-			opts := testOptions()
-			opts.Keys["background"] = nil
-			if keys != "" {
-				opts.Keys["background"] = []string{keys}
-			}
-			m, c := newTestModelWith(t, 60, 20, opts)
-			c.status.ForegroundSince = time.Now().Add(-hintDelay)
-			send(m, event.TasksChanged{}, event.TurnStart{Prompt: "go"})
-			s := screen(m)
-			assert.Equal(t, want, s[len(s)-6])
-		}
-	})
-}
-
 func TestWorkingRowWaitsDuringAQuestion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, c := newTestModel(t, 60, 30)
-		c.status.ForegroundSince = time.Now().Add(-hintDelay)
+		m, _ := newTestModel(t, 60, 30)
 		ask := event.QuestionRequested{Token: 1, Questions: []tool.Question{choice("db", false, "A", "B")}}
 		send(m, event.TasksChanged{}, event.TurnStart{}, ask)
-		assert.Contains(t, screen(m), "⠋ Waiting for you…", "without the background hint")
+		assert.Contains(t, screen(m), "⠋ Waiting for you…")
 		assert.NotContains(t, screen(m), "⠋ Working… 0s")
 
 		send(m, event.QuestionEnded{Token: 1})
-		assert.Contains(t, screen(m), "⠋ Working… 0s · ctrl+b to background")
+		assert.Contains(t, screen(m), "⠋ Working… 0s")
 	})
 }
 
 func TestWorkingRowWaitsDuringALogin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, c := newTestModel(t, 60, 30)
-		c.status.ForegroundSince = time.Now().Add(-hintDelay)
+		m, _ := newTestModel(t, 60, 30)
 		send(m, event.TasksChanged{}, event.TurnStart{}, event.LoginRequested{Token: 1, Message: "Code"})
 		assert.Contains(t, screen(m), "⠋ Working… 0s")
-		assert.NotContains(t, screen(m), "⠋ Working… 0s · ctrl+b to background")
 
 		send(m, event.LoginEnded{Token: 1})
-		assert.Contains(t, screen(m), "⠋ Working… 0s · ctrl+b to background")
+		assert.Contains(t, screen(m), "⠋ Working… 0s")
 	})
 }
 
@@ -412,10 +317,9 @@ func TestWorkingRowKeepsMainsTurnAcrossSessionChanged(t *testing.T) {
 	})
 }
 
-func TestWorkingRowInASubagentViewHidesMainsActivityAndBackgroundHint(t *testing.T) {
+func TestWorkingRowInASubagentViewHidesMainsActivity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, c := agentsModel(t)
-		c.status.ForegroundSince = time.Now().Add(-hintDelay)
+		m, _ := agentsModel(t)
 		send(m, event.TasksChanged{}, sub("t1", event.TurnStart{Prompt: "dig"}), event.Activity{Text: "Reading a.go"})
 		time.Sleep(hintDelay)
 		m.arrange()
@@ -427,9 +331,8 @@ func TestWorkingRowInASubagentViewHidesMainsActivityAndBackgroundHint(t *testing
 
 		display(m, app.Main)
 		send(m, event.TurnStart{Prompt: "go"})
-		assert.Contains(t, screen(m), "⠋ Working… 0s · ctrl+b to background")
+		assert.Contains(t, screen(m), "⠋ Working… 0s")
 		display(m, "t1")
 		assert.Contains(t, screen(m), "⠋ Working… 2s")
-		assert.NotContains(t, screen(m), "to background")
 	})
 }

@@ -78,16 +78,17 @@ func (t *Transcript) Apply(ev event.Event) {
 		t.reply = ev.Text
 	case event.ToolStart:
 		t.items = append(t.items, item{kind: callItem, call: Call{
-			ID:          ev.CallID,
-			Title:       ev.Title,
-			Command:     ev.Command,
-			Action:      ev.Action,
-			State:       Running,
-			Preview:     ev.Preview,
-			Unsandboxed: ev.Unsandboxed,
-			solo:        ev.Solo,
-			done:        ev.Done,
-			change:      ev.Change,
+			ID:             ev.CallID,
+			Title:          ev.Title,
+			Command:        ev.Command,
+			Action:         ev.Action,
+			State:          Running,
+			Preview:        ev.Preview,
+			Unsandboxed:    ev.Unsandboxed,
+			Backgroundable: ev.Backgroundable,
+			solo:           ev.Solo,
+			done:           ev.Done,
+			change:         ev.Change,
 		}})
 	case event.ToolBegan:
 		if c := t.running(ev.CallID); c != nil && !c.solo {

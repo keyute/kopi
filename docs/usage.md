@@ -144,7 +144,7 @@ Defaults; see [`keys`](configuration.md#keys).
 - Ctrl+C dismisses an open dialog like Esc. Otherwise it interrupts the turn, else stops your running command, else clears the draft, else a second press within two seconds exits.
 - After an interrupt, queued messages return to the input and a task's end starts no turn until the next prompt. `/new`, `/resume` and exit discard the queue.
 - Ctrl+D exits when the input is empty. Shift+Tab switches between plan and execute. Ctrl+V pastes text or an image.
-- Ctrl+B moves the running foreground `Bash` command, or your running [command](#your-own-commands), to the background as a [task](tools.md#background-tasks). The working row names the key once one has run 2 seconds.
+- Ctrl+B moves the running foreground `Bash` command, or your running [command](#your-own-commands), to the background as a [task](tools.md#background-tasks). The key is named on the command's own row once it has run 2 seconds: a `Bash` call's running line or your command's block.
 - Ctrl+G, while an [`ExitPlanMode`](tools.md#exitplanmode) plan is open, opens the plan file in `$VISUAL`, else `$EDITOR`.
 - Mouse wheel or PgUp/PgDn scrolls the transcript, or an open dialog's body while it is cut. [`AskUserQuestion`](tools.md#askuserquestion) lists its own keys.
 - Ctrl+O opens every group, row that opens and capped failure until pressed again; see [Transcript](#transcript).
@@ -169,7 +169,7 @@ Each tool call is a row, named by the tool while it runs, waits for approval or 
 ```
 
 - Calls form a group (`Read 3 files, ran 2 commands`) from the second call once one has succeeded; click it or press Ctrl+O to list them. A group lists its calls in the order they started, running ones included, and stays open while one runs. A call that does not succeed leaves the group as a row of its own.
-- A call that has run for 2 seconds shows `↳ running 12s`, counted from when it began to run, after any approval. A call waiting for your approval shows `↳ waiting for approval`, and one the classifier is reviewing `↳ under review`, each once the wait has lasted 2 seconds. In a group the same text ends the call's line.
+- A call that has run for 2 seconds shows `↳ running 12s`, counted from when it began to run, after any approval; a foreground `Bash` call in the main view adds `· ctrl+b to background`. A call waiting for your approval shows `↳ waiting for approval`, and one the classifier is reviewing `↳ under review`, each once the wait has lasted 2 seconds. In a group the same text ends the call's line.
 - A running `Bash` also shows its newest 5 rows of output under that line, with `… N earlier lines` above when there are more; `N` counts lines within the newest 15000 bytes of output. When the command succeeds the row is as below and shows no output until opened.
 - A group counts a file, agent, shell or workflow once however many calls touched it; commands, searches and launches count each call, and commands outside the [sandbox](sandbox.md#outside-the-sandbox) are counted (`ran 9 commands (1 unsandboxed)`). A succeeded command's own row ends `· unsandboxed`.
 - A [command of yours](#your-own-commands), an answered question and a plan decision (`↳ approved`, `↳ revision requested`, `↳ dismissed`) never join a group; the last two show your answer under them.
