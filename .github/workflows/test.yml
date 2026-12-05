@@ -3,6 +3,9 @@ on:
   pull_request:
     branches:
       - main
+concurrency:
+  group: ${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: true
 permissions: {}
 jobs:
   test:
@@ -25,8 +28,14 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go mod download
+      - name: Run golangci-lint
+        # Once per OS: darwin and linux build different files, and -race changes nothing lint sees.
+        if: ${{ !matrix.race }}
+        # The full tag skips the action's version-map fetch; Dependabot does not bump this input.
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
       - run: go build ./...
-      - run: go vet ./...
       - name: Verify Seatbelt availability
         if: runner.os == 'macOS'
         run: /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
@@ -42,12 +51,63 @@ jobs:
       - name: Run Go tests
         env:
           KOPI_TEST_REQUIRE_LINUX_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
-        uses: robherley/go-test-action@2f859e0c8769d755d3174eecb9af8f64660827f3 # v1.1.0
+          RACE: ${{ matrix.race && '-race' || '' }}
+        run: go run gotest.tools/gotestsum@v1.13.0 --junitfile junit.xml -- ${RACE:+"$RACE"} ./...
+      - name: Report test results
+        if: ${{ !cancelled() }}
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         with:
-          testArguments: ${{ matrix.race && './... -race' || './...' }}
+          report_paths: junit.xml
+          annotate_only: true
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    # triggering_actor, not github.actor or the PR author: both of those stay
+    # dependabot[bot] through a re-run (a re-run keeps the original actor's
+    # privileges), so neither ever lints a Dependabot PR. triggering_actor is whoever
+    # pressed re-run, so Dependabot's own run skips and a maintainer can re-run to
+    # verify the bump. The re-run still carries the original Dependabot-restricted
+    # token, so findings reach the job summary but the PR comment may not post.
+    if: github.triggering_actor != 'dependabot[bot]'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run MegaLinter
+        # The documentation flavor covers every linter in ENABLE_LINTERS at ~1/3 the image
+        # size of the go flavor; golangci-lint runs in the test job.
+        uses: oxsecurity/megalinter/flavors/documentation@f2fe8c1cba37091848df3e524066c8c23ef353ed # v10.2.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Allowlist, not descriptors: descriptors gain linters across majors and auto-enable.
+          # Must stay on one line with no spaces after the commas: MegaLinter
+          # splits on "," without stripping, so " YAML_YAMLLINT" matches no
+          # linter and is silently dropped.
+          ENABLE_LINTERS: ACTION_ACTIONLINT,ACTION_ZIZMOR,YAML_YAMLLINT,MARKDOWN_RUMDL,REPOSITORY_BETTERLEAKS
+          # Without this, MegaLinter deactivates MARKDOWN_RUMDL in favour of
+          # markdownlint even when it is the only MARKDOWN linter enabled.
+          MARKDOWN_DEFAULT_STYLE: rumdl
+          # The config defaults to a dotfile name; point it at the visible one so
+          # .github/linters holds no hidden files.
+          MARKDOWN_RUMDL_CONFIG_FILE: rumdl.toml
+          # MegaLinter classes rumdl as a formatter and defaults its findings to
+          # non-blocking; this makes them fail the gate.
+          MARKDOWN_RUMDL_DISABLE_ERRORS: false
+          # One failed online audit aborts the whole zizmor run; --offline
+          # forces offline despite GITHUB_TOKEN being set, keeping the static audits.
+          ACTION_ZIZMOR_ARGUMENTS: --offline
+          VALIDATE_ALL_CODEBASE: false
+          DEFAULT_BRANCH: ${{ github.base_ref }}
+          # The config defaults to a dotfile name; point it at the visible one so
+          # .github/linters holds no hidden files.
+          YAML_YAMLLINT_CONFIG_FILE: yamllint.yml
   ci:
     if: always()
-    needs: [test]
+    needs: [test, lint]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
