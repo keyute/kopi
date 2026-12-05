@@ -35,6 +35,9 @@ type Call struct {
 	Preview                  []tool.PreviewLine
 	// Unsandboxed is a call that opted out of the OS sandbox.
 	Unsandboxed bool
+	// Backgroundable is a call whose command the human can move to the
+	// background while it runs.
+	Backgroundable bool
 	// Plan is the plan an ExitPlanMode call presented.
 	Plan string
 	// Began, Live, Waiting and WaitingSince are set only while the call runs:

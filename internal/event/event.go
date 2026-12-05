@@ -83,8 +83,9 @@ type CopyTarget struct{ Text string }
 // ToolStart carries the call's JSON arguments, compacted. Title names the call
 // and Done names it once it succeeded, "" when Title serves. Change is the
 // line a file change shows under the row and Preview its removed and added
-// lines. Solo marks a row that records a human decision, and Unsandboxed a
-// call that opts out of the OS sandbox. Command is the command when Title does
+// lines. Solo marks a row that records a human decision, Unsandboxed a
+// call that opts out of the OS sandbox, and Backgroundable a call whose
+// command the human can move to the background. Command is the command when Title does
 // not show all of it.
 type ToolStart struct {
 	CallID, Name, Args string
@@ -94,6 +95,7 @@ type ToolStart struct {
 	Change             string
 	Preview            []tool.PreviewLine
 	Solo, Unsandboxed  bool
+	Backgroundable     bool
 }
 
 // EndKind tells how a call ended; the zero value is that it ran.

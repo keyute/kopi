@@ -97,18 +97,18 @@ type bodyRows struct {
 	rows  []line
 }
 
-func (c *renderCache) lines(b transcript.Block, f blockFolds, spans func(string) []app.Span, now time.Time, width int, th theme) []line {
+func (c *renderCache) lines(b transcript.Block, f blockFolds, spans func(string) []app.Span, bg string, now time.Time, width int, th theme) []line {
 	if c.entries == nil || width != c.width || th != c.th {
 		c.entries, c.bodies, c.width, c.th = map[string]cached{}, map[string]bodyRows{}, width, th
 		c.md, c.planMD = newMarkdown(width, th), nil
 	}
 	if clocked(b) {
-		return c.render(b, f, spans, now)
+		return c.render(b, f, spans, bg, now)
 	}
 	if e, ok := c.entries[b.Key()]; ok && reflect.DeepEqual(e.block, b) && reflect.DeepEqual(e.folds, f) {
 		return e.lines
 	}
-	ls := c.render(b, f, spans, now)
+	ls := c.render(b, f, spans, bg, now)
 	if g, ok := b.(transcript.Group); ok {
 		for _, call := range g.Calls {
 			delete(c.bodies, call.ID)
@@ -144,7 +144,7 @@ func (c *renderCache) callBody(call transcript.Call, expanded bool, now time.Tim
 	return rows
 }
 
-func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string) []app.Span, now time.Time) []line {
+func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string) []app.Span, bg string, now time.Time) []line {
 	width, th := c.width, c.th
 	switch b := b.(type) {
 	case transcript.User:
@@ -152,7 +152,7 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 	case transcript.Assistant:
 		return c.md.rows(b.Key(), b.Text)
 	case transcript.Row:
-		o := renderRow(b.Call, f, now, width, th)
+		o := renderRow(b.Call, f, bg, now, width, th)
 		if b.Call.Plan != "" && (b.Call.State == transcript.Running || f.expanded[0]) {
 			if w := o.bodyWidth(); c.planMD == nil || c.planMD.width != w {
 				c.planMD = newMarkdown(w, th)
@@ -162,9 +162,9 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 		return o.rows
 	case transcript.Group:
 		if clocked(b) {
-			return renderGroup(b, f, now, width, th, c.callBody)
+			return renderGroup(b, f, bg, now, width, th, c.callBody)
 		}
-		return renderGroup(b, f, now, width, th, callBody)
+		return renderGroup(b, f, bg, now, width, th, callBody)
 	case transcript.Notice:
 		return hangLines("κ ", fg(th.muted), b.Text, fg(th.muted), width)
 	case transcript.Retry:
@@ -276,9 +276,9 @@ func callStyles(c transcript.Call, th theme) (bullet, line lipgloss.Style) {
 	return bullet, line
 }
 
-func renderRow(c transcript.Call, f blockFolds, now time.Time, width int, th theme) *outline {
+func renderRow(c transcript.Call, f blockFolds, bg string, now time.Time, width int, th theme) *outline {
 	bullet, lineStyle := callStyles(c, th)
-	text, h := callLine(c, now)
+	text, h := callLine(c, bg, now)
 	o := &outline{width: width}
 	o.title("• ", bullet, c.Title, fg(th.text), h)
 	if text != "" {
@@ -291,7 +291,7 @@ func renderRow(c transcript.Call, f blockFolds, now time.Time, width int, th the
 // renderGroup draws a live group, or a sealed one closed behind ▸ or open
 // behind ▾; live and open groups list their members, each as a row's line and
 // body. body draws a member's rows.
-func renderGroup(g transcript.Group, f blockFolds, now time.Time, width int, th theme, body func(transcript.Call, bool, time.Time, int, theme) []line) []line {
+func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, width int, th theme, body func(transcript.Call, bool, time.Time, int, theme) []line) []line {
 	o := &outline{width: width}
 	text := fg(th.text)
 	switch {
@@ -305,7 +305,7 @@ func renderGroup(g transcript.Group, f blockFolds, now time.Time, width int, th 
 	}
 	for i, c := range g.Calls {
 		label := c.Title
-		line, h := callLine(c, now)
+		line, h := callLine(c, bg, now)
 		if line != "" {
 			label += " · " + line
 		}
@@ -321,8 +321,9 @@ const liveRows = 5
 
 // callLine is what shows under a row's title, or after a member's title, and
 // the click it takes. A running call shows nothing until it has run or waited
-// for hintDelay, so one that ends at once never flashes.
-func callLine(c transcript.Call, now time.Time) (string, hit) {
+// for hintDelay, so one that ends at once never flashes. bg is the key that
+// moves a command to the background, "" when none acts.
+func callLine(c transcript.Call, bg string, now time.Time) (string, hit) {
 	switch c.State {
 	case transcript.Running:
 		if c.Waiting != policy.NotWaiting {
@@ -335,7 +336,11 @@ func callLine(c transcript.Call, now time.Time) (string, hit) {
 			return "waiting for approval", hit{}
 		}
 		if !c.Began.IsZero() && now.Sub(c.Began) >= hintDelay {
-			return "running " + formatDuration(now.Sub(c.Began)), hit{}
+			text := "running " + formatDuration(now.Sub(c.Began))
+			if c.Backgroundable && bg != "" {
+				text += " · " + bg + " to background"
+			}
+			return text, hit{}
 		}
 		return "", hit{}
 	case transcript.OK:
@@ -355,7 +360,7 @@ func callLine(c transcript.Call, now time.Time) (string, hit) {
 func callBody(c transcript.Call, expanded bool, now time.Time, width int, th theme) []line {
 	switch c.State {
 	case transcript.Running:
-		if text, _ := callLine(c, now); text == "" {
+		if text, _ := callLine(c, "", now); text == "" {
 			return nil
 		}
 		return tailRows(bodyText(c.Live), liveRows, width, th)

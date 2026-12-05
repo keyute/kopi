@@ -638,6 +638,40 @@ func TestBackgroundKeyWaitsForAnApproval(t *testing.T) {
 	assert.Empty(t, c.answers)
 }
 
+func TestRunningCallNamesTheConfiguredBackgroundKeyUnlessAPromptIsInFront(t *testing.T) {
+	call := goTest("a")
+	call.Backgroundable = true
+	running := func(m *model) {
+		send(m, event.TurnStart{Prompt: "go"}, call, event.ToolBegan{CallID: "a", At: time.Now().Add(-time.Minute)})
+	}
+	hinted := func(m *model) bool { return strings.Contains(strings.Join(screen(m), "\n"), "to background") }
+
+	m, _ := newTestModel(t, 60, 30)
+	running(m)
+	assert.Contains(t, strings.Join(screen(m), "\n"), "ctrl+b to background")
+	ask := editApproval()
+	send(m, ask)
+	m.relayout()
+	assert.False(t, hinted(m), "not while a prompt is in front")
+	send(m, event.ApprovalEnded{Token: ask.Token})
+	m.relayout()
+	assert.True(t, hinted(m), "the key works again once it is gone")
+
+	for keys, want := range map[string]string{"ctrl+g": "ctrl+g to background", "": ""} {
+		opts := testOptions()
+		opts.Keys["background"] = nil
+		if keys != "" {
+			opts.Keys["background"] = []string{keys}
+		}
+		m, _ := newTestModelWith(t, 60, 30, opts)
+		running(m)
+		assert.Equal(t, want != "", hinted(m), keys)
+		if want != "" {
+			assert.Contains(t, strings.Join(screen(m), "\n"), want)
+		}
+	}
+}
+
 func TestBackgroundSwitchesTheme(t *testing.T) {
 	m, _ := newTestModel(t, 30, 20)
 
@@ -2082,11 +2116,11 @@ func TestScreenProperties(t *testing.T) {
 		{"running turn", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) { history(m); send(m, event.TurnStart{Prompt: "again"}) })
 		}},
-		{"running turn with the background hint", func(t *testing.T) *model {
+		{"running call with the background hint", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {
-				send(m, event.TurnStart{Prompt: "again"})
-				m.view().turnStart = time.Now().Add(-time.Minute)
-				m.status.ForegroundSince = time.Now().Add(-time.Minute)
+				call := goTest("b")
+				call.Backgroundable = true
+				send(m, event.TurnStart{Prompt: "again"}, call, event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)})
 			})
 		}},
 		{"idle while background work runs", func(t *testing.T) *model {

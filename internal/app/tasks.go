@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/pigruntime"
@@ -18,10 +17,8 @@ import (
 // called.
 type Tasks interface {
 	OnChange(f func(tool.TaskInfo))
-	OnForeground(f func())
 	Begin(ctx context.Context, sh *tool.Shell, command string) (*tool.Live, error)
 	Detach() bool
-	ForegroundSince() time.Time
 	List() []tool.TaskInfo
 	Output(id string) (tool.TaskInfo, error)
 	Stop(id string) (info tool.TaskInfo, stopped bool, err error)

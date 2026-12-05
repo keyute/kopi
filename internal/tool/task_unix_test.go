@@ -99,7 +99,6 @@ func TestTasksDetachMovesCommand(t *testing.T) {
 	result := runAsync(ctx, m, sh, command)
 	f := openWriter(t, fifo)
 
-	assert.False(t, m.ForegroundSince().IsZero())
 	assert.True(t, m.Detach())
 	r := waitResult(t, result)
 
@@ -107,7 +106,6 @@ func TestTasksDetachMovesCommand(t *testing.T) {
 	assert.Empty(t, r.out)
 	assert.Equal(t, dir, filepath.Dir(r.moved.OutputFile))
 	assert.Equal(t, Moved{ID: "t1", OutputFile: r.moved.OutputFile}, r.moved)
-	assert.True(t, m.ForegroundSince().IsZero())
 	assert.False(t, m.Detach())
 	assert.Equal(t, TaskRunning, nextEvent(t, events).Status)
 	// A cancel of the original call no longer reaches the moved command.
@@ -216,7 +214,6 @@ func TestLiveWaitEndsInForeground(t *testing.T) {
 	assert.Equal(t, command, info.Command)
 	assert.Equal(t, "ok\n", info.Output)
 	assert.False(t, info.Ended.IsZero())
-	assert.True(t, m.ForegroundSince().IsZero())
 
 	failed, err := m.Begin(t.Context(), sh, "exit 3")
 	require.NoError(t, err)
@@ -224,31 +221,6 @@ func TestLiveWaitEndsInForeground(t *testing.T) {
 	assert.Equal(t, TaskFailed, failed.Info().Status)
 	assert.Equal(t, "exit code 3", failed.Info().Reason)
 	assert.Empty(t, events)
-}
-
-func TestForegroundSinceIsTheEarliestLiveStart(t *testing.T) {
-	sh := NewShell(t.TempDir(), nil)
-	m, _ := newTasks(t)
-	firstCommand, firstFIFO := echoFIFO(t)
-	first, err := m.Begin(t.Context(), sh, firstCommand)
-	require.NoError(t, err)
-	firstDone := waitAsync(t.Context(), first)
-	firstSince := m.ForegroundSince()
-	assert.False(t, firstSince.IsZero())
-
-	secondCommand, secondFIFO := echoFIFO(t)
-	second, err := m.Begin(t.Context(), sh, secondCommand)
-	require.NoError(t, err)
-	secondDone := waitAsync(t.Context(), second)
-	assert.Equal(t, firstSince, m.ForegroundSince(), "a later command leaves the earliest start")
-
-	writeLine(t, openWriter(t, firstFIFO), "a\n")
-	assert.Equal(t, Moved{}, waitMoved(t, firstDone))
-	assert.True(t, m.ForegroundSince().After(firstSince), "the start moves to the command still live")
-
-	writeLine(t, openWriter(t, secondFIFO), "b\n")
-	assert.Equal(t, Moved{}, waitMoved(t, secondDone))
-	assert.True(t, m.ForegroundSince().IsZero())
 }
 
 func TestLiveOutputWhileRunning(t *testing.T) {
@@ -383,7 +355,6 @@ func (c *cancelCleanupContext) Err() error {
 func TestTasksStopAllOwnsCancellationCleanup(t *testing.T) {
 	sh := NewShell(t.TempDir(), nil)
 	m, events := newTasks(t)
-	signals := foregroundSignals(m)
 	command, started, dead := holdFIFO(t, t.TempDir())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -392,10 +363,10 @@ func TestTasksStopAllOwnsCancellationCleanup(t *testing.T) {
 	defer release()
 	result := runAsync(cleanup, m, sh, command)
 	waitFor(t, started, "the grandchild to start")
-	assert.True(t, nextSignal(t, signals))
 	m.mu.Lock()
 	var p *process
 	for task := range m.fg {
+		<-task.ready
 		p = task.p
 	}
 	m.mu.Unlock()
@@ -410,14 +381,14 @@ func TestTasksStopAllOwnsCancellationCleanup(t *testing.T) {
 	}()
 	waitFor(t, stopped, "StopAll to finish cancellation cleanup")
 	assert.True(t, ended(p), "StopAll must wait for the cancelling process")
-	assert.False(t, m.ForegroundSince().IsZero(), "Run retains ownership until cleanup finishes")
+	m.mu.Lock()
+	assert.Len(t, m.fg, 1, "Run retains ownership until cleanup finishes")
+	m.mu.Unlock()
 	release()
 	r := waitResult(t, result)
 	waitFor(t, dead, "the grandchild to die")
 	require.ErrorIs(t, r.err, ErrStopped)
 	assert.Equal(t, Moved{}, r.moved)
-	assert.False(t, nextSignal(t, signals))
-	assert.Empty(t, signals)
 	assert.Empty(t, events)
 	assert.Empty(t, m.List())
 }
@@ -473,19 +444,22 @@ func TestTasksStopAllKillsEveryCommand(t *testing.T) {
 
 func TestTasksStopAllOwnsPromotion(t *testing.T) {
 	sh := NewShell(t.TempDir(), nil)
-	m, events := newTasks(t)
-	command, started, dead := holdFIFO(t, t.TempDir())
+	m := NewTasks()
+	t.Cleanup(m.StopAll)
+	events := make(chan TaskInfo, 16)
 	leaving, release := make(chan struct{}), make(chan struct{})
-	m.OnForeground(func() {
-		if m.ForegroundSince().IsZero() {
+	m.OnChange(func(info TaskInfo) {
+		events <- info
+		if info.Status == TaskRunning {
 			close(leaving)
 			<-release
 		}
 	})
+	command, started, dead := holdFIFO(t, t.TempDir())
 	result := runAsync(t.Context(), m, sh, command)
 	waitFor(t, started, "the grandchild to start")
 	require.True(t, m.Detach())
-	waitFor(t, leaving, "the foreground exit signal")
+	waitFor(t, leaving, "the promotion callback")
 	stopped := make(chan struct{})
 	go func() {
 		m.StopAll()
@@ -509,64 +483,6 @@ func TestTasksStopAllOwnsPromotion(t *testing.T) {
 	assert.Empty(t, m.List())
 	assert.Equal(t, TaskRunning, nextEvent(t, events).Status)
 	assert.Empty(t, events, "a forgotten task must not report its end")
-}
-
-// foregroundSignals records whether a foreground command runs as each foreground signal observes it.
-func foregroundSignals(m *Tasks) <-chan bool {
-	ch := make(chan bool, 16)
-	m.OnForeground(func() { ch <- !m.ForegroundSince().IsZero() })
-	return ch
-}
-
-func nextSignal(t *testing.T, signals <-chan bool) bool {
-	t.Helper()
-	select {
-	case fg := <-signals:
-		return fg
-	case <-time.After(waitLimit):
-		t.Fatal("timed out waiting for a foreground signal")
-		return false
-	}
-}
-
-func TestTasksSignalForegroundChanges(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		end  func(t *testing.T, m *Tasks, f *os.File, cancel context.CancelFunc)
-	}{
-		{"ends", func(t *testing.T, _ *Tasks, f *os.File, _ context.CancelFunc) { writeLine(t, f, "hi\n") }},
-		{"detached", func(_ *testing.T, m *Tasks, _ *os.File, _ context.CancelFunc) { m.Detach() }},
-		{"cancelled", func(_ *testing.T, _ *Tasks, _ *os.File, cancel context.CancelFunc) { cancel() }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sh := NewShell(t.TempDir(), nil)
-			m, _ := newTasks(t)
-			signals := foregroundSignals(m)
-			command, fifo := echoFIFO(t)
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			result := runAsync(ctx, m, sh, command)
-			f := openWriter(t, fifo)
-
-			assert.True(t, nextSignal(t, signals), "the signal comes once the command is live")
-			tc.end(t, m, f, cancel)
-			waitResult(t, result)
-			assert.False(t, nextSignal(t, signals))
-			assert.Empty(t, signals)
-		})
-	}
-}
-
-func TestTasksStartSignalsNoForeground(t *testing.T) {
-	sh := NewShell(t.TempDir(), nil)
-	m, events := newTasks(t)
-	signals := foregroundSignals(m)
-
-	_, err := m.Start(t.Context(), sh, "true")
-	require.NoError(t, err)
-	assert.Equal(t, TaskRunning, nextEvent(t, events).Status)
-	assert.Equal(t, TaskCompleted, nextEvent(t, events).Status)
-	assert.Empty(t, signals)
 }
 
 func TestTasksStopAllStopsShellAndAgentTogether(t *testing.T) {

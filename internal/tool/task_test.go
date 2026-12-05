@@ -53,8 +53,6 @@ func (c *startingContext) Err() error {
 func TestTasksStopAllOwnsPendingStart(t *testing.T) {
 	sh := NewShell(t.TempDir(), nil)
 	m, events := newTasks(t)
-	signals := make(chan struct{}, 2)
-	m.OnForeground(func() { signals <- struct{}{} })
 	ctx := &startingContext{Context: t.Context(), entered: make(chan struct{}), release: make(chan struct{})}
 	result := make(chan error, 1)
 	go func() {
@@ -107,7 +105,6 @@ func TestTasksStopAllOwnsPendingStart(t *testing.T) {
 	assert.True(t, ended(pending.p))
 	assert.Empty(t, m.List())
 	assert.Empty(t, events)
-	assert.Empty(t, signals)
 	info, err := m.Start(t.Context(), sh, "true")
 	require.NoError(t, err)
 	assert.Equal(t, "t1", info.ID)
@@ -129,7 +126,6 @@ func TestTasksRunPassesForegroundResult(t *testing.T) {
 
 	assert.Empty(t, events)
 	assert.Empty(t, m.List())
-	assert.True(t, m.ForegroundSince().IsZero())
 }
 
 func TestTasksDoNotStartCanceled(t *testing.T) {
@@ -144,7 +140,6 @@ func TestTasksDoNotStartCanceled(t *testing.T) {
 	assert.Equal(t, Moved{}, moved)
 	_, err = m.Start(ctx, sh, "echo unexpected")
 	require.ErrorIs(t, err, context.Canceled)
-	assert.True(t, m.ForegroundSince().IsZero())
 
 	info, err := m.Start(t.Context(), sh, "true")
 	require.NoError(t, err)

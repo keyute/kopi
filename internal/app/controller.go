@@ -331,7 +331,6 @@ func NewController(rt *pigruntime.Runtime, cfg Config) *Controller {
 	}
 	c.setup()
 	cfg.Tasks.OnChange(c.taskChanged)
-	cfg.Tasks.OnForeground(func() { c.relay.emit(event.TasksChanged{}) })
 	c.limits = newLimits(rt.Limits, c.modelProvider, c.relay.emit)
 	if cfg.Limits {
 		c.relay.subscribe(c.limits.observe)
@@ -1071,7 +1070,6 @@ func (c *Controller) Status() Status {
 		}
 	}
 	c.queue.Unlock()
-	s.ForegroundSince = c.cfg.Tasks.ForegroundSince()
 	s.Limits = c.limits.get()
 	return s
 }

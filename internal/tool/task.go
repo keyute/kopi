@@ -66,13 +66,12 @@ type Moved struct {
 // timeout or on Detach, and tracks the background ones and the agent tasks its
 // callers start.
 type Tasks struct {
-	mu           sync.Mutex
-	next         int
-	tasks        []*task // background only, in id order
-	fg           map[*task]struct{}
-	pending      map[*task]struct{}
-	onChange     func(TaskInfo)
-	onForeground func()
+	mu       sync.Mutex
+	next     int
+	tasks    []*task // background only, in id order
+	fg       map[*task]struct{}
+	pending  map[*task]struct{}
+	onChange func(TaskInfo)
 }
 
 type task struct {
@@ -125,15 +124,6 @@ func NewTasks() *Tasks {
 func (m *Tasks) OnChange(f func(TaskInfo)) {
 	m.mu.Lock()
 	m.onChange = f
-	m.mu.Unlock()
-}
-
-// OnForeground registers f, called without the manager's lock when a Run's
-// command becomes live in the foreground and when it leaves the foreground;
-// f must not block and re-reads ForegroundSince.
-func (m *Tasks) OnForeground(f func()) {
-	m.mu.Lock()
-	m.onForeground = f
 	m.mu.Unlock()
 }
 
@@ -214,12 +204,6 @@ func (m *Tasks) Begin(ctx context.Context, sh *Shell, command string) (*Live, er
 	}
 	t.p = p
 	close(t.ready)
-	m.mu.Lock()
-	f := m.onForeground
-	m.mu.Unlock()
-	if f != nil {
-		f()
-	}
 	return &Live{m: m, t: t}, nil
 }
 
@@ -253,14 +237,10 @@ func (l *Live) Wait(ctx context.Context, timeout time.Duration) Moved {
 		delete(m.fg, t)
 	}
 	change := m.onChange
-	f := m.onForeground
 	m.mu.Unlock()
 	if info.ID != "" {
 		p.out.keep()
 		info.OutputFile = p.out.file()
-		if f != nil {
-			f()
-		}
 		if change != nil {
 			change(info)
 		}
@@ -273,11 +253,7 @@ func (l *Live) Wait(ctx context.Context, timeout time.Duration) Moved {
 	<-p.done
 	m.mu.Lock()
 	delete(m.fg, t)
-	f = m.onForeground
 	m.mu.Unlock()
-	if f != nil {
-		f()
-	}
 	return Moved{}
 }
 
@@ -337,20 +313,6 @@ func (m *Tasks) Detach() bool {
 		}
 	}
 	return len(m.fg) > 0
-}
-
-// ForegroundSince is the earliest start among the foreground commands, zero
-// when there are none.
-func (m *Tasks) ForegroundSince() time.Time {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var since time.Time
-	for t := range m.fg {
-		if since.IsZero() || t.started.Before(since) {
-			since = t.started
-		}
-	}
-	return since
 }
 
 // List returns the background tasks in id order, without their Output.

@@ -60,6 +60,7 @@ func (d *display) apply(ev event.Event) event.Event {
 		}
 		e.Solo = t.Display.Solo
 		e.Unsandboxed = t.Unsandboxed != nil && t.Unsandboxed(args)
+		e.Backgroundable = t.Backgroundable != nil && t.Backgroundable(args)
 		return e
 	case event.ToolEnd:
 		if e.Kind == event.EndInterrupted {

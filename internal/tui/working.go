@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/app"
 )
@@ -21,18 +20,10 @@ func newSpinner(th theme) spinner.Model {
 	return spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(fg(th.accent)))
 }
 
-// workingRow is the row above the composer while a turn runs; hint follows
-// text, dimmer. Within width the hint is dropped first, then the text cut.
-func workingRow(sp *spinner.Model, text, hint string, width int, th theme) string {
-	if 2+ansi.StringWidth(text+hint) > width {
-		hint = ""
-	}
-	text = cut(text, width-2)
-	row := sp.View() + " " + fg(th.muted).Render(text)
-	if hint != "" {
-		row += fg(th.dim).Render(hint)
-	}
-	return row
+// workingRow is the row above the composer while a turn runs, its text cut to
+// width.
+func workingRow(sp *spinner.Model, text string, width int, th theme) string {
+	return sp.View() + " " + fg(th.muted).Render(cut(text, width-2))
 }
 
 // workingText is the working row's text, false when it is not shown. A
@@ -88,14 +79,4 @@ func countText(n int, noun string) string {
 		s += "s"
 	}
 	return s
-}
-
-// workingHint names the background key while the main turn's foreground
-// command can be moved to the background, "" otherwise.
-func (m *model) workingHint() string {
-	ks := m.keys.background.Keys()
-	if m.shown != app.Main || !m.view().busy || m.front() != nil || m.status.ForegroundSince.IsZero() || time.Since(m.status.ForegroundSince) < hintDelay || len(ks) == 0 {
-		return ""
-	}
-	return " · " + ks[0] + " to background"
 }

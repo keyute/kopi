@@ -828,10 +828,14 @@ func (m *model) relayout() {
 	blocks := v.tr.Blocks()
 	v.folds.settle(blocks)
 	spans := func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }
+	var bg string
+	if ks := m.keys.background.Keys(); m.shown == app.Main && m.front() == nil && len(ks) > 0 {
+		bg = ks[0]
+	}
 	old := v.lines
 	v.lines = header(m.version, m.width, m.th)
 	for _, b := range blocks {
-		ls := v.cache.lines(b, v.folds.of(b), spans, now, m.width, m.th)
+		ls := v.cache.lines(b, v.folds.of(b), spans, bg, now, m.width, m.th)
 		if len(ls) == 0 {
 			continue
 		}
@@ -944,7 +948,7 @@ func (m *model) place() {
 	rows = append(rows, m.pending...)
 	if shown {
 		m.geo.working = len(rows)
-		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.workingHint(), m.width, m.th)})...)
+		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.width, m.th)})...)
 		if spacer {
 			rows = append(rows, blank())
 		}

@@ -221,6 +221,10 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			return Result{Text: fmt.Sprintf(movedFormat, moved.ID) + BackgroundTail(moved.OutputFile, wakes)}, nil
 		}
 	}
+	var backgroundable func(json.RawMessage) bool
+	if tasks != nil {
+		backgroundable = bashForeground
+	}
 	return Tool{
 		Name:        "Bash",
 		Label:       "Bash",
@@ -231,13 +235,14 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			"required":             []string{"command"},
 			"additionalProperties": false,
 		},
-		Capability:    policy.Exec,
-		Command:       bashCommand,
-		Sandboxed:     sh.Sandboxed(),
-		PlanSandboxed: planSandboxed,
-		PlanAdmitted:  true,
-		Unsandboxed:   unsandboxedHook,
-		Stream:        stream,
+		Capability:     policy.Exec,
+		Command:        bashCommand,
+		Sandboxed:      sh.Sandboxed(),
+		PlanSandboxed:  planSandboxed,
+		PlanAdmitted:   true,
+		Unsandboxed:    unsandboxedHook,
+		Backgroundable: backgroundable,
+		Stream:         stream,
 		Run: func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
 			return stream(ctx, raw, admit, nil)
 		},
@@ -370,6 +375,15 @@ func bashUnsandboxed(raw json.RawMessage) bool {
 	}
 	_ = json.Unmarshal(raw, &args)
 	return args.Unsandboxed
+}
+
+// bashForeground decodes leniently for the same reason as bashCommand.
+func bashForeground(raw json.RawMessage) bool {
+	var args struct {
+		RunInBackground bool `json:"run_in_background"`
+	}
+	_ = json.Unmarshal(raw, &args)
+	return !args.RunInBackground
 }
 
 func bashTitle(raw json.RawMessage, unsandboxedOffered bool) string {

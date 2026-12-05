@@ -182,6 +182,19 @@ func TestDisplayFillsStartFields(t *testing.T) {
 	assert.False(t, plain.Unsandboxed)
 }
 
+func TestDisplayBashStartCarriesBackgroundable(t *testing.T) {
+	sh := tool.NewShell(t.TempDir(), nil)
+	withTasks := newDisplay([]tool.Tool{tool.NewBash(sh, sh, tool.NewTasks(), false, false)})
+	withoutTasks := newDisplay([]tool.Tool{tool.NewBash(sh, sh, nil, false, false)})
+	start := func(d *display, args string) bool {
+		return d.apply(event.ToolStart{CallID: "c", Name: "Bash", Args: args}).(event.ToolStart).Backgroundable
+	}
+
+	assert.True(t, start(withTasks, `{"command":"sleep 1"}`))
+	assert.False(t, start(withTasks, `{"command":"sleep 1","run_in_background":true}`))
+	assert.False(t, start(withoutTasks, `{"command":"sleep 1"}`))
+}
+
 func TestDisplayBody(t *testing.T) {
 	trimmed := testTool("Trim", policy.Read, nil)
 	trimmed.Display.Body = strings.ToUpper
