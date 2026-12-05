@@ -66,9 +66,9 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 
 ## `effort`
 
-- `off`, `minimal`, `low`, `medium` (default), `high`, `xhigh` or `max`: the reasoning effort every main session opens at, new or resumed. [`/effort`](usage.md#commands) replaces it until Kopi exits. A level the model lacks is clamped to the nearest it has.
+- `off`, `minimal`, `low`, `medium` (default), `high`, `xhigh` or `max`: the reasoning effort every main session opens at, new or resumed. `--effort` overrides it; [`/effort`](usage.md#commands) replaces it until Kopi exits. A level the model lacks is clamped to the nearest it has.
 - On a model that does not reason, `/effort` leaves the process-wide choice unchanged; switch to a reasoning model first to change it.
-- `kopi -p` takes its effort from this key; `ultrathink` is not read from its prompt.
+- `kopi -p` takes its effort from this key or `--effort`; `ultrathink` is not read from its prompt.
 - [Subagents](subagents.md) use their definition's `effort`.
 - A wrong value fails at start.
 

@@ -39,9 +39,10 @@ func TestConfigShowsOrigins(t *testing.T) {
 	assert.Regexp(t, `classifier\.instructions\s+= \[\]\s+\(default\)`, stdout)
 	assert.Regexp(t, `model\s+= global/model-1\s+`+regexp.QuoteMeta("(global ("+configFile+"))"), stdout)
 
-	stdout, _, err = execute(t, "", "config", "--model", "flag/model-2")
+	stdout, _, err = execute(t, "", "config", "--model", "flag/model-2", "--effort", "high")
 	require.NoError(t, err)
 	assert.Regexp(t, `model\s+= flag/model-2\s+\(flags\)`, stdout)
+	assert.Regexp(t, `effort\s+= high\s+\(flags\)`, stdout)
 	assert.NotContains(t, stdout, "AUTH_MARKER_c41f")
 	assert.Equal(t, before, pigruntimetest.Snapshot(t, e.root))
 }
