@@ -30,6 +30,7 @@ When the lists do not fit, `page-up` and `page-down` scroll them with the answer
 - An answer is saved in `trust.json` and covers the folders below it; the closest saved folder decides.
 - In your home directory or the root the answer holds for this run only.
 - Cancelling saves nothing and skips all three for this run. Print mode never asks: in an undecided folder it skips them and warns on stderr.
+- `kopi -p --trust` trusts the start directory for that run only: its servers, instruction files and skills load, nothing is saved in `trust.json`, and the warning does not appear. A saved `untrusted` for the folder or a folder above it fails the start when the folder has any of the three. Fullscreen fails with `--trust`, since it asks; [added directories](#added-directories) keep following saved decisions.
 - To change a saved answer, remove the folder's entry from `trust.json`.
 
 ## Added directories
@@ -52,4 +53,4 @@ A folder added with [`/add-dir` or `--add-dir`](usage.md#commands) follows the s
 
 ## Not implemented
 
-- A command or flag to set or change a folder's trust.
+- A command or flag to save or change a folder's trust.

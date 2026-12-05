@@ -19,7 +19,7 @@
 - Fullscreen and print mode are two frontends over one controller. They differ in one fact: fullscreen has a human at a terminal; print mode has none and is one run of the prompt it was started with. `fullscreen` in `cmd/root.go` and `Config.Unattended` in `internal/app` are that fact; no other code asks which interface runs.
 - A part only one interface has (the plan store, the user's shell, prompt history) is nil in the other, and nil is tested only for that part's own use, never as a stand-in for the interface.
 - A difference between them is one of four kinds; a new one is put in a kind when it is added:
-  - An answer: what waits for a human (an approval, a question, a plan approval and its plan file, a trust decision, a sign-in). Print mode never waits: the call is denied, a tool that only asks is not offered, an undecided folder stays untrusted, a missing credential fails the start. Only the classifier, where it already may, answers instead.
+  - An answer: what waits for a human (an approval, a question, a plan approval and its plan file, a trust decision, a sign-in). Print mode never waits: the call is denied, a tool that only asks is not offered, an undecided folder stays untrusted unless `--trust` trusts the start directory for that run, a missing credential fails the start. Only the classifier, where it already may, answers instead.
   - Control input: what a human types to Kopi, not to the model (commands, `!`, `/btw`, `ultracode`, `ultrathink`, mode switches) and its history. Print mode has none: its prompt is the caller's text, sent verbatim; nothing in it grants authority or changes a setting. A skill it names is loaded, as `Skill` would.
   - The screen: what only a terminal shows (the title, the status line and what is fetched only for it, drawn diagrams, where the log goes).
   - The run: fullscreen runs until the human leaves. A print run waits for the MCP servers before its one prompt (at most 10 seconds) and ends when its turn has ended and no agent it started (a subagent, a workflow) still runs. A background command is not waited for: its end starts no turn, the launch result says to read its output, and one still running at the end is stopped.
@@ -75,11 +75,11 @@
 - A behaviour users reasonably set differently is a `config.json` key with its default in `config.Defaults()`. A flag that overrides a key is a config layer over the file, never a separate code path; a flag that adds to a list key (`--allowed-tools`, `--disallowed-tools`) is one more source after the file's.
 - A setting or grant a main session runs with has one lifetime, set by where its value came from:
   - Config: `config.json` as read at start (defaults, then the file) and a flag that overrides or adds to one of its keys (`--model`, `--mode`, `--allowed-tools`, `--disallowed-tools`). Applies at every session open, new or resumed, whoever starts Kopi.
-  - Typed: what the human gives a running Kopi (`/model`, `/effort`, `/add-dir`), or gives at start with a flag that has no key behind it (`--add-dir`). Replaces config until Kopi exits.
+  - Typed: what the human gives a running Kopi (`/model`, `/effort`, `/add-dir`), or gives at start with a flag that has no key behind it (`--add-dir`, `--trust`). Replaces config until Kopi exits.
   - Authority: what the human grants a session (a mode switched to, the edits grant, `Workflow` made callable by `ultracode`). Ends with that session (see Authority).
   - Saved: the conversation and what is filed under its id. It may record a setting or a grant as conversation (a model or effort change, a mode line); none is read back.
 - Nothing crosses: a saved session supplies no setting, a new session inherits no authority, and a command line Kopi gives something else to run (the terminal's resume command) carries only the session and the config flags.
-- A trust decision and a sign-in are filed in Kopi's home on the human's word and outlive the process on purpose; they are none of these.
+- A trust decision and a sign-in are filed in Kopi's home on the human's word and outlive the process on purpose; they are none of these. `--trust` files nothing.
 - A new flag, command or key is put in one lifetime when it is added.
 - A flag that only picks the session to open or how the process runs (`--resume`, `--continue`, `--print`, `--log-level`) carries no setting and has no lifetime.
 - Add a key only for a setting someone needs to change, never to move mechanics out of the binary.

@@ -2230,7 +2230,7 @@ func TestRootPrintWarnsOnceInUndecidedFolder(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "ok\n", stdout)
-	assert.Equal(t, 1, strings.Count(stderr, "this folder is not trusted, so the MCP servers in its .mcp.json are skipped; run kopi here in a terminal to be asked whether to trust it"), stderr)
+	assert.Equal(t, 1, strings.Count(stderr, "this folder is not trusted, so the MCP servers in its .mcp.json are skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run"), stderr)
 	assert.NotContains(t, stderr, "kopi-no-such-command-7f3a", "the project's server is not started")
 	assert.NoFileExists(t, filepath.Join(e.kopiHome, "trust.json"))
 }
@@ -2281,8 +2281,8 @@ func TestRootPrintSkipsInstructionFilesInAnUndecidedFolder(t *testing.T) {
 	for _, tt := range []struct {
 		name, servers, warning string
 	}{
-		{"instruction files", "", "this folder is not trusted, so its instruction files are skipped; run kopi here in a terminal to be asked whether to trust it"},
-		{"servers and instruction files", `{"mcpServers":{"proj":{"command":"kopi-no-such-command-7f3a"}}}`, "this folder is not trusted, so the MCP servers in its .mcp.json and its instruction files are skipped; run kopi here in a terminal to be asked whether to trust it"},
+		{"instruction files", "", "this folder is not trusted, so its instruction files are skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run"},
+		{"servers and instruction files", `{"mcpServers":{"proj":{"command":"kopi-no-such-command-7f3a"}}}`, "this folder is not trusted, so the MCP servers in its .mcp.json and its instruction files are skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newTestEnv(t)
@@ -2305,6 +2305,46 @@ func TestRootPrintSkipsInstructionFilesInAnUndecidedFolder(t *testing.T) {
 			assert.NoFileExists(t, filepath.Join(e.kopiHome, "trust.json"))
 		})
 	}
+}
+
+func TestRootPrintTrustLoadsInstructionFilesOfAnUndecidedFolder(t *testing.T) {
+	e := newTestEnv(t)
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
+	e.writeMockModels(t, server.URL)
+	e.writeFile(t, filepath.Join(e.workspace, "AGENTS.md"), "project rule 8e07")
+
+	_, stderr, err := execute(t, "", "--model", mockModel, "-p", "--trust", "hi")
+
+	require.NoError(t, err)
+	assert.Contains(t, systemText(t, server.next(t)), "project rule 8e07")
+	assert.NotContains(t, stderr, "not trusted")
+	assert.NoFileExists(t, filepath.Join(e.kopiHome, "trust.json"))
+}
+
+func TestRootPrintTrustFailsOnASavedUntrustedFolder(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeFile(t, filepath.Join(e.workspace, "AGENTS.md"), "project rule 8e07")
+	e.writeTrust(t, e.workspace, "untrusted")
+
+	_, _, err := execute(t, "", "--model", mockModel, "-p", "--trust", "hi")
+
+	require.ErrorIs(t, err, app.ErrSavedUntrusted)
+	assert.ErrorContains(t, err, "failed to use --trust: ")
+	assert.ErrorContains(t, err, " is saved as not trusted")
+}
+
+func TestRootPrintTrustLeavesAnAddedFolderToItsSavedDecision(t *testing.T) {
+	e := newTestEnv(t)
+	other := filepath.Join(e.root, "other")
+	e.writeFile(t, filepath.Join(other, "AGENTS.md"), "other rule 3b9e")
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
+	e.writeMockModels(t, server.URL)
+
+	_, _, err := execute(t, "", "--model", mockModel, "-p", "--trust", "--add-dir", other, "hi")
+
+	require.NoError(t, err)
+	assert.NotContains(t, fmt.Sprint(server.next(t).body["messages"]), "other rule 3b9e")
+	assert.NoFileExists(t, filepath.Join(e.kopiHome, "trust.json"))
 }
 
 func TestRootPrintLoadsInstructionFilesOfATrustedFolder(t *testing.T) {
@@ -2605,7 +2645,7 @@ func TestSkippedList(t *testing.T) {
 }
 
 func TestRootPrintSkipsSkillsInAnUndecidedFolder(t *testing.T) {
-	const tail = " skipped; run kopi here in a terminal to be asked whether to trust it"
+	const tail = " skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run"
 	for _, tt := range []struct {
 		name         string
 		servers      bool

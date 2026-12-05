@@ -64,7 +64,7 @@ func newRoot() *cobra.Command {
 
 func rootCmd() *cobra.Command {
 	var resumeID string
-	var cont, printOnly bool
+	var cont, printOnly, trustRun bool
 	var allowed, disallowed, addDirs []string
 	var resumeToken string
 	cmd := &cobra.Command{
@@ -84,7 +84,7 @@ func rootCmd() *cobra.Command {
 				{Name: "--allowed-tools", Allow: splitRules(allowed)},
 				{Name: "--disallowed-tools", Deny: splitRules(disallowed)},
 			}
-			return run(cmd, args, printOnly, resumeToken, flagRules, addDirs, app.OpenRequest{ResumeID: resumeID, Continue: cont})
+			return run(cmd, args, printOnly, trustRun, resumeToken, flagRules, addDirs, app.OpenRequest{ResumeID: resumeID, Continue: cont})
 		},
 	}
 	cmd.PersistentFlags().String("model", "", "model as provider/id (overrides the config file)")
@@ -92,6 +92,7 @@ func rootCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&cont, "continue", "c", false, "continue the most recent session in this directory")
 	cmd.Flags().StringVarP(&resumeID, "resume", "r", "", "resume the session with this id")
 	cmd.Flags().BoolVarP(&printOnly, "print", "p", false, "print the response to one prompt and exit")
+	cmd.Flags().BoolVar(&trustRun, "trust", false, "trust the start directory for this run (print mode only)")
 	cmd.PersistentFlags().String("mode", "", "mode sessions start in: plan or execute (overrides the config file)")
 	cmd.Flags().StringArrayVar(&allowed, "allowed-tools", nil, "permission rules to allow, comma-separated or repeated, e.g. \"Edit(docs/**)\"")
 	cmd.Flags().StringArrayVar(&disallowed, "disallowed-tools", nil, "permission rules to deny, comma-separated or repeated")
@@ -284,7 +285,7 @@ func readPrompt(in io.Reader, args []string) (string, error) {
 	return strings.Join(prompt, "\n\n"), nil
 }
 
-func run(cmd *cobra.Command, args []string, printOnly bool, resumeToken string, flagRules []policy.Source, addDirs []string, req app.OpenRequest) (err error) {
+func run(cmd *cobra.Command, args []string, printOnly, trustRun bool, resumeToken string, flagRules []policy.Source, addDirs []string, req app.OpenRequest) (err error) {
 	paths, err := config.ResolvePaths()
 	if err != nil {
 		return err
@@ -298,6 +299,9 @@ func run(cmd *cobra.Command, args []string, printOnly bool, resumeToken string, 
 		return err
 	}
 	fullscreen := !printOnly && isTerminal(cmd.InOrStdin()) && isTerminal(cmd.OutOrStdout())
+	if fullscreen && trustRun {
+		return errors.New("--trust works only in print mode: the fullscreen interface asks instead")
+	}
 	var prompt string
 	if fullscreen {
 		if len(args) > 0 {
@@ -341,7 +345,10 @@ func run(cmd *cobra.Command, args []string, printOnly bool, resumeToken string, 
 		return err
 	}
 	projectSkills := app.ProjectSkills(instructionDir, canonicalHome)
-	set, err := app.ResolveServers(resolved.Config.MCPServers, paths.TrustFile, cwd, userHome, projectInstructions, projectSkills, ask)
+	set, err := app.ResolveServers(resolved.Config.MCPServers, paths.TrustFile, cwd, userHome, projectInstructions, projectSkills, ask, trustRun)
+	if errors.Is(err, app.ErrSavedUntrusted) {
+		return fmt.Errorf("failed to use --trust: %w", err)
+	}
 	if err != nil {
 		return err
 	}
@@ -356,7 +363,7 @@ func run(cmd *cobra.Command, args []string, printOnly bool, resumeToken string, 
 		if len(projectSkills) > 0 {
 			parts = append(parts, "its skills")
 		}
-		slog.Warn("this folder is not trusted, so " + skippedList(parts) + " skipped; run kopi here in a terminal to be asked whether to trust it")
+		slog.Warn("this folder is not trusted, so " + skippedList(parts) + " skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run")
 	}
 	instructions, instructionErrs := instruction.Load(paths.InstructionFile, []instruction.Root{{Dir: instructionDir, Trusted: set.Trusted}}, resolved.Config.InstructionFallbacks)
 	// From here until the frontend runs, SIGINT does not kill Kopi: stdio
