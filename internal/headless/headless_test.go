@@ -338,6 +338,25 @@ func TestWaitsForChildAndPrintsTheWokenTurnsReply(t *testing.T) {
 	assert.Equal(t, "the child found it\n", h.out.String())
 }
 
+func TestWaitsForWorkflowAndPrintsTheWokenTurnsReply(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	gate := make(chan struct{})
+	rules, err := policy.NewRules(sb.Workspace, sb.Home, map[string]policy.ToolSpec{"Workflow": {}}, policy.Source{Name: "--allowed-tools", Allow: []string{"Workflow"}})
+	require.NoError(t, err)
+	steps := []ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "Workflow", ID: "c1", Args: map[string]any{"description": "audit", "script": `return await agent("look")`}}),
+		pigruntimetest.Text("launched"),
+		pigruntimetest.Text("the workflow found it"),
+	}
+
+	h := startWith(t, sb, app.Config{Rules: rules, WorkflowModel: "kopi-child/faux-1", MaxWorkflows: 1, MaxAgents: 1}, policy.Plan, "audit", steps, []ai.FauxResponseStep{gatedText(gate, "agent result")})
+	untilIdleWaiting(t, h.c)
+	close(gate)
+
+	require.NoError(t, h.wait(t))
+	assert.Equal(t, "the workflow found it\n", h.out.String())
+}
+
 func TestWaitsForEveryChild(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	gate := make(chan struct{})

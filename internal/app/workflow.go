@@ -164,6 +164,7 @@ func (r *workflowRun) end(status tool.TaskStatus, reason, value string) {
 			})
 		}
 	}
+	c.signalLocked()
 	c.queue.Unlock()
 	c.relay.emit(event.TasksChanged{})
 }

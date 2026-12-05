@@ -450,6 +450,24 @@ func TestRemovesOnlyForBareDeny(t *testing.T) {
 	assert.False(t, d.rules(t, Source{Name: "config", Deny: []string{"*(.env)"}}).Removes("Read"))
 }
 
+func TestAllowsOnlyForBareAllow(t *testing.T) {
+	d := newDirs(t)
+	r := d.rules(t,
+		Source{Name: "config", Allow: []string{"Read", "Edit(.env)", "Write", "Write(!.env)"}, Ask: []string{"Edit"}},
+		Source{Name: "flags", Allow: []string{"Read(.env)"}},
+	)
+	assert.True(t, r.Allows("Read"))
+	assert.False(t, r.Allows("Edit"))
+	assert.False(t, r.Allows("Write"))
+	assert.True(t, d.rules(t, Source{Name: "config", Allow: []string{"Edit(.env)"}}, Source{Name: "flags", Allow: []string{"Edit"}}).Allows("Edit"))
+	assert.False(t, (*Rules)(nil).Allows("Read"))
+
+	all := d.rules(t, Source{Name: "config", Allow: []string{"*"}})
+	for tool := range testTools {
+		assert.True(t, all.Allows(tool), tool)
+	}
+}
+
 func TestBuiltInAsksForEditsUnderGit(t *testing.T) {
 	d := newDirs(t)
 	r := d.rules(t)

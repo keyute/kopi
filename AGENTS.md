@@ -14,6 +14,18 @@
 - Everything else lives under `internal/<noun>`.
 - Behaviour lives in `internal/app`, the frontend-neutral controller. Frontends (`internal/tui`, `internal/headless`) only pass input in and render events.
 
+## Interfaces
+
+- Fullscreen and print mode are two frontends over one controller. They differ in one fact: fullscreen has a human at a terminal; print mode has none and is one run of the prompt it was started with. `fullscreen` in `cmd/root.go` and `Config.Unattended` in `internal/app` are that fact; no other code asks which interface runs.
+- A part only one interface has (the plan store, the user's shell, prompt history) is nil in the other, and nil is tested only for that part's own use, never as a stand-in for the interface.
+- A difference between them is one of four kinds; a new one is put in a kind when it is added:
+  - An answer: what waits for a human (an approval, a question, a plan approval and its plan file, a trust decision, a sign-in). Print mode never waits: the call is denied, a tool that only asks is not offered, an undecided folder stays untrusted, a missing credential fails the start. Only the classifier, where it already may, answers instead.
+  - Control input: what a human types to Kopi, not to the model (commands, `!`, `/btw`, `ultracode`, `ultrathink`, mode switches) and its history. Print mode has none: its prompt is the caller's text, sent verbatim; nothing in it grants authority or changes a setting. A skill it names is loaded, as `Skill` would.
+  - The screen: what only a terminal shows (the title, the status line and what is fetched only for it, drawn diagrams, where the log goes).
+  - The run: fullscreen runs until the human leaves. A print run waits for the MCP servers before its one prompt (at most 10 seconds) and ends when its turn has ended and no agent it started (a subagent, a workflow) still runs. A background command is not waited for: its end starts no turn, the launch result says to read its output, and one still running at the end is stopped.
+- Everything else is the same in both: the tools, the rules, the sandbox, subagents, workflows, MCP, and model-facing text except where it states one of the four. Nothing is withheld from print mode for being print mode, and no rule, key or flag means something else there.
+- A print run runs only with Config. What a session is granted by typing has a Config form or print mode lacks it: mode (`mode`), edits (allow rules), directories (`--add-dir`), `Workflow` (an allow rule).
+
 ## PiG boundary
 
 - PiG is Kopi's runtime: the agent loop, sessions and their files, providers and sign-in, compaction and retry, the MCP client and skill parsing are PiG's. Use PiG's public API for anything in that territory. Hand-write only what PiG keeps internal, what it does only through ambient discovery, or what would bypass `internal/policy`, `tool.Workspace` or `tool.Shell`.
@@ -34,7 +46,7 @@
 - Every model-facing tool goes through `internal/policy`: `Gate.Before` in the pre-dispatch hook and `Gate.Admit` inside execution.
 - Skills load only from `$KOPI_HOME/skills`, `~/.agents/skills` and a trusted folder's `.agents/skills`; the `Skill` tool reads only a loaded skill's text and files inside the directory that skill was loaded from, and on every read refuses a file in Kopi's home outside `skills/`.
 - Subagent definitions load only from `$KOPI_HOME/agents`, once at startup. A subagent's session has its own gate over the same rules and shares the mode holder unless its definition pins plan mode. A subagent never gets `Agent`, `SendMessage`, `Workflow`, `AskUserQuestion`, `ExitPlanMode` or `TaskStop`, never reaches the plan file, and its `Bash` never backgrounds.
-- `Workflow` is offered only in the fullscreen interface and becomes callable only when a human prompt in the main session contains `ultracode`. A workflow agent's session is opened as a subagent's is, from the same definitions, and never gets `Workflow`; the script reaches Kopi only through `agent()`.
+- `Workflow` becomes callable in the main session from its open when a bare allow rule names it, or once a human prompt in the main session contains `ultracode`; a bare deny removes it, and the classifier cannot grant it. A workflow agent's session is opened as a subagent's is, from the same definitions, and never gets `Workflow`; the script reaches Kopi only through `agent()`.
 - A command the human types with `!` is control input, not a tool call: it runs through `tool.Shell` outside the sandbox and the gate, in both modes, only from the fullscreen composer and only for the main session. Model output, `Controller.Prompt`, print mode, skills and subagents never run one.
 - `/btw` is human control input, only from the fullscreen composer and only for the main session. Its question and answer never enter a session: the answer is one request made from the main session's messages by its model at its effort, through `pigruntime` (`Runtime.AnswerFrom`), and no tool call in the reply runs.
 - Only human control input changes mode: `/plan`, `/execute`, Shift+Tab and Yes in the `ExitPlanMode` dialog. Sessions start and resume in the configured `mode` (default plan); `--mode` overrides the config file.
@@ -95,7 +107,7 @@
 - Whatever is listed for the model (tools, servers, files) is in a fixed order: sorted, or the order discovery defines; never map order.
 - Instruction files are read once at startup, an added directory's when it is added. `internal/instruction` finds them; PiG places them.
 - Skills are read once at startup; `internal/skill` finds the project folders and PiG loads them. The `Skill` tool's description lists them, and a skill a user names arrives as a message with that prompt.
-- Always-loaded text is what every session needs. Guidance for one tool goes in its description; what is needed only sometimes loads on demand, as deferred MCP tools do, and `Workflow` on its keyword.
+- Always-loaded text is what every session needs. Guidance for one tool goes in its description; what is needed only sometimes loads on demand, as deferred MCP tools do, and `Workflow` on its keyword or allow rule.
 - Text is injected on an event, once; no per-turn reminders. Hidden text counts as told when the session reports that the model read it, never when it is handed over.
 - Human input reaches the model in the order typed; the transcript shows what is in the session in session order, and input not in yet is shown above the composer until the event for its being read.
 - Kopi sets no size budget on instruction files; text from an MCP server is capped.

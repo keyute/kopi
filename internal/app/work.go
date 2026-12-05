@@ -81,8 +81,8 @@ func (c *Controller) FollowWork() *WorkQueue {
 	return q
 }
 
-// Next consumes the oldest retained turn, or reports whether subagents remain.
-// Consumption and the idle check are atomic with turn and subagent transitions.
+// Next consumes the oldest retained turn, or reports whether subagents or workflows remain.
+// Consumption and the idle check are atomic with turn, subagent and workflow transitions.
 // The returned channel closes when another check may give a different result.
 func (q *WorkQueue) Next() (w *Work, live bool, changed <-chan struct{}) {
 	c := q.c
@@ -96,7 +96,7 @@ func (q *WorkQueue) Next() (w *Work, live bool, changed <-chan struct{}) {
 	if c.changed == nil {
 		c.changed = make(chan struct{})
 	}
-	return w, c.live > 0, c.changed
+	return w, c.live > 0 || c.runningWorkflowsLocked() > 0, c.changed
 }
 
 // Close releases all retained turns and stops retaining new ones.

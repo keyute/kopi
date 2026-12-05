@@ -133,7 +133,7 @@ func permissionRules(cwd, home string, tools []tool.Tool, perms config.Permissio
 		{Name: origins["permissions.deny"], Deny: perms.Deny},
 	}
 	// ToolSearch, Skill, WebSearch, AskUserQuestion, ExitPlanMode, Agent, SendMessage, Workflow and StructuredOutput are known to rules even when the session lacks them.
-	specs := tool.Specs(slices.Concat(tools, []tool.Tool{tool.NewToolSearch(nil, nil, nil, nil), tool.NewSkill(nil, ""), tool.NewWebSearch(nil), tool.NewAskUserQuestion(nil), tool.NewExitPlanMode(nil, nil), tool.NewAgent(nil, nil), tool.NewSendMessage(nil), tool.NewWorkflow(nil, nil, 1, 1, false), tool.NewStructuredOutput(nil, nil)}))
+	specs := tool.Specs(slices.Concat(tools, []tool.Tool{tool.NewToolSearch(nil, nil, nil, nil), tool.NewSkill(nil, ""), tool.NewWebSearch(nil), tool.NewAskUserQuestion(nil), tool.NewExitPlanMode(nil, nil), tool.NewAgent(nil, nil), tool.NewSendMessage(nil), tool.NewWorkflow(nil, nil, 1, 1, false, false), tool.NewStructuredOutput(nil, nil)}))
 	rules, err := policy.NewRules(cwd, home, specs, append(sources, flagRules...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load permission rules: %w", err)
@@ -482,8 +482,9 @@ func run(cmd *cobra.Command, args []string, printOnly bool, resumeToken string, 
 			return fmt.Errorf("failed to use %q in %s: %w", "smallModel", paths.ConfigFile, err)
 		}
 	}
-	// Workflow agents run only where Workflow can be offered.
-	if fullscreen && !rules.Removes("Workflow") && resolved.Config.Workflows.Model != "" {
+	// Workflow agents run only where Workflow can become callable.
+	workflowCallable := !rules.Removes("Workflow") && (fullscreen || rules.Allows("Workflow"))
+	if workflowCallable && resolved.Config.Workflows.Model != "" {
 		if err := checkModel(resolved.Config.Workflows.Model, resolved.Origins["workflows.model"]); err != nil {
 			return fmt.Errorf("failed to use %q in %s: %w", "workflows.model", paths.ConfigFile, err)
 		}
@@ -504,7 +505,7 @@ func run(cmd *cobra.Command, args []string, printOnly bool, resumeToken string, 
 		}
 		_, _, err := config.ParseModelRef(def.Model)
 		// A definition's model serves the Agent tool and workflow agents.
-		if err == nil && (!rules.Removes("Agent") || fullscreen && !rules.Removes("Workflow")) {
+		if err == nil && (!rules.Removes("Agent") || workflowCallable) {
 			err = checkModel(def.Model, "")
 		}
 		if err != nil {

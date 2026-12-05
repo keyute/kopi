@@ -16,12 +16,21 @@ kopi version
 - The prompt is the argument, piped stdin, or both (stdin, a blank line, then the argument). It is never run as a command; a [skill](skills.md) it names is loaded.
 - Print mode prints only the reply's final message. Ctrl+C interrupts the turn; a failed or interrupted turn exits with status 1.
 - `--model provider/id` picks the model for one run; see [`model`](configuration.md#model).
-- `-c` and `-r` work with `-p`; the session opens at once, while the [MCP servers](mcp.md#startup) connect.
+- `-c` and `-r` work with `-p`; the run waits for the [MCP servers](mcp.md#startup) before its prompt.
 - A resumed session runs on this run's [session model](configuration.md#model) and [effort](configuration.md#effort), not the ones it last ran with.
-- Resuming redraws the earlier conversation, tool activity folded. On exit from a session with messages, Kopi prints the resume command.
+- Resuming redraws the earlier conversation, tool activity folded. On exit from a session with messages, the fullscreen interface prints the resume command.
 - `--add-dir <path>` adds a directory to the [workspace](tools.md#file-tools) like [`/add-dir`](#commands). It is repeatable; a path that cannot be added stops the start. In print mode, a folder no [trust](trust.md#added-directories) decision covers gets file access only.
 - `--log-level` sets the level of `kopi.log` and, in print mode, stderr (default `warn`).
 - `--mode`, `--allowed-tools` and `--disallowed-tools` are in [tools](tools.md#modes) and [permissions](permissions.md#rules). `kopi mcp list` is in [MCP](mcp.md#kopi-mcp-list).
+
+## Print mode
+
+Print mode is the fullscreen interface with no one at the terminal and one prompt to run. Tools, rules, the sandbox, subagents, workflows and MCP servers are the same; what differs falls in four kinds.
+
+- Answers: nothing waits for you. A call that would ask is denied, a tool that only asks (`AskUserQuestion`, `ExitPlanMode`) is not offered, an undecided folder stays untrusted and a missing credential fails the start. The [classifier](permissions.md#classifier), where enabled, still answers.
+- Typed input: the prompt is the text you give, sent as written. No command, `!` line, `/btw`, `ultracode` or `ultrathink` in it has an effect; set the mode, effort, directories and rules with `mode`, `effort`, `--add-dir` and `--allowed-tools`, which a typed command would otherwise set. A [skill](skills.md) it names is loaded.
+- The screen: no status line, title, drawn diagrams or log file.
+- The run: it waits for the MCP servers before the prompt (at most 10 seconds), and ends once the turn has ended and no subagent or workflow it started still runs. A background command does not hold the run: its end starts no turn, and one still running is stopped.
 
 ## Commands
 
@@ -67,7 +76,7 @@ kopi version
 
 The whole word `ultrathink`, in any case, in a prompt to the main agent raises its effort to the model's highest level from the request carrying it to the end of that turn. The previous level is then restored, unless `/effort` was used during the turn. The model gets the prompt unchanged.
 
-- Works in the fullscreen interface and with `-p`. Not matched inside an `@` reference, skill command or control command, nor typed to a subagent's view.
+- Works in the fullscreen interface only; `-p` sends its prompt as written. Not matched inside an `@` reference, skill command or control command, nor typed to a subagent's view.
 - Ctrl+Enter keeps the raise. A turn started by a task's end or queued input is not raised unless its own prompt says so.
 - No effect on a model that does not reason.
 
