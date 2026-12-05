@@ -269,6 +269,23 @@ func TestRootTerminalDispatch(t *testing.T) {
 	}
 }
 
+func TestRootFullscreenRefusesTrust(t *testing.T) {
+	newTestEnv(t)
+	master, slave := openTestTerminal(t)
+	t.Cleanup(func() {
+		_ = slave.Close()
+		_ = master.Close()
+	})
+	root := newRoot()
+	root.SetIn(slave)
+	root.SetOut(slave)
+	root.SetArgs([]string{"--model", mockModel, "--trust"})
+
+	err := root.ExecuteContext(t.Context())
+
+	require.EqualError(t, err, "--trust works only in print mode: the fullscreen interface asks instead")
+}
+
 func TestRootFullscreenStartupSubmitExit(t *testing.T) {
 	e := newTestEnv(t)
 	t.Setenv("TERM", "xterm-256color")

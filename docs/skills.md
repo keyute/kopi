@@ -11,7 +11,7 @@
   1. A trusted folder's `.agents/skills`, closest first, from the start directory up to the one holding `.git` (the start directory alone when none does).
   2. `$KOPI_HOME/skills`.
   3. `~/.agents/skills`.
-- A project's skills load only in a [trusted folder](trust.md#folder-trust). Print mode in an undecided folder skips them and warns.
+- A project's skills load only in a [trusted folder](trust.md#folder-trust). Print mode in an undecided folder skips them and warns, unless [`--trust`](trust.md#folder-trust) is passed.
 - Starting in the home directory does not count `~/.agents/skills` as a project's.
 - Skills are read once at startup, and loading problems are reported then.
 - `Skill` refuses, on every read, a file in Kopi's home outside `skills/` and a file of a skill whose directory is no longer the one found at start.

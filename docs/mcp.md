@@ -20,7 +20,7 @@
 
 ## `.mcp.json`
 
-- The start directory's `.mcp.json` adds its `mcpServers` once you [trust the folder](trust.md#folder-trust); a server there replaces the `config.json` one of the same name whole.
+- The start directory's `.mcp.json` adds its `mcpServers` once you [trust the folder](trust.md#folder-trust) (print mode: [`--trust`](trust.md#folder-trust) trusts it for one run); a server there replaces the `config.json` one of the same name whole.
 - Its unknown keys are ignored; a server of an unsupported type (`sse`, `ws`) fails alone.
 
 ## Startup

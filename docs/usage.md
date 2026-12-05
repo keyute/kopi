@@ -21,6 +21,7 @@ kopi version
 - A resumed session runs on this run's [session model](configuration.md#model) and [effort](configuration.md#effort), not the ones it last ran with.
 - Resuming redraws the earlier conversation, tool activity folded. On exit from a session with messages, the fullscreen interface prints the resume command.
 - `--add-dir <path>` adds a directory to the [workspace](tools.md#file-tools) like [`/add-dir`](#commands). It is repeatable; a path that cannot be added stops the start. In print mode, a folder no [trust](trust.md#added-directories) decision covers gets file access only.
+- `--trust` trusts the start directory for one print-mode run: [project servers, instruction files and skills](trust.md#folder-trust) load and nothing is saved. A folder saved as not trusted that has any of them fails the start, and the fullscreen interface refuses the flag.
 - `--log-level` sets the level of `kopi.log` and, in print mode, stderr (default `warn`).
 - `--mode`, `--allowed-tools` and `--disallowed-tools` are in [tools](tools.md#modes) and [permissions](permissions.md#rules). `kopi mcp list` is in [MCP](mcp.md#kopi-mcp-list).
 
@@ -28,7 +29,7 @@ kopi version
 
 Print mode is the fullscreen interface with no one at the terminal and one prompt to run. Tools, rules, the sandbox, subagents, workflows and MCP servers are the same; what differs falls in four kinds.
 
-- Answers: nothing waits for you. A call that would ask is denied, a tool that only asks (`AskUserQuestion`, `ExitPlanMode`) is not offered, an undecided folder stays untrusted and a missing credential fails the start. The [classifier](permissions.md#classifier), where enabled, still answers.
+- Answers: nothing waits for you. A call that would ask is denied, a tool that only asks (`AskUserQuestion`, `ExitPlanMode`) is not offered, an undecided folder stays untrusted unless `--trust` is passed, and a missing credential fails the start. The [classifier](permissions.md#classifier), where enabled, still answers.
 - Typed input: the prompt is the text you give, sent as written. No command, `!` line, `/btw`, `ultracode` or `ultrathink` in it has an effect; set the mode, effort, directories and rules with `mode`, `effort` or `--effort`, `--add-dir` and `--allowed-tools`, which a typed command would otherwise set. A [skill](skills.md) it names is loaded.
 - The screen: no status line, title, drawn diagrams or log file.
 - The run: it waits for the MCP servers before the prompt (at most 10 seconds), and ends once the turn has ended and no subagent or workflow it started still runs. A background command does not hold the run: its end starts no turn, and one still running is stopped.
