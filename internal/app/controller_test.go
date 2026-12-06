@@ -428,11 +428,11 @@ func TestExecToolFollowsMode(t *testing.T) {
 	assert.Contains(t, denied, `tool "Exec" needs execute mode; the session is in plan mode`)
 	assert.Zero(t, ran.Load())
 
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	assert.Equal(t, execOutput, turn(true))
 	assert.Equal(t, int32(1), ran.Load())
 
-	h.c.EnterPlan()
+	h.c.enterPlan()
 	assert.Contains(t, turn(false), policy.ErrDenied.Error())
 	assert.Equal(t, int32(1), ran.Load())
 	assert.Len(t, ofType[event.ApprovalRequested](h.rec.all()), 1, "plan mode refuses before asking")
@@ -470,7 +470,7 @@ func TestPlanCommandStopsLaterExecCallInSameTurn(t *testing.T) {
 		pigruntimetest.ToolCalls(call("Hold", "call-1"), call("Exec", "call-2")),
 		pigruntimetest.Capture(t, requests, "done"),
 	})
-	h.c.EnterExecute()
+	h.c.enterExecute()
 
 	w, err := h.c.Submit(t.Context(), Main, "hold then exec")
 	require.NoError(t, err)
@@ -1822,12 +1822,12 @@ func TestSessionStartEntersPlanByDefault(t *testing.T) {
 	h.turn(t, "first question")
 	savedID := h.c.Status().SessionID
 
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	require.NoError(t, h.c.NewSession(t.Context()))
 	assert.Equal(t, policy.Plan, h.c.Status().Mode)
 	assert.Equal(t, []event.ModeChanged{{Mode: policy.Execute}, {Mode: policy.Plan}}, ofType[event.ModeChanged](h.rec.all()))
 
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	require.NoError(t, h.c.Close(t.Context()))
 
 	fresh := newHarness(t, sb, Config{})
@@ -1847,7 +1847,7 @@ func TestResumeEntersPlanByDefault(t *testing.T) {
 	savedID := h.c.Status().SessionID
 	require.NoError(t, h.c.NewSession(t.Context()))
 
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	require.NoError(t, h.c.Resume(t.Context(), savedID))
 
 	status := h.c.Status()
@@ -1864,14 +1864,14 @@ func TestNewAndResumeCommandsStartInConfiguredMode(t *testing.T) {
 	savedID := h.c.Status().SessionID
 	changes := subscribeTo[event.SessionChanged](h.c)
 
-	h.c.EnterPlan()
+	h.c.enterPlan()
 	_, err := h.c.Submit(t.Context(), Main, "/new")
 	require.NoError(t, err)
 	assert.NotEqual(t, savedID, receiveEvent(t, changes).SessionID)
 	assertSwitchDone(t, h)
 	assert.Equal(t, policy.Execute, h.c.Status().Mode)
 
-	h.c.EnterPlan()
+	h.c.enterPlan()
 	_, err = h.c.Submit(t.Context(), Main, "/resume "+savedID)
 	require.NoError(t, err)
 	assert.Equal(t, savedID, receiveEvent(t, changes).SessionID)
@@ -1889,14 +1889,14 @@ func TestNewAndResumeCommandsDropExecuteInPlanConfig(t *testing.T) {
 	savedID := h.c.Status().SessionID
 	changes := subscribeTo[event.SessionChanged](h.c)
 
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	_, err := h.c.Submit(t.Context(), Main, "/new")
 	require.NoError(t, err)
 	assert.NotEqual(t, savedID, receiveEvent(t, changes).SessionID)
 	assertSwitchDone(t, h)
 	assert.Equal(t, policy.Plan, h.c.Status().Mode)
 
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	_, err = h.c.Submit(t.Context(), Main, "/resume "+savedID)
 	require.NoError(t, err)
 	assert.Equal(t, savedID, receiveEvent(t, changes).SessionID)
@@ -1919,7 +1919,7 @@ func TestBareDenyRemovesTool(t *testing.T) {
 
 	req := receive(t, requests)
 	assert.Equal(t, []string{"Read", "AskUserQuestion"}, req.ToolNames)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil)}, nil, nil, nil, false, false, true, false, false)), req.SystemPrompt)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil)}, nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
 	assert.NotContains(t, req.SystemPrompt, "Exec")
 }
 
@@ -2016,10 +2016,10 @@ func TestWebSearchChargesTheTotal(t *testing.T) {
 	priced := sb.PricedModel(t)
 	h := newHarness(t, sb, Config{Model: priced, SmallModel: priced})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	i := slices.IndexFunc(h.c.tools, func(t tool.Tool) bool { return t.Name == "WebSearch" })
+	i := slices.IndexFunc(h.c.offer.Load().tools, func(t tool.Tool) bool { return t.Name == "WebSearch" })
 	require.NotEqual(t, -1, i)
 
-	_, err := h.c.tools[i].Run(t.Context(), json.RawMessage(`{"query":"kopi"}`), func(policy.Target) (policy.Mode, error) { return policy.Execute, nil })
+	_, err := h.c.offer.Load().tools[i].Run(t.Context(), json.RawMessage(`{"query":"kopi"}`), func(policy.Target) (policy.Mode, error) { return policy.Execute, nil })
 
 	require.NoError(t, err)
 	assert.Equal(t, pigruntimetest.PricedModelCost, h.c.Status().TotalCost)
@@ -2046,14 +2046,14 @@ func TestWebSearchFollowsModelCommandWhenSmallModelIsUnset(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(sb.RuntimeDir, "models.json"), []byte(config), 0o600))
 	h := newHarness(t, sb, Config{Model: "kopi-search/search-1"})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	i := slices.IndexFunc(h.c.tools, func(t tool.Tool) bool { return t.Name == "WebSearch" })
+	i := slices.IndexFunc(h.c.offer.Load().tools, func(t tool.Tool) bool { return t.Name == "WebSearch" })
 	require.NotEqual(t, -1, i)
 	changed := subscribeTo[event.ModelChanged](h.c)
 	_, err := h.c.Submit(t.Context(), Main, "/model kopi-search-new/search-2")
 	require.NoError(t, err)
 	receiveEvent(t, changed)
 
-	_, _ = h.c.tools[i].Run(t.Context(), json.RawMessage(`{"query":"kopi"}`), func(policy.Target) (policy.Mode, error) { return policy.Execute, nil })
+	_, _ = h.c.offer.Load().tools[i].Run(t.Context(), json.RawMessage(`{"query":"kopi"}`), func(policy.Target) (policy.Mode, error) { return policy.Execute, nil })
 
 	select {
 	case got := <-models:
@@ -2110,7 +2110,7 @@ func TestWebSearchIsAbsentWhenRulesRemoveIt(t *testing.T) {
 
 	h := newHarness(t, sb, Config{SmallModel: "kopi-search/search-1", Rules: rules})
 
-	assert.Equal(t, []string{"AskUserQuestion", "Workflow"}, toolNames(h.c.tools))
+	assert.Equal(t, []string{"AskUserQuestion", "Workflow"}, toolNames(h.c.offer.Load().tools))
 }
 
 func serverTool(name string) tool.Tool {
@@ -2253,7 +2253,7 @@ func TestOpenWaitsForServersAndAddsTheirTools(t *testing.T) {
 	req := receive(t, requests)
 	assert.Equal(t, []string{"Read", "AskUserQuestion", "ToolSearch"}, req.ToolNames)
 	search := tool.NewToolSearch(nil, nil, nil, nil)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil), search, mcp}, nil, []mcpServer{{name: "s", instructions: "use t wisely", tools: []string{mcp.Name}}}, nil, false, true, true, false, false)), req.SystemPrompt)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil), search, mcp}, nil, []mcpServer{{name: "s", instructions: "use t wisely", tools: []string{mcp.Name}}}, nil, promptOptions{joining: true, screen: true})), req.SystemPrompt)
 	assert.Contains(t, req.SystemPrompt, "use t wisely")
 	assert.Contains(t, req.SystemPrompt, "MCP server s tools, loaded by ToolSearch: mcp__s__t.")
 
@@ -2715,7 +2715,7 @@ func TestBareDenyRemovesServerTool(t *testing.T) {
 
 	req := receive(t, requests)
 	assert.Equal(t, []string{"Read", "AskUserQuestion", "ToolSearch"}, req.ToolNames)
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", kept.Name, "Workflow"}, toolNames(h.c.tools))
+	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", kept.Name, "Workflow"}, toolNames(h.c.offer.Load().tools))
 	assert.NotContains(t, req.SystemPrompt, denied.Name)
 }
 
@@ -2739,8 +2739,8 @@ func TestBareDenyRemovesToolSearch(t *testing.T) {
 			req := receive(t, requests)
 			assert.NotContains(t, req.ToolNames, "ToolSearch")
 			assert.NotContains(t, req.SystemPrompt, mcp.Name)
-			assert.NotContains(t, toolNames(h.c.tools), "ToolSearch")
-			assert.Equal(t, deny == "ToolSearch", slices.Contains(toolNames(h.c.tools), "AskUserQuestion"))
+			assert.NotContains(t, toolNames(h.c.offer.Load().tools), "ToolSearch")
+			assert.Equal(t, deny == "ToolSearch", slices.Contains(toolNames(h.c.offer.Load().tools), "AskUserQuestion"))
 		})
 	}
 }
@@ -2791,9 +2791,9 @@ func TestOpenDefersServerTools(t *testing.T) {
 		Servers: servers(pigruntime.ServerStatus{Name: "s", Tools: []tool.Tool{a, b}}),
 	})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	require.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", a.Name, b.Name, "Workflow"}, toolNames(h.c.tools))
+	require.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", a.Name, b.Name, "Workflow"}, toolNames(h.c.offer.Load().tools))
 	for i, deferred := range []bool{false, false, true, false, true, true} {
-		assert.Equal(t, deferred, h.c.tools[i].Deferred, h.c.tools[i].Name)
+		assert.Equal(t, deferred, h.c.offer.Load().tools[i].Deferred, h.c.offer.Load().tools[i].Name)
 	}
 	requests := make(chan pigruntimetest.Request, 1)
 	h.faux.SetResponses([]ai.FauxResponseStep{
@@ -2814,8 +2814,8 @@ func TestToolSearchIsThereOnlyWhenAServerIsConfigured(t *testing.T) {
 	read := readTool(t, sb)
 	h := newHarness(t, sb, Config{Tools: []tool.Tool{read}})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "Workflow"}, toolNames(h.c.tools))
-	assert.NotContains(t, joinPrompt(h.c.prompt), "deferred")
+	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "Workflow"}, toolNames(h.c.offer.Load().tools))
+	assert.NotContains(t, joinPrompt(h.c.offer.Load().prompt), "deferred")
 
 	denySB := pigruntimetest.NewSandbox(t)
 	denied := serverTool("mcp__s__denied")
@@ -2829,9 +2829,9 @@ func TestToolSearchIsThereOnlyWhenAServerIsConfigured(t *testing.T) {
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 	// What a server will offer is not known when a session opens, so
 	// ToolSearch is there whenever a server is configured.
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", "Workflow"}, toolNames(h.c.tools))
-	assert.NotContains(t, joinPrompt(h.c.prompt), " available: ")
-	assert.NotContains(t, joinPrompt(h.c.prompt), "MCP server s tools")
+	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", "Workflow"}, toolNames(h.c.offer.Load().tools))
+	assert.NotContains(t, joinPrompt(h.c.offer.Load().prompt), " available: ")
+	assert.NotContains(t, joinPrompt(h.c.offer.Load().prompt), "MCP server s tools")
 }
 
 func TestResumeWithoutIDIsMissingArgument(t *testing.T) {
@@ -3075,7 +3075,7 @@ func TestTurnUsesNoAmbientState(t *testing.T) {
 
 	req := receive(t, requests)
 	assert.Equal(t, []string{"Read", "AskUserQuestion"}, req.ToolNames)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, append(tools, tool.NewAskUserQuestion(nil)), nil, nil, nil, false, false, true, false, false)), req.SystemPrompt)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, append(tools, tool.NewAskUserQuestion(nil)), nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
 	for _, marker := range pigruntimetest.DecoyMarkers {
 		assert.NotContains(t, req.Raw, marker)
 	}
@@ -3094,7 +3094,7 @@ func TestTurnSendsConfiguredInstructions(t *testing.T) {
 	h.turn(t, "hello")
 
 	req := receive(t, requests)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{tool.NewAskUserQuestion(nil)}, []instruction.Group{global, project}, nil, nil, false, false, true, false, false)), req.SystemPrompt)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{tool.NewAskUserQuestion(nil)}, []instruction.Group{global, project}, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
 	g, p := strings.Index(req.SystemPrompt, "GLOBAL_RULE"), strings.Index(req.SystemPrompt, "PROJECT_RULE")
 	require.GreaterOrEqual(t, g, 0)
 	assert.Greater(t, p, g, "the global group comes before the project's")
@@ -3239,8 +3239,8 @@ func assertInertAfterClose(t *testing.T, h *harness) {
 	cs, err = h.c.Arguments("add-dir", "../")
 	require.NoError(t, err)
 	assert.Nil(t, cs)
-	h.c.EnterExecute()
-	h.c.EnterPlan()
+	h.c.enterExecute()
+	h.c.enterPlan()
 	gotMode, gotGen := h.c.authority.Snapshot()
 	assert.Equal(t, mode, gotMode)
 	assert.Equal(t, gen, gotGen)
@@ -3303,7 +3303,7 @@ func TestUnknownLeadingSkillIsUnknownCommand(t *testing.T) {
 
 func TestSkillNamedLikeControlCommandIsNotTypable(t *testing.T) {
 	h, _ := openHarness(t, skillConfig("", "plan", "a"))
-	h.c.EnterExecute()
+	h.c.enterExecute()
 
 	w, err := h.c.Submit(t.Context(), Main, "/plan")
 

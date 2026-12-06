@@ -79,11 +79,11 @@ func TestSwitchingViewsKeepsEachScrollAndFoldsAndClearsSelection(t *testing.T) {
 	assert.True(t, m.view().follow, "a view of its own starts at the bottom")
 	press(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 	require.True(t, m.view().folds.all)
-	m.sel, m.selIn = selection{anchor: point{1, 0}, head: point{1, 3}}, regionTranscript
+	m.ptr.sel, m.ptr.selIn = selection{anchor: point{1, 0}, head: point{1, 3}}, regionTranscript
 
 	display(m, app.Main)
 
-	assert.Equal(t, regionNone, m.selIn)
+	assert.Equal(t, regionNone, m.ptr.selIn)
 	assert.False(t, m.view().folds.all)
 	assert.False(t, m.view().follow)
 	assert.Equal(t, mainOffset, m.view().offset)

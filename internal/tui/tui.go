@@ -1,5 +1,3 @@
-// Package tui is the fullscreen terminal frontend: it passes composer input
-// to the Controller and draws the transcript its events reduce to.
 package tui
 
 import (

@@ -40,13 +40,13 @@ type pendingDir struct {
 	saved bool
 }
 
-// AddDir adds the directory arg names to the workspace until RemoveDir removes
+// addDir adds the directory arg names to the workspace until removeDir removes
 // it or Kopi exits: for /add-dir and --add-dir, so it works before a session is
 // open. A directory no trust decision covers is not added until AnswerDir says
 // so, unless the Controller is unattended, which adds it without trust. The
 // error wraps ErrMissingArgument for an empty arg, and otherwise the reason the
 // directory cannot join.
-func (c *Controller) AddDir(arg string) error {
+func (c *Controller) addDir(arg string) error {
 	if arg == "" {
 		return argError(ErrMissingArgument, "/add-dir needs a directory")
 	}
@@ -105,7 +105,7 @@ func (c *Controller) AddDirs(args []string) error {
 			}
 			added[real] = true
 		}
-		if err := c.AddDir(arg); err != nil {
+		if err := c.addDir(arg); err != nil {
 			return err
 		}
 	}
@@ -266,12 +266,12 @@ func (c *Controller) applyDir(p *pendingDir, trusted bool) error {
 	return nil
 }
 
-// RemoveDir removes the added directory arg names from the workspace, for
+// removeDir removes the added directory arg names from the workspace, for
 // /remove-dir. arg matches the spelling a directory was added in, its real path,
 // or the real path of what arg resolves to. The error wraps ErrMissingArgument
 // for an empty arg, ErrNotAdded when no added directory matches, and otherwise
 // the reason the sandbox refused the change.
-func (c *Controller) RemoveDir(arg string) error {
+func (c *Controller) removeDir(arg string) error {
 	if arg == "" {
 		return argError(ErrMissingArgument, "/remove-dir needs a directory")
 	}
@@ -560,7 +560,7 @@ func (c *Controller) dirsText(from, to int, files bool) string {
 // dirCandidates lists the directories typed continues: the entries of its last
 // slash-separated directory that start with what follows the slash. Nothing
 // typed lists the start directory's siblings. Every value keeps the typed
-// spelling of the directory, so it round-trips through AddDir.
+// spelling of the directory, so it round-trips through addDir.
 func (c *Controller) dirCandidates(typed string) ([]Candidate, error) {
 	if typed == "~" {
 		typed = "~/"

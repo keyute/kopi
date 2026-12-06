@@ -86,6 +86,30 @@ const (
 	effectDeny
 )
 
+// SplitRules splits each value on commas outside parentheses, which enclose
+// path globs like Edit(src/{a,b}/**).
+func SplitRules(values []string) []string {
+	var rules []string
+	for _, v := range values {
+		depth, start := 0, 0
+		for i, r := range v {
+			switch r {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			case ',':
+				if depth == 0 {
+					rules = append(rules, strings.TrimSpace(v[start:i]))
+					start = i + 1
+				}
+			}
+		}
+		rules = append(rules, strings.TrimSpace(v[start:]))
+	}
+	return rules
+}
+
 // ValidateRule checks only the syntax of s, not that its tool exists or that its
 // path is a valid glob.
 func ValidateRule(s string) error {

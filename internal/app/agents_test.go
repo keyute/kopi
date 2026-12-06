@@ -195,7 +195,7 @@ func TestNoDefinitionsMeansNoAgentTools(t *testing.T) {
 
 	req := receive(t, requests)
 	assert.Equal(t, []string{"Read", "AskUserQuestion"}, req.ToolNames)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil)}, nil, nil, nil, false, false, true, false, false)), req.SystemPrompt)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil)}, nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
 }
 
 func TestDefinitionsAddAgentAndSendMessageUnlessRuleRemovesThem(t *testing.T) {
@@ -220,10 +220,10 @@ func TestDefinitionsAddAgentAndSendMessageUnlessRuleRemovesThem(t *testing.T) {
 				cfg.Rules = rules
 			}
 			a := newAgentHarness(t, sb, cfg, agentDef("explorer"))
-			assert.Equal(t, tc.want, toolNames(a.c.tools))
-			i := slices.IndexFunc(a.c.tools, func(t tool.Tool) bool { return t.Name == "Workflow" })
+			assert.Equal(t, tc.want, toolNames(a.c.offer.Load().tools))
+			i := slices.IndexFunc(a.c.offer.Load().tools, func(t tool.Tool) bool { return t.Name == "Workflow" })
 			require.NotEqual(t, -1, i)
-			assert.Equal(t, tc.listed, strings.Contains(a.c.tools[i].Description, "Agent types:"))
+			assert.Equal(t, tc.listed, strings.Contains(a.c.offer.Load().tools[i].Description, "Agent types:"))
 		})
 	}
 }
@@ -252,16 +252,16 @@ func TestAgentToolsAreResolvedPerDefinition(t *testing.T) {
 		require.NoError(t, err)
 		a := newAgentHarness(t, sb, Config{Tools: []tool.Tool{read}, AgentTools: agentTools, Rules: rules, Servers: statuses()}, all, named, plain)
 
-		require.Len(t, a.c.agents, 3)
-		assert.Equal(t, []string{"Read", "Exec", "WebSearch", "ToolSearch", "mcp__s__a", "mcp__s__b", "mcp__t__c"}, toolNames(a.c.agents[0].tools))
-		assert.Equal(t, []string{"Read", "ToolSearch", "mcp__s__a"}, toolNames(a.c.agents[1].tools))
-		assert.Equal(t, []string{"Read"}, toolNames(a.c.agents[2].tools))
+		require.Len(t, a.c.offer.Load().agents, 3)
+		assert.Equal(t, []string{"Read", "Exec", "WebSearch", "ToolSearch", "mcp__s__a", "mcp__s__b", "mcp__t__c"}, toolNames(a.c.offer.Load().agents[0].tools))
+		assert.Equal(t, []string{"Read", "ToolSearch", "mcp__s__a"}, toolNames(a.c.offer.Load().agents[1].tools))
+		assert.Equal(t, []string{"Read"}, toolNames(a.c.offer.Load().agents[2].tools))
 
-		assert.Equal(t, []string{"preamble", "mcp-servers"}, partNames(a.c.agents[0].prompt))
-		assert.Contains(t, a.c.agents[0].prompt[1].Text, "MCP server t tools, loaded by ToolSearch: mcp__t__c.")
-		assert.Equal(t, []string{"preamble", "mcp-servers"}, partNames(a.c.agents[1].prompt))
-		assert.Equal(t, "MCP server s tools, loaded by ToolSearch: mcp__s__a.\nInstructions from MCP server s:\nuse s", a.c.agents[1].prompt[1].Text)
-		assert.Equal(t, []string{"preamble"}, partNames(a.c.agents[2].prompt))
+		assert.Equal(t, []string{"preamble", "mcp-servers"}, partNames(a.c.offer.Load().agents[0].prompt))
+		assert.Contains(t, a.c.offer.Load().agents[0].prompt[1].Text, "MCP server t tools, loaded by ToolSearch: mcp__t__c.")
+		assert.Equal(t, []string{"preamble", "mcp-servers"}, partNames(a.c.offer.Load().agents[1].prompt))
+		assert.Equal(t, "MCP server s tools, loaded by ToolSearch: mcp__s__a.\nInstructions from MCP server s:\nuse s", a.c.offer.Load().agents[1].prompt[1].Text)
+		assert.Equal(t, []string{"preamble"}, partNames(a.c.offer.Load().agents[2].prompt))
 	})
 
 	t.Run("rule removing ToolSearch", func(t *testing.T) {
@@ -269,8 +269,8 @@ func TestAgentToolsAreResolvedPerDefinition(t *testing.T) {
 		require.NoError(t, err)
 		a := newAgentHarness(t, sb, Config{Tools: []tool.Tool{read}, AgentTools: agentTools, Rules: rules, Servers: statuses()}, all)
 
-		assert.Equal(t, []string{"Read", "Exec", "Gone", "WebSearch"}, toolNames(a.c.agents[0].tools), "the deferred tools cannot be loaded, so the child has none")
-		assert.Equal(t, []string{"preamble"}, partNames(a.c.agents[0].prompt))
+		assert.Equal(t, []string{"Read", "Exec", "Gone", "WebSearch"}, toolNames(a.c.offer.Load().agents[0].tools), "the deferred tools cannot be loaded, so the child has none")
+		assert.Equal(t, []string{"preamble"}, partNames(a.c.offer.Load().agents[0].prompt))
 	})
 }
 
@@ -278,12 +278,12 @@ func TestSubagentStartedAfterAServerSettlesHasItsTools(t *testing.T) {
 	srv := holdServers("s")
 	h := newHarness(t, pigruntimetest.NewSandbox(t), Config{Servers: srv, Agents: []subagent.Definition{agentDef("all")}})
 	require.NoError(t, h.c.Start(t.Context(), OpenRequest{}))
-	assert.Equal(t, []string{"WebSearch"}, toolNames(h.c.agents[0].tools))
+	assert.Equal(t, []string{"WebSearch"}, toolNames(h.c.offer.Load().agents[0].tools))
 
 	srv.settle(pigruntime.ServerStatus{Name: "s", Tools: []tool.Tool{serverTool("mcp__s__t")}})
 
-	assert.Equal(t, []string{"WebSearch", "ToolSearch", "mcp__s__t"}, toolNames(h.c.agents[0].tools))
-	assert.Equal(t, []string{"WebSearch", "ToolSearch", "mcp__s__t"}, toolNames(h.c.workflowSpecs[0].tools))
+	assert.Equal(t, []string{"WebSearch", "ToolSearch", "mcp__s__t"}, toolNames(h.c.offer.Load().agents[0].tools))
+	assert.Equal(t, []string{"WebSearch", "ToolSearch", "mcp__s__t"}, toolNames(h.c.offer.Load().workflowSpecs[0].tools))
 }
 
 func TestLaunchReturnsAtOnceWhileChildRunsWithItsDefinition(t *testing.T) {
@@ -301,7 +301,7 @@ func TestLaunchReturnsAtOnceWhileChildRunsWithItsDefinition(t *testing.T) {
 	req := receiveChild(t, requests)
 	assert.Equal(t, ai.ThinkingLevelHigh, req.thinking)
 	assert.Equal(t, []string{"Read"}, req.tools)
-	assert.Equal(t, joinPrompt(a.c.agents[0].prompt), req.system)
+	assert.Equal(t, joinPrompt(a.c.offer.Load().agents[0].prompt), req.system)
 	assert.Contains(t, req.system, "You are the subagent explorer")
 	assert.Contains(t, req.system, "AGENT_BODY")
 	assert.Zero(t, a.faux.CallCount(), "the definition's model serves the child, not the root's")
@@ -835,7 +835,7 @@ func TestPlanPinnedChildIsRefusedWritesWhileOthersFollowTheMode(t *testing.T) {
 	planner, worker := agentDef("planner"), agentDef("worker")
 	planner.Plan = true
 	a := newAgentHarness(t, sb, Config{AgentTools: []tool.Tool{execTool(&ran)}, Rules: rules}, planner, worker)
-	a.c.EnterExecute()
+	a.c.enterExecute()
 	requests := make(chan pigruntimetest.Request, 1)
 	a.rootAcks(2)
 
@@ -862,7 +862,7 @@ func TestRulesApplyToAChildsCalls(t *testing.T) {
 	rules, err := policy.NewRules(sb.Workspace, sb.Home, tool.Specs([]tool.Tool{edit}), policy.Source{Name: "test", Deny: []string{"Edit(secret.txt)"}})
 	require.NoError(t, err)
 	a := newAgentHarness(t, sb, Config{AgentTools: []tool.Tool{edit}, Rules: rules}, agentDef("worker"))
-	a.c.EnterExecute()
+	a.c.enterExecute()
 	requests := make(chan pigruntimetest.Request, 1)
 	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(editCall("c1", "secret.txt")), pigruntimetest.Capture(t, requests, "done")})
 	a.rootAcks(1)
@@ -1217,20 +1217,20 @@ func TestUnpinnedChildFollowsTheHumansModeMidRun(t *testing.T) {
 	rules, err := policy.NewRules(sb.Workspace, sb.Home, map[string]policy.ToolSpec{"Exec": {}}, policy.Source{Name: "test", Allow: []string{"Exec"}})
 	require.NoError(t, err)
 	a := newAgentHarness(t, sb, Config{AgentTools: []tool.Tool{releaseTool(started, release), execTool(&ran)}, Rules: rules}, agentDef("worker"))
-	a.c.EnterExecute()
+	a.c.enterExecute()
 	requests := make(chan pigruntimetest.Request, 2)
 	a.rootAcks(2)
 	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(call("Hold", "h1")), pigruntimetest.ToolCalls(call("Exec", "e1")), pigruntimetest.Capture(t, requests, "done")})
 	id := a.launch(t, "worker", "work", "go")
 	wait(t, started)
 
-	a.c.EnterPlan()
+	a.c.enterPlan()
 	close(release)
 	a.untilStatus(t, id, tool.TaskCompleted)
 	assert.Zero(t, ran.Load())
 	assert.Contains(t, receive(t, requests).ToolResults[1], "needs execute mode")
 
-	a.c.EnterExecute()
+	a.c.enterExecute()
 	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(call("Exec", "e2")), pigruntimetest.Capture(t, requests, "done")})
 	id = a.launch(t, "worker", "work again", "go")
 	a.untilStatus(t, id, tool.TaskCompleted)
@@ -1249,7 +1249,7 @@ func TestRootEditsGrantCoversAnUnpinnedChildButNotAPlanPinnedOne(t *testing.T) {
 	planner, worker := agentDef("planner"), agentDef("worker")
 	planner.Plan = true
 	a := newAgentHarness(t, sb, Config{Tools: edits, AgentTools: edits}, planner, worker)
-	a.c.EnterExecute()
+	a.c.enterExecute()
 	approvals := subscribeTo[event.ApprovalRequested](a.c)
 	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(editCall("r1", "a.txt")), pigruntimetest.Text("granted"), pigruntimetest.Text("ack"), pigruntimetest.Text("ack")})
 	w, err := a.c.Submit(t.Context(), Main, "edit a")
@@ -2008,7 +2008,7 @@ func TestSubagentIsToldTheAddedDirectoriesWithItsFirstPromptAndItsNextMessage(t 
 	for _, dir := range []string{first, second} {
 		decide(t, a.c, dir, trust.Untrusted)
 	}
-	require.NoError(t, a.c.AddDir(first))
+	require.NoError(t, a.c.addDir(first))
 	firstText := inJSON(t, "The workspace also includes "+first+". Give a path there as an absolute path; relative paths and Bash still start from "+sb.Workspace+".")
 	secondText := inJSON(t, "The workspace also includes "+second+". Give a path there as an absolute path; relative paths and Bash still start from "+sb.Workspace+".")
 	one, two, gate := make(chan childRequest, 1), make(chan childRequest, 1), make(chan struct{})
@@ -2020,7 +2020,7 @@ func TestSubagentIsToldTheAddedDirectoriesWithItsFirstPromptAndItsNextMessage(t 
 	assert.Equal(t, 1, strings.Count(req.raw, firstText), "the first prompt carries it")
 	assert.NotContains(t, req.raw, secondText)
 
-	require.NoError(t, a.c.AddDir(second))
+	require.NoError(t, a.c.addDir(second))
 	_, err := a.c.message(t.Context(), id, "more")
 	require.NoError(t, err)
 	close(gate)
@@ -2037,7 +2037,7 @@ func TestSubagentIsToldADirectoryWasRemovedWithItsNextMessage(t *testing.T) {
 	a := newAgentHarness(t, sb, cfg, agentDef("explorer"))
 	first := otherDir(t)
 	decide(t, a.c, first, trust.Untrusted)
-	require.NoError(t, a.c.AddDir(first))
+	require.NoError(t, a.c.addDir(first))
 	removedText := inJSON(t, "The workspace no longer includes "+first+".")
 	one, two, gate := make(chan childRequest, 1), make(chan childRequest, 1), make(chan struct{})
 	a.child.SetResponses([]ai.FauxResponseStep{captureChild(one, gate, "first"), captureChild(two, nil, "second")})
@@ -2047,7 +2047,7 @@ func TestSubagentIsToldADirectoryWasRemovedWithItsNextMessage(t *testing.T) {
 	req := receiveChild(t, one)
 	assert.NotContains(t, req.raw, removedText)
 
-	require.NoError(t, a.c.RemoveDir(first))
+	require.NoError(t, a.c.removeDir(first))
 	_, err := a.c.message(t.Context(), id, "more")
 	require.NoError(t, err)
 	close(gate)
@@ -2065,7 +2065,7 @@ func TestSubagentWithoutInstructionsIsToldTheAddedDirectoryButNotItsFiles(t *tes
 	a := newAgentHarness(t, sb, cfg, def)
 	dir := otherDir(t)
 	decide(t, a.c, dir, trust.Trusted)
-	require.NoError(t, a.c.AddDir(dir))
+	require.NoError(t, a.c.addDir(dir))
 	requests := make(chan childRequest, 1)
 	a.child.SetResponses([]ai.FauxResponseStep{captureChild(requests, nil, "done")})
 	a.rootAcks(1)

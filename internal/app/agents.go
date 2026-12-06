@@ -92,8 +92,8 @@ func (c *Controller) buildSpecs(base, serverTools []tool.Tool, servers []mcpServ
 	}
 	spec.tools = tools
 	child := spec
-	child.prompt = buildPrompt(c.cfg.Workspace, tools, groups, childServers, def, false, false, false, false, !c.cfg.Rules.Removes("SendMessage"))
-	spec.prompt = buildPrompt(c.cfg.Workspace, tools, groups, childServers, def, true, false, false, false, false)
+	child.prompt = buildPrompt(c.cfg.Workspace, tools, groups, childServers, def, promptOptions{messaged: !c.cfg.Rules.Removes("SendMessage")})
+	spec.prompt = buildPrompt(c.cfg.Workspace, tools, groups, childServers, def, promptOptions{workflow: true})
 	return [2]agentSpec{child, spec}
 }
 
@@ -267,9 +267,7 @@ func (c *Controller) offerSearch(sess *pigruntime.Session) {
 // launch starts a run of the subagent agent in the background and returns its
 // task id.
 func (c *Controller) launch(ctx context.Context, agent, description, prompt string) (string, error) {
-	c.mu.Lock()
-	agents := c.agents
-	c.mu.Unlock()
+	agents := c.offer.Load().agents
 	i := slices.IndexFunc(agents, func(s agentSpec) bool { return s.def.Name == agent })
 	if i < 0 {
 		return "", fmt.Errorf("failed to start subagent: %w: %s", tool.ErrUnknownAgent, agent)

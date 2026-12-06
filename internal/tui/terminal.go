@@ -15,6 +15,33 @@ import (
 	"github.com/keyute/kopi/internal/tool"
 )
 
+// terminalState is what the model keeps for the terminal outside the screen:
+// its focus, the program status and child records it is told, the session's
+// name and the quit and resume state.
+type terminalState struct {
+	// title is the session's name, "" when it has none.
+	title string
+	// away is set while the terminal reports it is not focused. unseen is the
+	// done or error state a run left while it was, until focus returns or work
+	// starts; ended is how the main session's last turn ended as a program state,
+	// "" before one or when it was interrupted.
+	// mainEnded records that a main turn ended in the update in progress.
+	away      bool
+	unseen    tea.ProgramState
+	ended     tea.ProgramState
+	mainEnded bool
+	// readsStatus is set once the terminal answers the OSC 7501 query. records
+	// holds the child records the terminal has, by id, with their titles.
+	readsStatus    bool
+	records        map[string]string
+	recordsWriting bool
+	// quitting is set when the human quits, so the last view withdraws the
+	// resume record that ending with the terminal keeps.
+	quitting bool
+	// resume is the command that brings Kopi back, without the session.
+	resume []string
+}
+
 // working reports whether the session is doing anything on its own: the main
 // turn, a Work the Controller still runs, a subagent or a workflow. Shells do
 // not count; one may be a server that never ends.
@@ -31,17 +58,17 @@ func (m *model) attention() tea.ProgramStatus {
 		s.State, s.Kind = tea.ProgramStateBlocked, front.kind.programKind()
 	} else if m.working() {
 		s.State = tea.ProgramStateWorking
-	} else if m.unseen != "" {
-		s.State = m.unseen
+	} else if m.term.unseen != "" {
+		s.State = m.term.unseen
 	}
 	return s
 }
 
 // programStatus is the record for the terminal: attention, except that a
 // session at rest reports how the main session's last turn ended, seen or not.
-func (m *model) programStatus(s tea.ProgramStatus) tea.ProgramStatus {
-	if s.State == tea.ProgramStateIdle && m.ended != "" {
-		s.State = m.ended
+func (t *terminalState) programStatus(s tea.ProgramStatus) tea.ProgramStatus {
+	if s.State == tea.ProgramStateIdle && t.ended != "" {
+		s.State = t.ended
 	}
 	return s
 }
@@ -54,7 +81,7 @@ func (m *model) terminalNames() (label, folder, name string) {
 	if folder == "." || folder == string(filepath.Separator) {
 		folder = ""
 	}
-	name = oneLine(m.title)
+	name = oneLine(m.term.title)
 	return cmp.Or(name, folder, "kopi"), folder, name
 }
 
@@ -63,7 +90,7 @@ func (m *model) terminalTitle(state tea.ProgramState) string {
 	if name != "" && folder != "" {
 		label += " · " + folder
 	}
-	if m.readsStatus {
+	if m.term.readsStatus {
 		return "κ " + label
 	}
 	glyph := "κ"
@@ -92,10 +119,10 @@ func TakeResumeToken() string {
 // programResume is the command the terminal runs to bring this session back,
 // nil while there is none: no command, no saved messages, or the human quit.
 func (m *model) programResume() *tea.ProgramResume {
-	if len(m.resume) == 0 || m.quitting || m.status.SessionID == "" || m.status.MessageCount == 0 {
+	if len(m.term.resume) == 0 || m.term.quitting || m.status.SessionID == "" || m.status.MessageCount == 0 {
 		return nil
 	}
-	return &tea.ProgramResume{Args: append(slices.Clip(m.resume), "--resume", m.status.SessionID), Dir: m.status.Workspace}
+	return &tea.ProgramResume{Args: append(slices.Clip(m.term.resume), "--resume", m.status.SessionID), Dir: m.status.Workspace}
 }
 
 // recordsWrittenMsg acknowledges the snapshot after Bubble Tea prints its raw write.
@@ -104,7 +131,7 @@ type recordsWrittenMsg map[string]string
 // syncRecords reports a record for each running subagent and workflow that is
 // new or retitled, and clears each that ended, in one write sorted by id.
 func (m *model) syncRecords() tea.Cmd {
-	if m.recordsWriting {
+	if m.term.recordsWriting {
 		return nil
 	}
 	live := make(map[string]string, len(m.agents)+len(m.workflows))
@@ -117,7 +144,7 @@ func (m *model) syncRecords() tea.Cmd {
 		live[w.ID] = agentTitle(tool.WorkflowAgent, w.Description)
 	}
 	ids := slices.Collect(maps.Keys(live))
-	for id := range m.records {
+	for id := range m.term.records {
 		if _, ok := live[id]; !ok {
 			ids = append(ids, id)
 		}
@@ -129,7 +156,7 @@ func (m *model) syncRecords() tea.Cmd {
 		switch {
 		case !ok:
 			out.WriteString(ansi.ClearProgramStatusID(id))
-		case m.records[id] != title:
+		case m.term.records[id] != title:
 			out.WriteString(ansi.SetProgramStatus(ansi.ProgramStatus{State: ansi.ProgramStateWorking, ID: id, App: "kopi", Title: title}))
 		}
 	}
@@ -138,7 +165,7 @@ func (m *model) syncRecords() tea.Cmd {
 	}
 	// Commands from different updates run concurrently. Keep the write in flight
 	// until its acknowledgement, then reconcile the latest children.
-	m.recordsWriting = true
+	m.term.recordsWriting = true
 	return tea.Sequence(m.raw(out.String()), func() tea.Msg { return recordsWrittenMsg(live) })
 }
 
@@ -149,22 +176,22 @@ func (m *model) syncRecords() tea.Cmd {
 func (m *model) attend(msg tea.Msg, was tea.ProgramStatus) tea.Cmd {
 	switch msg.(type) {
 	case tea.BlurMsg:
-		m.away = true
+		m.term.away = true
 	case tea.FocusMsg:
-		m.away = false
+		m.term.away = false
 	}
 	// A turn that starts and ends in one update is never seen working.
 	switch {
-	case !m.away || m.working():
-		m.unseen = ""
-	case m.ended != "" && (was.State == tea.ProgramStateWorking || m.mainEnded) && m.attention().State != tea.ProgramStateBlocked:
-		m.unseen = m.ended
+	case !m.term.away || m.working():
+		m.term.unseen = ""
+	case m.term.ended != "" && (was.State == tea.ProgramStateWorking || m.term.mainEnded) && m.attention().State != tea.ProgramStateBlocked:
+		m.term.unseen = m.term.ended
 	}
-	fresh := m.mainEnded && m.ended != ""
-	m.mainEnded = false
+	fresh := m.term.mainEnded && m.term.ended != ""
+	m.term.mainEnded = false
 	now := m.attention()
 	fresh = fresh && (now.State == tea.ProgramStateDone || now.State == tea.ProgramStateError)
-	if !m.away || (now == was && !fresh) {
+	if !m.term.away || (now == was && !fresh) {
 		return nil
 	}
 	// A move between prompts is the same wait, but a login sent no notification.

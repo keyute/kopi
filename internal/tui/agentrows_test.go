@@ -168,7 +168,7 @@ func TestCursorRowKeepsTheAccentAfterAWarningContext(t *testing.T) {
 	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$context", "$id"}), warn)
 	press(m, down)
 	press(m, down)
-	require.Equal(t, "t1", m.focus.id)
+	require.Equal(t, "t1", m.rows.focus.id)
 
 	row := m.agentRows(10)[1]
 	accent, warning := fg(m.th.accent), fg(m.th.warning)
@@ -185,7 +185,7 @@ func TestCursorRowPaintsLiteralText(t *testing.T) {
 	m, _ := subagentRowsModel(t, 60, lineOf([]string{"at $id"}), explorer("t1"))
 	press(m, down)
 	press(m, down)
-	require.Equal(t, "t1", m.focus.id)
+	require.Equal(t, "t1", m.rows.focus.id)
 
 	accent := fg(m.th.accent)
 	assert.Equal(t, accent.Render(cursorMark+"○ ")+accent.Render("at ")+accent.Render("t1"), m.agentRows(10)[1])
@@ -193,7 +193,7 @@ func TestCursorRowPaintsLiteralText(t *testing.T) {
 
 func TestCursorPaintsTheMainRow(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
-	require.Equal(t, app.Main, m.focus.id)
+	require.Equal(t, app.Main, m.rows.focus.id)
 
 	assert.Equal(t, fg(m.th.accent).Render(cursorMark+"● main"), m.agentRows(10)[0])
 }
@@ -379,7 +379,7 @@ func TestAgentRowsWindowFollowsTheCursor(t *testing.T) {
 		press(m, down)
 	}
 
-	assert.Equal(t, "t4", m.focus.id)
+	assert.Equal(t, "t4", m.rows.focus.id)
 	assert.Equal(t, []string{"  ● main", "  ○ t1", "  ○ t2", "  ○ t3", "❭ ○ t4", "  ↓ 3 more"}, lastRows(m, 6))
 }
 
@@ -393,16 +393,16 @@ func TestAgentRowsWindowScrollsOnlyAtItsEdges(t *testing.T) {
 	for range 4 {
 		press(m, down)
 	}
-	require.Equal(t, "t4", m.focus.id)
-	require.Zero(t, m.agentFrom)
+	require.Equal(t, "t4", m.rows.focus.id)
+	require.Zero(t, m.rows.agentFrom)
 
 	press(m, down)
-	assert.Equal(t, 1, m.agentFrom, "past the bottom scrolls by one")
+	assert.Equal(t, 1, m.rows.agentFrom, "past the bottom scrolls by one")
 	press(m, down)
-	assert.Equal(t, 2, m.agentFrom)
+	assert.Equal(t, 2, m.rows.agentFrom)
 	press(m, up)
 	press(m, up)
-	assert.Equal(t, 2, m.agentFrom, "within the window stays")
+	assert.Equal(t, 2, m.rows.agentFrom, "within the window stays")
 	assert.Equal(t, []string{"  ↑ 2 more", "  ○ t2", "  ○ t3", "❭ ○ t4", "  ○ t5", "  ○ t6", "  ↓ 1 more"}, lastRows(m, 7))
 }
 
@@ -437,7 +437,7 @@ func focused(t *testing.T, agents ...app.AgentStatus) (*model, *fakeController) 
 	t.Helper()
 	m, c := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), agents...)
 	press(m, down)
-	require.True(t, m.focus.on)
+	require.True(t, m.rows.focus.on)
 	return m, c
 }
 
@@ -445,7 +445,7 @@ var keyX = tea.KeyPressMsg{Code: 'x', Text: "x"}
 
 func TestDownAtTheBottomEntersTheRowsAtMain(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
-	assert.Equal(t, app.Main, m.focus.id)
+	assert.Equal(t, app.Main, m.rows.focus.id)
 	assert.Equal(t, []string{"❭ ● main", "  ○ explorer › Find the config loader"}, lastRows(m, 2))
 }
 
@@ -454,9 +454,9 @@ func TestDownDoesNotEnterWhileItCanStillMove(t *testing.T) {
 	typeText(m, "a\nb")
 	press(m, up)
 	press(m, down)
-	assert.False(t, m.focus.on, "it moved down a line")
+	assert.False(t, m.rows.focus.on, "it moved down a line")
 	press(m, down)
-	assert.True(t, m.focus.on)
+	assert.True(t, m.rows.focus.on)
 }
 
 func TestDownDoesNotEnterWhileANewerHistoryEntryExists(t *testing.T) {
@@ -465,16 +465,16 @@ func TestDownDoesNotEnterWhileANewerHistoryEntryExists(t *testing.T) {
 	press(m, up)
 	require.Equal(t, "old", m.composer.value())
 	press(m, down)
-	assert.False(t, m.focus.on, "it went to the newer entry")
+	assert.False(t, m.rows.focus.on, "it went to the newer entry")
 	assert.Empty(t, m.composer.value())
 	press(m, down)
-	assert.True(t, m.focus.on)
+	assert.True(t, m.rows.focus.on)
 }
 
 func TestDownDoesNotEnterWithoutRows(t *testing.T) {
 	m, _ := subagentRowsModel(t, 60, config.DefaultRows().Subagent)
 	press(m, down)
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 }
 
 func TestAgentRowsCannotTakeFocusWhenTheTerminalIsShort(t *testing.T) {
@@ -485,7 +485,7 @@ func TestAgentRowsCannotTakeFocusWhenTheTerminalIsShort(t *testing.T) {
 			if shrinkFocused {
 				m, c = focused(t, explorer("t1"))
 				press(m, down)
-				require.Equal(t, "t1", m.focus.id)
+				require.Equal(t, "t1", m.rows.focus.id)
 				m.Update(tea.WindowSizeMsg{Width: 60, Height: chromeRows + m.composer.height()})
 			} else {
 				opts := testOptions()
@@ -495,12 +495,12 @@ func TestAgentRowsCannotTakeFocusWhenTheTerminalIsShort(t *testing.T) {
 				send(m, event.TasksChanged{})
 			}
 			require.Zero(t, m.geo.agents)
-			assert.False(t, m.focus.on)
+			assert.False(t, m.rows.focus.on)
 
 			press(m, down)
 			press(m, down)
 			press(m, keyX)
-			assert.False(t, m.focus.on)
+			assert.False(t, m.rows.focus.on)
 			assert.Equal(t, "x", m.composer.value(), "hidden rows do not take typing")
 			assert.Empty(t, c.calls, "hidden rows cannot stop an agent")
 			assert.Empty(t, c.stops)
@@ -508,14 +508,14 @@ func TestAgentRowsCannotTakeFocusWhenTheTerminalIsShort(t *testing.T) {
 
 			m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 			require.Positive(t, m.geo.agents)
-			assert.False(t, m.focus.on, "resizing does not restore hidden focus")
+			assert.False(t, m.rows.focus.on, "resizing does not restore hidden focus")
 			press(m, down)
-			assert.Equal(t, app.Main, m.focus.id)
+			assert.Equal(t, app.Main, m.rows.focus.id)
 			press(m, down)
-			assert.Equal(t, "t1", m.focus.id)
+			assert.Equal(t, "t1", m.rows.focus.id)
 			press(m, enter)
 			assert.Equal(t, "t1", m.shown)
-			assert.True(t, m.focus.on)
+			assert.True(t, m.rows.focus.on)
 		})
 	}
 }
@@ -524,14 +524,14 @@ func TestFocusedKeysMoveAndClamp(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 
 	press(m, down)
-	assert.Equal(t, "t1", m.focus.id)
+	assert.Equal(t, "t1", m.rows.focus.id)
 	press(m, down)
-	assert.Equal(t, "t1", m.focus.id, "stops at the last entry")
+	assert.Equal(t, "t1", m.rows.focus.id, "stops at the last entry")
 	press(m, up)
-	assert.Equal(t, app.Main, m.focus.id)
-	assert.True(t, m.focus.on)
+	assert.Equal(t, app.Main, m.rows.focus.id)
+	assert.True(t, m.rows.focus.on)
 	press(m, up)
-	assert.False(t, m.focus.on, "up on the first entry leaves")
+	assert.False(t, m.rows.focus.on, "up on the first entry leaves")
 }
 
 func TestFocusedSubmitShowsTheEntry(t *testing.T) {
@@ -541,8 +541,8 @@ func TestFocusedSubmitShowsTheEntry(t *testing.T) {
 	press(m, enter)
 
 	assert.Equal(t, "t1", m.shown)
-	assert.True(t, m.focus.on)
-	assert.Equal(t, "t1", m.focus.id)
+	assert.True(t, m.rows.focus.on)
+	assert.Equal(t, "t1", m.rows.focus.id)
 	assert.Empty(t, c.submitted)
 	assert.Equal(t, []string{"  ○ main", "❭ ● explorer › Find the config loader"}, lastRows(m, 2))
 }
@@ -555,13 +555,13 @@ func TestFocusEndsWhenEnterOnMainDropsTheRows(t *testing.T) {
 	c.agents[1] = ended
 	send(m, sub("t1", event.TurnEnd{}))
 	send(m, event.TasksChanged{})
-	require.True(t, m.focus.on)
-	require.Equal(t, app.Main, m.focus.id)
+	require.True(t, m.rows.focus.on)
+	require.Equal(t, app.Main, m.rows.focus.id)
 
 	press(m, enter)
 
 	assert.Equal(t, app.Main, m.shown)
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 }
 
 func TestFocusedStopInterruptsABusyRowThatIsNotShown(t *testing.T) {
@@ -572,72 +572,72 @@ func TestFocusedStopInterruptsABusyRowThatIsNotShown(t *testing.T) {
 
 	assert.Equal(t, []string{"interrupt"}, c.calls)
 	assert.Equal(t, []string{"t1"}, c.sessions)
-	assert.True(t, m.focus.on)
-	assert.Equal(t, "t1", m.focus.id)
+	assert.True(t, m.rows.focus.on)
+	assert.Equal(t, "t1", m.rows.focus.id)
 }
 
 func TestFocusedStopOnMainAndOnTheShownRowTypes(t *testing.T) {
 	m, c := focused(t, explorer("t1"))
 	press(m, keyX)
 	assert.Equal(t, "x", m.composer.value())
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 	assert.Empty(t, c.calls)
 
 	m, c = focused(t, explorer("t1"))
 	display(m, "t1")
 	press(m, down)
-	require.Equal(t, "t1", m.focus.id)
+	require.Equal(t, "t1", m.rows.focus.id)
 	press(m, keyX)
 	assert.Equal(t, "x", m.composer.value())
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 	assert.Empty(t, c.calls)
 }
 
 func TestFocusedEscapeLeavesWithoutInterrupting(t *testing.T) {
 	m, c := focused(t, explorer("t1"))
 	press(m, escape)
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 	assert.Empty(t, c.calls)
 }
 
 func TestFocusedOtherKeyLeavesAndTypes(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	press(m, tea.KeyPressMsg{Code: 'h', Text: "h"})
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 	assert.Equal(t, "h", m.composer.value())
 }
 
 func TestFocusClearsWhenADialogOpens(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	send(m, event.ApprovalRequested{Token: 1, CallID: "c1", Title: "Write a.go"})
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 }
 
 func TestFocusClearsOnSessionChanged(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	send(m, event.SessionChanged{SessionID: "s2"})
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 }
 
 func TestFocusClearsWhenTheRowsVanish(t *testing.T) {
 	m, c := focused(t, explorer("t1"))
 	c.agents = c.agents[:1]
 	send(m, event.TasksChanged{})
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 }
 
 func TestFocusMovesToTheNearestEntryWhenItsOwnVanishes(t *testing.T) {
 	m, _ := focused(t, explorer("t1"), explorer("t2"), explorer("t3"))
 	press(m, down)
 	press(m, down)
-	require.Equal(t, "t2", m.focus.id)
+	require.Equal(t, "t2", m.rows.focus.id)
 
 	send(m, sub("t2", event.TurnEnd{}))
 	send(m, event.TasksChanged{})
 
-	assert.True(t, m.focus.on)
-	assert.Equal(t, "t3", m.focus.id)
-	assert.Equal(t, 2, m.focus.at)
+	assert.True(t, m.rows.focus.on)
+	assert.Equal(t, "t3", m.rows.focus.id)
+	assert.Equal(t, 2, m.rows.focus.at)
 }
 
 func TestElapsedKeepsTheTickRunningInAnIdleView(t *testing.T) {
@@ -723,17 +723,17 @@ func TestFocusMovesAcrossAgentsAndWorkflows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := workflowRows(t)
 		press(m, down)
-		require.Equal(t, app.Main, m.focus.id)
+		require.Equal(t, app.Main, m.rows.focus.id)
 
 		press(m, down)
 		press(m, down)
-		assert.Equal(t, "w1", m.focus.id)
+		assert.Equal(t, "w1", m.rows.focus.id)
 		assert.True(t, strings.HasPrefix(lastRows(m, 1)[0], "❭ ○ workflow › "))
 
 		press(m, down)
-		assert.Equal(t, "w1", m.focus.id, "the last row stays")
+		assert.Equal(t, "w1", m.rows.focus.id, "the last row stays")
 		press(m, up)
-		assert.Equal(t, "t1", m.focus.id)
+		assert.Equal(t, "t1", m.rows.focus.id)
 	})
 }
 
@@ -748,7 +748,7 @@ func TestEnterOnAWorkflowRowOpensItsDialog(t *testing.T) {
 
 		require.NotNil(t, workflowOf(m))
 		assert.Equal(t, "w1", workflowOf(m).id)
-		assert.False(t, m.focus.on)
+		assert.False(t, m.rows.focus.on)
 		assert.Equal(t, app.Main, m.shown)
 	})
 }
@@ -764,7 +764,7 @@ func TestStopKeyOnAWorkflowRowStopsTheTask(t *testing.T) {
 
 		assert.Equal(t, []string{"w1"}, c.stops)
 		assert.Zero(t, c.interrupts)
-		assert.True(t, m.focus.on, "the cursor stays")
+		assert.True(t, m.rows.focus.on, "the cursor stays")
 	})
 }
 
@@ -789,14 +789,14 @@ func TestAWorkflowRowLeavesWhenTheWorkflowIsNoLongerRunning(t *testing.T) {
 		press(m, down)
 		press(m, down)
 		press(m, down)
-		require.Equal(t, "w1", m.focus.id)
+		require.Equal(t, "w1", m.rows.focus.id)
 
 		c.workflows = nil
 		send(m, event.TasksChanged{})
 
 		assert.Equal(t, 2, m.geo.agents)
 		assert.NotContains(t, strings.Join(screen(m), "\n"), "workflow ›")
-		assert.Equal(t, "t1", m.focus.id, "the cursor moves to the nearest row")
+		assert.Equal(t, "t1", m.rows.focus.id, "the cursor moves to the nearest row")
 	})
 }
 
@@ -828,7 +828,7 @@ func TestWorkflowRowsWindowWithTheAgentEntries(t *testing.T) {
 		for range 6 {
 			press(m, down)
 		}
-		assert.Equal(t, "w5", m.focus.id)
+		assert.Equal(t, "w5", m.rows.focus.id)
 		assert.Equal(t, "  ↑ 2 more", lastRows(m, 6)[0])
 		assert.True(t, strings.HasPrefix(lastRows(m, 1)[0], "❭ ○ workflow › "))
 	})

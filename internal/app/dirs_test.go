@@ -147,7 +147,7 @@ func TestAddDirValidatesSandboxBeforeTrust(t *testing.T) {
 	requests := subscribeTo[event.DirRequested](d.c)
 	mode, generation := d.c.authority.Snapshot()
 
-	err := d.c.AddDir(dir)
+	err := d.c.addDir(dir)
 
 	assert.ErrorIs(t, err, refused)
 	assert.Equal(t, [][]string{{dir}}, calls)
@@ -164,7 +164,7 @@ func TestAddDirValidatesSandboxBeforeTrust(t *testing.T) {
 		calls = append(calls, slices.Clone(dirs))
 		return nil
 	}
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	assert.Equal(t, dir, receiveEvent(t, requests).Dir)
 	assert.Empty(t, d.sandboxed)
 }
@@ -187,7 +187,7 @@ func TestAddDirRefusals(t *testing.T) {
 		{d.sb.KopiHome, "failed to add " + d.sb.KopiHome + ": path is protected", tool.ErrProtected},
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
-			err := d.c.AddDir(tc.arg)
+			err := d.c.addDir(tc.arg)
 			assert.EqualError(t, err, tc.want)
 			assert.ErrorIs(t, err, tc.is)
 		})
@@ -214,7 +214,7 @@ func TestAddDirAsksWhenNoDecisionCoversTheDirectory(t *testing.T) {
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, ".agents", "skills"), 0o700))
 			requests, ended, notices := subscribeTo[event.DirRequested](d.c), subscribeTo[event.DirEnded](d.c), subscribeTo[event.Notice](d.c)
 
-			require.NoError(t, d.c.AddDir(dir))
+			require.NoError(t, d.c.addDir(dir))
 			req := receiveEvent(t, requests)
 			assert.Equal(t, event.DirRequested{
 				Token: req.Token, Dir: dir, Instructions: []string{filepath.Join(dir, "AGENTS.md")},
@@ -253,8 +253,8 @@ func TestAddDirSendsAnInstructionFileSharedByTwoPendingAddsOnce(t *testing.T) {
 	require.NoError(t, os.Mkdir(b, 0o700))
 	requests := subscribeTo[event.DirRequested](d.c)
 
-	require.NoError(t, d.c.AddDir(a))
-	require.NoError(t, d.c.AddDir(b))
+	require.NoError(t, d.c.addDir(a))
+	require.NoError(t, d.c.addDir(b))
 	first, second := receiveEvent(t, requests), receiveEvent(t, requests)
 	assert.Equal(t, []string{filepath.Join(root, "AGENTS.md")}, first.Instructions)
 	assert.Equal(t, first.Instructions, second.Instructions)
@@ -274,10 +274,10 @@ func TestAddDirDoesNotListAnInstructionFileAnAddedDirectoryHolds(t *testing.T) {
 	require.NoError(t, os.Mkdir(b, 0o700))
 	requests := subscribeTo[event.DirRequested](d.c)
 
-	require.NoError(t, d.c.AddDir(a))
+	require.NoError(t, d.c.addDir(a))
 	first := receiveEvent(t, requests)
 	assert.True(t, d.c.AnswerDir(first.Token, true, true))
-	require.NoError(t, d.c.AddDir(b))
+	require.NoError(t, d.c.addDir(b))
 	second := receiveEvent(t, requests)
 
 	assert.Equal(t, []string{filepath.Join(root, "AGENTS.md")}, first.Instructions)
@@ -288,8 +288,8 @@ func TestAnswerDirSavesNothingForAFolderAnotherAnswerAlreadyAdded(t *testing.T) 
 	d := newDirHarness(t, Config{}, true)
 	dir := otherDir(t)
 	requests, errs := subscribeTo[event.DirRequested](d.c), subscribeTo[event.Error](d.c)
-	require.NoError(t, d.c.AddDir(dir))
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	first, second := receiveEvent(t, requests), receiveEvent(t, requests)
 	assert.True(t, d.c.AnswerDir(first.Token, true, true))
 	sandboxed := slices.Clone(d.sandboxed)
@@ -326,7 +326,7 @@ func TestAddDirAddsAtOnceWhenADecisionCoversIt(t *testing.T) {
 			decide(t, d.c, filepath.Dir(dir), tc.decision)
 			requests, notices := subscribeTo[event.DirRequested](d.c), subscribeTo[event.Notice](d.c)
 
-			require.NoError(t, d.c.AddDir(dir))
+			require.NoError(t, d.c.addDir(dir))
 
 			assert.Empty(t, requests)
 			assert.Equal(t, event.Notice{Text: "Added " + dir + " to the workspace" + tc.notice}, receiveEvent(t, notices))
@@ -342,7 +342,7 @@ func TestAddDirNeverSavesAnAnswerForTheUsersHome(t *testing.T) {
 	home, err := trust.Canonical(d.sb.Home)
 	require.NoError(t, err)
 
-	require.NoError(t, d.c.AddDir("~"))
+	require.NoError(t, d.c.addDir("~"))
 	req := receiveEvent(t, requests)
 	assert.Equal(t, home, req.Dir)
 	assert.False(t, req.Saved)
@@ -373,7 +373,7 @@ func TestAddDirExpandsTheHomeAsSpelled(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(proj, ".env"), nil, 0o600))
 	requests := subscribeTo[event.DirRequested](d.c)
 
-	require.NoError(t, d.c.AddDir("~/proj"))
+	require.NoError(t, d.c.addDir("~/proj"))
 	req := receiveEvent(t, requests)
 	assert.Equal(t, proj, req.Dir)
 	assert.True(t, d.c.AnswerDir(req.Token, true, false))
@@ -401,7 +401,7 @@ func TestAddDirNeverSavesAnAnswerForAHomeSpelledThroughASymlink(t *testing.T) {
 	real := symlinkedHome(t, d)
 	requests := subscribeTo[event.DirRequested](d.c)
 
-	require.NoError(t, d.c.AddDir("~"))
+	require.NoError(t, d.c.addDir("~"))
 	req := receiveEvent(t, requests)
 	assert.Equal(t, real, req.Dir)
 	assert.False(t, req.Saved)
@@ -415,7 +415,7 @@ func TestAddDirUnattendedAddsWithoutTrustAndSavesNothing(t *testing.T) {
 	dir := otherDir(t)
 	requests, notices := subscribeTo[event.DirRequested](d.c), subscribeTo[event.Notice](d.c)
 
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 
 	assert.Empty(t, requests)
 	assert.Equal(t, event.Notice{Text: "Added " + dir + " to the workspace. Its instruction files were not loaded: the folder is not trusted."}, receiveEvent(t, notices))
@@ -430,7 +430,7 @@ func TestAddDirUnattendedHonoursADecision(t *testing.T) {
 	decide(t, d.c, dir, trust.Trusted)
 	notices := subscribeTo[event.Notice](d.c)
 
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 
 	assert.Equal(t, event.Notice{Text: "Added " + dir + " to the workspace, with its instruction files."}, receiveEvent(t, notices))
 }
@@ -439,7 +439,7 @@ func TestAddDirKeepsNothingWhenSavingTheDecisionFails(t *testing.T) {
 	d := newDirHarness(t, Config{}, true)
 	dir := otherDir(t)
 	requests, errs := subscribeTo[event.DirRequested](d.c), subscribeTo[event.Error](d.c)
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	req := receiveEvent(t, requests)
 	// A directory where the trust file belongs makes the save fail.
 	require.NoError(t, os.MkdirAll(d.c.cfg.TrustFile, 0o700))
@@ -458,7 +458,7 @@ func TestAddDirRollsBackWhenTheSandboxRefuses(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), nil, 0o600))
 	d.sandboxErr = errors.New("boom")
 
-	err := d.c.AddDir(dir)
+	err := d.c.addDir(dir)
 
 	assert.EqualError(t, err, "failed to add "+dir+": boom")
 	assert.Equal(t, [][]string{{dir}, {}}, d.sandboxed, "the previous list is put back")
@@ -467,7 +467,7 @@ func TestAddDirRollsBackWhenTheSandboxRefuses(t *testing.T) {
 	text := d.c.dirsText(0, d.c.dirCount(), true)
 	assert.Empty(t, text)
 
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	assert.True(t, d.denied(t, filepath.Join(dir, ".env")))
 }
 
@@ -488,7 +488,7 @@ func TestAddDirRollsBackWhenTheWorkspaceRefuses(t *testing.T) {
 		return inner(dirs)
 	}
 
-	err := d.c.AddDir(dir)
+	err := d.c.addDir(dir)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to add "+dir)
@@ -509,7 +509,7 @@ func TestAddDirAppliesRulesBeforeTheSandbox(t *testing.T) {
 		return inner(dirs)
 	}
 
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 
 	assert.True(t, deniedAtSandbox, "no deny rule lags behind the reach")
 }
@@ -522,7 +522,7 @@ func TestAddDirKeepsBareRulesThroughASymlinkedAlias(t *testing.T) {
 	decide(t, d.c, dir, trust.Untrusted)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), nil, 0o600))
 
-	require.NoError(t, d.c.AddDir(alias))
+	require.NoError(t, d.c.addDir(alias))
 
 	assert.True(t, d.denied(t, filepath.Join(dir, ".env")), "written through the real path")
 	assert.True(t, d.denied(t, filepath.Join(alias, ".env")), "written through the alias")
@@ -553,7 +553,7 @@ func TestAddDirIsAllowedWhileATurnRuns(t *testing.T) {
 func (d *dirHarness) addTrusted(t *testing.T, dir string) {
 	t.Helper()
 	decide(t, d.c, dir, trust.Trusted)
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 }
 
 func TestRemoveDirMatchesTheGivenSpellingTheRealPathAndAResolvedPath(t *testing.T) {
@@ -576,11 +576,11 @@ func TestRemoveDirMatchesTheGivenSpellingTheRealPathAndAResolvedPath(t *testing.
 		{dir, alias},
 	} {
 		arg := tc.remove
-		require.NoError(t, d.c.AddDir(tc.add))
+		require.NoError(t, d.c.addDir(tc.add))
 		require.True(t, d.denied(t, filepath.Join(dir, ".env")))
 		receiveEvent(t, notices)
 
-		require.NoError(t, d.c.RemoveDir(arg), arg)
+		require.NoError(t, d.c.removeDir(arg), arg)
 
 		assert.Equal(t, event.Notice{Text: "Removed " + dir + " from the workspace."}, receiveEvent(t, notices), arg)
 		assert.NoError(t, d.ws.CanAdd(dir), arg)
@@ -596,13 +596,13 @@ func TestRemoveDirRefusals(t *testing.T) {
 	dir := canonicalTemp(t)
 	d.addTrusted(t, dir)
 
-	assert.ErrorIs(t, d.c.RemoveDir(""), ErrMissingArgument)
-	assert.EqualError(t, d.c.RemoveDir(""), "/remove-dir needs a directory")
-	assert.EqualError(t, d.c.RemoveDir(d.sb.Workspace), "failed to remove "+d.sb.Workspace+": directory was not added to the workspace")
-	assert.ErrorIs(t, d.c.RemoveDir(canonicalTemp(t)), ErrNotAdded)
+	assert.ErrorIs(t, d.c.removeDir(""), ErrMissingArgument)
+	assert.EqualError(t, d.c.removeDir(""), "/remove-dir needs a directory")
+	assert.EqualError(t, d.c.removeDir(d.sb.Workspace), "failed to remove "+d.sb.Workspace+": directory was not added to the workspace")
+	assert.ErrorIs(t, d.c.removeDir(canonicalTemp(t)), ErrNotAdded)
 	assert.Len(t, liveDirs(d.c.dirs), 1)
 	require.NoError(t, d.c.Close(t.Context()))
-	assert.ErrorIs(t, d.c.RemoveDir(dir), ErrNoSession)
+	assert.ErrorIs(t, d.c.removeDir(dir), ErrNoSession)
 }
 
 func TestRemoveDirKeepsTheDirectoryWhenTheSandboxRefuses(t *testing.T) {
@@ -613,7 +613,7 @@ func TestRemoveDirKeepsTheDirectoryWhenTheSandboxRefuses(t *testing.T) {
 	d.sandboxed = nil
 	d.sandboxErr = errors.New("boom")
 
-	err := d.c.RemoveDir(dir)
+	err := d.c.removeDir(dir)
 
 	assert.EqualError(t, err, "failed to remove "+dir+": boom")
 	assert.Equal(t, [][]string{{}, {dir}}, d.sandboxed, "the previous list is put back")
@@ -636,7 +636,7 @@ func TestRemoveDirDropsReachBeforeTheRules(t *testing.T) {
 		return inner(dirs)
 	}
 
-	require.NoError(t, d.c.RemoveDir(dir))
+	require.NoError(t, d.c.removeDir(dir))
 
 	assert.True(t, deniedAtSandbox, "no deny rule is dropped while the directory can be reached")
 	assert.ErrorIs(t, addable, tool.ErrInWorkspace, "the workspace goes after the sandbox")
@@ -656,7 +656,7 @@ func TestRemoveDirKeepsAnInstructionFileTheFirstOfTwoDirectoriesHeld(t *testing.
 	d.addTrusted(t, b)
 	assert.Equal(t, 1, strings.Count(d.c.dirsText(0, 2, true), "SHARED_RULE"), "sent once for both")
 
-	require.NoError(t, d.c.RemoveDir(a))
+	require.NoError(t, d.c.removeDir(a))
 
 	text := d.c.dirsText(0, d.c.dirCount(), true)
 	assert.Equal(t, 1, strings.Count(text, "SHARED_RULE"), "a session that starts now still gets it")
@@ -673,7 +673,7 @@ func TestRemoveDirNamesTheDirectoryItIsStillReachableInside(t *testing.T) {
 	d.addTrusted(t, parent)
 	notices := subscribeTo[event.Notice](d.c)
 
-	require.NoError(t, d.c.RemoveDir(child))
+	require.NoError(t, d.c.removeDir(child))
 
 	assert.Equal(t, event.Notice{Text: "Removed " + child + " from the workspace. It is still reachable inside " + parent + "."}, receiveEvent(t, notices))
 }
@@ -755,11 +755,11 @@ func TestAddDirNoticeBeforeTheFirstSessionFollowsItsSessionChanged(t *testing.T)
 	dir := canonicalTemp(t)
 	decide(t, d.c, dir, trust.Untrusted)
 
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	d.c.life.Lock()
 	queued := slices.Contains(d.c.startup, event.Event(event.Notice{Text: "Added " + dir + " to the workspace."}))
 	d.c.life.Unlock()
-	assert.True(t, queued, "already waiting for the first open when AddDir returns")
+	assert.True(t, queued, "already waiting for the first open when addDir returns")
 	require.NoError(t, d.c.Open(t.Context(), OpenRequest{}))
 
 	notice := event.Notice{Text: "Added " + dir + " to the workspace."}
@@ -778,7 +778,7 @@ func TestAddDirNoticeDuringASessionSwitchFollowsTheNewSessionChanged(t *testing.
 	decide(t, d.c, dir, trust.Untrusted)
 	sessions, notices := subscribeTo[event.SessionChanged](d.c), subscribeTo[event.Notice](d.c)
 
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	release()
 
 	assertNoticeAfterSwitch(t, d, sessions, notices, "Added "+dir+" to the workspace.")
@@ -837,7 +837,7 @@ func TestAddDirReturnsWhileASwitchRunsAndReportsAfterIt(t *testing.T) {
 	sessions, notices := subscribeTo[event.SessionChanged](d.c), subscribeTo[event.Notice](d.c)
 
 	var err error
-	returns(t, func() { err = d.c.AddDir(dir) })
+	returns(t, func() { err = d.c.addDir(dir) })
 
 	require.NoError(t, err)
 	assert.ErrorIs(t, d.ws.CanAdd(dir), tool.ErrInWorkspace, "the add itself is done")
@@ -852,7 +852,7 @@ func TestAnswerDirReturnsWhileASwitchRunsAndReportsAfterIt(t *testing.T) {
 	dir := canonicalTemp(t)
 	requests := subscribeTo[event.DirRequested](d.c)
 	sessions, notices := subscribeTo[event.SessionChanged](d.c), subscribeTo[event.Notice](d.c)
-	returns(t, func() { assert.NoError(t, d.c.AddDir(dir)) })
+	returns(t, func() { assert.NoError(t, d.c.addDir(dir)) })
 	req := receiveEvent(t, requests)
 
 	var ok bool
@@ -873,7 +873,7 @@ func TestAddDirNoticeWhileASwitchIsRegisteredButNotStarted(t *testing.T) {
 	// The switch is registered, and has not taken life yet, so the old session is open and life is free.
 	op, err := d.c.beginSwitch(false)
 	require.NoError(t, err)
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	assert.Empty(t, notices, "the old session's transcript is about to be cleared")
 	d.c.life.Lock()
 	err = d.c.startSwitch(t.Context(), OpenRequest{}, op)
@@ -886,12 +886,12 @@ func TestAddDirNoticeWhileASwitchIsRegisteredButNotStarted(t *testing.T) {
 func TestAddDirKeepsNoRequestOnceTheControllerClosed(t *testing.T) {
 	d := newDirHarness(t, Config{}, true)
 	d.c.cfg.ValidateSandboxDirs = func([]string) error {
-		// Between AddDir's first check and registering the request.
+		// Between addDir's first check and registering the request.
 		assert.NoError(t, d.c.Close(t.Context()))
 		return nil
 	}
 
-	err := d.c.AddDir(canonicalTemp(t))
+	err := d.c.addDir(canonicalTemp(t))
 
 	assert.ErrorIs(t, err, ErrNoSession)
 	d.c.mu.Lock()
@@ -914,7 +914,7 @@ func TestAddDirNamesTheOnDiskSpelling(t *testing.T) {
 	decide(t, d.c, dir, trust.Untrusted)
 	notices := subscribeTo[event.Notice](d.c)
 
-	require.NoError(t, d.c.AddDir(typed))
+	require.NoError(t, d.c.addDir(typed))
 
 	assert.Equal(t, event.Notice{Text: "Added " + dir + " to the workspace."}, receiveEvent(t, notices))
 	assert.Contains(t, d.c.dirsText(0, d.c.dirCount(), true), "includes "+dir+".")
@@ -931,7 +931,7 @@ func TestAddDirNamesTheOnDiskSpelling(t *testing.T) {
 func TestAddDirRequestIsEndedWhenTheControllerCloses(t *testing.T) {
 	d := newDirHarness(t, Config{}, true)
 	requests, ended := subscribeTo[event.DirRequested](d.c), subscribeTo[event.DirEnded](d.c)
-	require.NoError(t, d.c.AddDir(canonicalTemp(t)))
+	require.NoError(t, d.c.addDir(canonicalTemp(t)))
 	req := receiveEvent(t, requests)
 
 	require.NoError(t, d.c.Close(t.Context()))
@@ -1011,7 +1011,7 @@ func TestAnswerDirRefusesReplacedDirectory(t *testing.T) {
 				target = d.c.cfg.Home.Real
 			}
 			requests, errs := subscribeTo[event.DirRequested](d.c), subscribeTo[event.Error](d.c)
-			require.NoError(t, d.c.AddDir(dir))
+			require.NoError(t, d.c.addDir(dir))
 			req := receiveEvent(t, requests)
 			require.True(t, req.Saved)
 			require.NoError(t, os.Remove(dir))
@@ -1055,7 +1055,7 @@ func TestAddDirResolvesSymlinkBeforeDotDot(t *testing.T) {
 			assert.Equal(t, link+"/../sibling", p.dir.Given)
 			require.NoError(t, os.WriteFile(filepath.Join(want, "file"), []byte("target"), 0o600))
 			requests := subscribeTo[event.DirRequested](d.c)
-			require.NoError(t, d.c.AddDir(arg))
+			require.NoError(t, d.c.addDir(arg))
 			req := receiveEvent(t, requests)
 			assert.Equal(t, want, req.Dir)
 			assert.True(t, d.c.AnswerDir(req.Token, true, false))
@@ -1088,8 +1088,8 @@ func TestAddDirNoticeLeavesOutInstructionFilesAnotherAddAlreadySent(t *testing.T
 	requests := subscribeTo[event.DirRequested](d.c)
 	notices := subscribeTo[event.Notice](d.c)
 
-	require.NoError(t, d.c.AddDir(a))
-	require.NoError(t, d.c.AddDir(b))
+	require.NoError(t, d.c.addDir(a))
+	require.NoError(t, d.c.addDir(b))
 	first, second := receiveEvent(t, requests), receiveEvent(t, requests)
 	assert.True(t, d.c.AnswerDir(first.Token, true, true))
 	assert.True(t, d.c.AnswerDir(second.Token, true, true))

@@ -18,6 +18,7 @@ import (
 	"github.com/MichaelKinsy/PiG/mcp"
 
 	"github.com/keyute/kopi/internal/config"
+	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 )
 
@@ -103,7 +104,7 @@ func startServers(ctx context.Context, cancel context.CancelFunc, o ServerOption
 		life, stop := context.WithCancel(context.Background())
 		srv := &server{name: name, version: o.Version, outputs: o.Outputs, dial: dial, life: life, stop: stop, done: make(chan struct{}), closeDone: make(chan struct{}), status: ServerStatus{Name: name}}
 		s.servers = append(s.servers, srv)
-		if err := tool.ValidateMCPServerName(name); err != nil {
+		if err := policy.ValidateMCPServerName(name); err != nil {
 			srv.fail(fmt.Errorf("failed to name tools: %w", err))
 			continue
 		}

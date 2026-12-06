@@ -47,16 +47,16 @@ func commandTable() []command {
 	return []command{
 		{Command: Command{Name: "plan", Summary: "switch to plan mode (workspace read-only)", Optional: true}, run: (*Controller).planCommand, args: (*Controller).planCandidates},
 		{Command: Command{Name: "execute", Summary: "switch to execute mode"}, run: func(c *Controller, _ context.Context, _ string) error {
-			c.EnterExecute()
+			c.enterExecute()
 			return nil
 		}},
 		{Command: Command{Name: "effort", Summary: "set the reasoning effort until kopi exits"}, run: (*Controller).effortCommand, args: (*Controller).effortCandidates},
 		{Command: Command{Name: "model", Summary: "switch the model until kopi exits"}, run: (*Controller).modelCommand, args: (*Controller).modelCandidates},
 		{Command: Command{Name: "add-dir", Summary: "add a directory to the workspace until kopi exits", Typed: true}, run: func(c *Controller, _ context.Context, arg string) error {
-			return c.AddDir(arg)
+			return c.addDir(arg)
 		}, args: (*Controller).dirCandidates},
 		{Command: Command{Name: "remove-dir", Summary: "remove an added directory from the workspace"}, run: func(c *Controller, _ context.Context, arg string) error {
-			return c.RemoveDir(arg)
+			return c.removeDir(arg)
 		}, args: (*Controller).removeDirCandidates},
 		{Command: Command{Name: "new", Summary: "start a new session"}, run: func(c *Controller, ctx context.Context, _ string) error {
 			return c.switchTo(ctx, OpenRequest{})
@@ -105,7 +105,7 @@ func isControl(name string) bool {
 func (c *Controller) planCommand(_ context.Context, arg string) error {
 	switch arg {
 	case "":
-		c.EnterPlan()
+		c.enterPlan()
 		return nil
 	case "open":
 		_, err := os.Stat(c.cfg.Plans.Path())

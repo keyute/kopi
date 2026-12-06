@@ -712,7 +712,7 @@ func TestWorkflowAgentOfAPlanPinnedDefinitionIsRefusedWritesWhileOthersFollowThe
 	planner, worker := agentDef("planner"), agentDef("worker")
 	planner.Plan = true
 	a := newWorkflowHarness(t, sb, Config{AgentTools: []tool.Tool{execTool(&ran)}, Rules: rules}, planner, worker)
-	a.c.EnterExecute()
+	a.c.enterExecute()
 	requests := make(chan pigruntimetest.Request, 1)
 	a.rootAcks(3)
 	run := func(agentType, toolCall string) []string {
@@ -730,7 +730,7 @@ func TestWorkflowAgentOfAPlanPinnedDefinitionIsRefusedWritesWhileOthersFollowThe
 	assert.Equal(t, []string{execOutput}, run("worker", "c2"))
 	assert.Equal(t, int32(1), ran.Load())
 
-	a.c.EnterPlan()
+	a.c.enterPlan()
 	results = run("worker", "c3")
 	require.Len(t, results, 1)
 	assert.Contains(t, results[0], "needs execute mode")
@@ -836,10 +836,10 @@ func TestTwentyRunningSubagentsDoNotDelayAWorkflowAgent(t *testing.T) {
 func TestWorkflowToolIsOfferedToTheMainSessionOnlyAndNotDescribedAsDeferredMCP(t *testing.T) {
 	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{}, agentDef("explorer"))
 
-	assert.Contains(t, toolNames(a.c.tools), "Workflow")
-	assert.NotContains(t, a.c.prompt[0].Text, "deferred")
-	assert.Len(t, a.c.workflowSpecs, 2, "the default agent and the definition")
-	assert.Equal(t, "", a.c.workflowSpecs[0].def.Name)
+	assert.Contains(t, toolNames(a.c.offer.Load().tools), "Workflow")
+	assert.NotContains(t, a.c.offer.Load().prompt[0].Text, "deferred")
+	assert.Len(t, a.c.offer.Load().workflowSpecs, 2, "the default agent and the definition")
+	assert.Equal(t, "", a.c.offer.Load().workflowSpecs[0].def.Name)
 }
 
 func TestNoChildSpecHasANeverChildToolWhateverItsDefinitionNames(t *testing.T) {
@@ -852,8 +852,8 @@ func TestNoChildSpecHasANeverChildToolWhateverItsDefinitionNames(t *testing.T) {
 	named.Tools = append([]string{"Look"}, excluded...)
 	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{AgentTools: agentTools}, all, named)
 
-	require.Len(t, a.c.workflowSpecs, 3)
-	for _, spec := range slices.Concat(a.c.agents, a.c.workflowSpecs) {
+	require.Len(t, a.c.offer.Load().workflowSpecs, 3)
+	for _, spec := range slices.Concat(a.c.offer.Load().agents, a.c.offer.Load().workflowSpecs) {
 		names := toolNames(spec.tools)
 		assert.Contains(t, names, "Look")
 		for _, name := range excluded {
@@ -951,9 +951,9 @@ func TestWorkflowDescriptionNamesUltracodeOnlyWithoutAnAllowRule(t *testing.T) {
 	require.NoError(t, err)
 	description := func(cfg Config) string {
 		a := newAgentHarness(t, sb, cfg)
-		i := slices.IndexFunc(a.c.tools, func(t tool.Tool) bool { return t.Name == "Workflow" })
+		i := slices.IndexFunc(a.c.offer.Load().tools, func(t tool.Tool) bool { return t.Name == "Workflow" })
 		require.GreaterOrEqual(t, i, 0)
-		return a.c.tools[i].Description
+		return a.c.offer.Load().tools[i].Description
 	}
 
 	assert.Contains(t, description(Config{}), "The user typed ultracode")
@@ -1351,7 +1351,7 @@ func TestWorkflowAgentIsToldAllTheAddedDirectoriesWithItsPrompt(t *testing.T) {
 	first, second := otherDir(t), otherDir(t)
 	for _, dir := range []string{first, second} {
 		decide(t, a.c, dir, trust.Trusted)
-		require.NoError(t, a.c.AddDir(dir))
+		require.NoError(t, a.c.addDir(dir))
 	}
 	requests := make(chan childRequest, 1)
 	a.child.SetResponses([]ai.FauxResponseStep{captureChild(requests, nil, "done")})
@@ -1372,7 +1372,7 @@ func TestWorkflowAgentWithoutInstructionsIsToldTheAddedDirectoryButNotItsFiles(t
 	a := newWorkflowHarness(t, sb, cfg, def)
 	dir := otherDir(t)
 	decide(t, a.c, dir, trust.Trusted)
-	require.NoError(t, a.c.AddDir(dir))
+	require.NoError(t, a.c.addDir(dir))
 	requests := make(chan childRequest, 1)
 	a.child.SetResponses([]ai.FauxResponseStep{captureChild(requests, nil, "done")})
 	a.rootAcks(1)

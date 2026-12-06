@@ -87,6 +87,22 @@ var subagentSegments = map[string]subagentSegment{
 	"cost":  func(e entry, _ theme) (string, bool) { t := costText(e.Cost); return t, t != "" },
 }
 
+// agentRowsState is what the model keeps for the agent and workflow rows: their
+// layouts, the key focus, the window and the workflow dialogs' selections.
+type agentRowsState struct {
+	subagentLayout rowLayout
+	workflowLayout rowLayout
+	// usesActivity and usesElapsed report whether the subagent row shows those segments.
+	usesActivity, usesElapsed bool
+	// workflowSel is the number of the agent last selected in each workflow's
+	// dialog.
+	workflowSel map[string]int
+	// focus is the agent rows' key focus.
+	focus agentFocus
+	// agentFrom is the index of the first entry the agent rows' window shows.
+	agentFrom int
+}
+
 // agentFocus is whether the agent rows have the keys and the session id of the
 // entry the cursor is on. at is the cursor's last index, which finds the
 // nearest entry when its own has gone.
@@ -140,7 +156,7 @@ func (m *model) entries() []entry {
 			if e.busy = v.busy; e.busy {
 				e.since = v.turnStart
 			}
-			if m.usesActivity {
+			if m.rows.usesActivity {
 				e.activity, _ = v.tr.Running()
 			}
 			held = len(v.unsent) > 0
@@ -159,7 +175,7 @@ func (m *model) entries() []entry {
 // elapsedTicks reports whether an entry shows a clock, which needs the screen
 // redrawn on every tick.
 func (m *model) elapsedTicks() bool {
-	if !m.usesElapsed {
+	if !m.rows.usesElapsed {
 		return false
 	}
 	return slices.ContainsFunc(m.entries(), func(e entry) bool { return !e.since.IsZero() })
@@ -203,11 +219,11 @@ func (m *model) agentRows(limit int) []string {
 		return nil
 	}
 	at := slices.Index(ids, m.shown)
-	if m.focus.on {
-		at = slices.Index(ids, m.focus.id)
+	if m.rows.focus.on {
+		at = slices.Index(ids, m.rows.focus.id)
 	}
 	for size := min(maxAgentRows, len(ids)); size > 0; size-- {
-		from := min(max(m.agentFrom, 0), len(ids)-size)
+		from := min(max(m.rows.agentFrom, 0), len(ids)-size)
 		if at >= 0 {
 			from = min(max(from, at-size+1), at)
 		}
@@ -236,7 +252,7 @@ func (m *model) agentRows(limit int) []string {
 		if to < len(ids) {
 			rows = append(rows, fg(m.th.dim).Render(fmt.Sprintf("  ↓ %d more", len(ids)-to)))
 		}
-		m.agentFrom = from
+		m.rows.agentFrom = from
 		return rows
 	}
 	return nil
@@ -252,7 +268,7 @@ func (m *model) agentRow(e entry) string {
 		gutter, paint := m.cursorStyle(e.ID)
 		return ansi.Truncate(paint(gutter+glyph+" main"), m.width, "")
 	}
-	return m.row(e.ID, glyph, m.subagentLayout, func(name string) (string, bool) {
+	return m.row(e.ID, glyph, m.rows.subagentLayout, func(name string) (string, bool) {
 		return subagentSegments[name](e, m.th)
 	}).fit(m.width)
 }
@@ -261,7 +277,7 @@ func (m *model) agentRow(e entry) string {
 // or in the accent on the cursor row. A part that carries its own colour keeps
 // it.
 func (m *model) cursorStyle(id string) (string, func(string) string) {
-	if !m.focus.on || id != m.focus.id {
+	if !m.rows.focus.on || id != m.rows.focus.id {
 		return "  ", func(s string) string { return s }
 	}
 	return cursorMark, func(s string) string {
@@ -333,19 +349,19 @@ func (r row) fit(width int) string {
 // syncFocus drops the focus while a dialog is open or no rows show, and moves a
 // cursor whose row has gone to the nearest remaining one.
 func (m *model) syncFocus() {
-	if !m.focus.on {
+	if !m.rows.focus.on {
 		return
 	}
 	_, ids := m.rowTargets()
 	if m.geo.agents == 0 || len(ids) == 0 || m.front() != nil {
-		m.focus = agentFocus{}
+		m.rows.focus = agentFocus{}
 		return
 	}
-	i := slices.Index(ids, m.focus.id)
+	i := slices.Index(ids, m.rows.focus.id)
 	if i < 0 {
-		i = min(m.focus.at, len(ids)-1)
+		i = min(m.rows.focus.at, len(ids)-1)
 	}
-	m.focus.id, m.focus.at = ids[i], i
+	m.rows.focus.id, m.rows.focus.at = ids[i], i
 }
 
 // focusRows gives the rows the keys with the cursor on the first row, false
@@ -355,7 +371,7 @@ func (m *model) focusRows() bool {
 	if m.geo.agents == 0 || len(ids) == 0 {
 		return false
 	}
-	m.focus = agentFocus{on: true, id: ids[0]}
+	m.rows.focus = agentFocus{on: true, id: ids[0]}
 	return true
 }
 
@@ -363,27 +379,27 @@ func (m *model) focusRows() bool {
 // lets the key be handled normally.
 func (m *model) agentKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	es, ids := m.rowTargets()
-	at := slices.Index(ids, m.focus.id)
+	at := slices.Index(ids, m.rows.focus.id)
 	if at < 0 {
-		m.focus = agentFocus{}
+		m.rows.focus = agentFocus{}
 		return nil, false
 	}
 	km := &m.keys
 	switch {
 	case key.Matches(msg, km.menuDown):
-		m.focus.at = min(at+1, len(ids)-1)
-		m.focus.id = ids[m.focus.at]
+		m.rows.focus.at = min(at+1, len(ids)-1)
+		m.rows.focus.id = ids[m.rows.focus.at]
 		return nil, true
 	case key.Matches(msg, km.menuUp):
 		if at == 0 {
-			m.focus = agentFocus{}
+			m.rows.focus = agentFocus{}
 			return nil, true
 		}
-		m.focus.at = at - 1
-		m.focus.id = ids[at-1]
+		m.rows.focus.at = at - 1
+		m.rows.focus.id = ids[at-1]
 		return nil, true
 	case key.Matches(msg, km.submit):
-		m.focus.at = at
+		m.rows.focus.at = at
 		if at < len(es) {
 			m.show(ids[at])
 			return nil, true
@@ -402,9 +418,9 @@ func (m *model) agentKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 	case key.Matches(msg, km.menuClose), key.Matches(msg, km.interrupt):
-		m.focus = agentFocus{}
+		m.rows.focus = agentFocus{}
 		return nil, true
 	}
-	m.focus = agentFocus{}
+	m.rows.focus = agentFocus{}
 	return nil, false
 }

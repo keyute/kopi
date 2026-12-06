@@ -90,79 +90,48 @@ type model struct {
 	composer       composer
 	spinner        spinner.Model
 	layout         statusLayout
-	subagentLayout rowLayout
-	workflowLayout rowLayout
-	// usesActivity and usesElapsed report whether the subagent row shows those segments.
-	usesActivity, usesElapsed bool
-	home                      string
-	commands                  statusCommands
-	commandOut                map[string]string
-	added, removed            int
-	geo                       geometry
-	clip                      clipboard
-	imageDir                  string
+	home           string
+	commands       statusCommands
+	commandOut     map[string]string
+	added, removed int
+	geo            geometry
+	clip           clipboard
+	imageDir       string
 	// getenv, execProcess and raw are os.Getenv, tea.ExecProcess and tea.Raw,
 	// replaced in tests.
 	getenv      func(string) string
 	execProcess func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 	raw         func(any) tea.Cmd
 	terminal    config.Terminal
-	// title is the session's name, "" when it has none.
-	title string
-	// away is set while the terminal reports it is not focused. unseen is the
-	// done or error state a run left while it was, until focus returns or work
-	// starts; ended is how the main session's last turn ended as a program state,
-	// "" before one or when it was interrupted.
-	// mainEnded records that a main turn ended in the update in progress.
-	away      bool
-	unseen    tea.ProgramState
-	ended     tea.ProgramState
-	mainEnded bool
+	// term is the terminal's focus, status and resume state.
+	term terminalState
 	// barBeating is set while a barMsg is due, so one chain runs at a time;
 	// barBeat is the bar's value, flipped on each so Bubble Tea writes it again.
 	barBeating bool
 	barBeat    int
 	// spinning is set while a spinner tick is due, so one chain runs at a time.
 	spinning bool
-	// stale is set when relayout was held back by a drag in the transcript.
-	stale bool
-	// readsStatus is set once the terminal answers the OSC 7501 query. records
-	// holds the child records the terminal has, by id, with their titles.
-	readsStatus    bool
-	records        map[string]string
-	recordsWriting bool
 
 	// views holds each session's state by id, main's under app.Main; shown is
 	// the id of the one drawn and acted on.
 	views map[string]*view
 	shown string
-	// sel is the selection in the space selIn names, drawn in reverse video.
-	sel   selection
-	selIn region
 	// below is the rows under the transcript, their spans the text a copy
 	// takes: a dialog's and the queue's as those draw it, any other row whole.
 	below []line
 	// side is below's rows with spans only on the box of a preview beside a
 	// dialog's options.
-	side   []line
-	drag   drag
-	clicks clicks
-	// ticking is set while an autoScrollMsg is due, so one chain runs at a
-	// time.
-	ticking bool
+	side []line
+	// ptr is the pointer's drag, selection and click state.
+	ptr pointer
 
 	status app.Status
 	// agents is the Controller's sessions as of the last refresh.
 	agents []app.AgentStatus
 	// workflows is the running workflows as of the last refresh.
 	workflows []app.WorkflowStatus
-	// workflowSel is the number of the agent last selected in each workflow's
-	// dialog.
-	workflowSel map[string]int
-	// focus is the agent rows' key focus.
-	focus agentFocus
-	// agentFrom is the index of the first entry the agent rows' window shows.
-	agentFrom int
+	// rows is the agent rows' layouts, focus and window.
+	rows agentRowsState
 	// activity is the Controller's latest event.Activity text.
 	activity string
 	// activitySince is when activity last went from empty to text.
@@ -176,12 +145,7 @@ type model struct {
 	// exitArmed is set by a cancel at idle with an empty draft; the next
 	// cancel quits.
 	exitArmed bool
-	// quitting is set when the human quits, so the last view withdraws the
-	// resume record that ending with the terminal keeps.
-	quitting bool
-	// resume is the command that brings Kopi back, without the session.
-	resume   []string
-	pickVerb func() verb
+	pickVerb  func() verb
 	// prompts are the open prompts, the front one first; prompt is the front
 	// one's rows, drawn in place of the composer.
 	prompts []held
@@ -205,24 +169,26 @@ func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model
 	m := &model{
 		ctx: ctx, c: c, bridge: b, version: opts.Version,
 		th: th, themes: opts.Themes, keys: km, composer: newComposer(th, km.newline), spinner: newSpinner(th),
-		layout:         newStatusLayout(opts.StatusLine),
-		subagentLayout: subagentLayout,
-		workflowLayout: newRowLayout(opts.Rows.Workflow),
-		usesActivity:   slices.Contains(agentNames, "activity"),
-		usesElapsed:    slices.Contains(agentNames, "elapsed"),
-		commandOut:     map[string]string{},
-		clip:           systemClipboard{},
-		imageDir:       opts.ImageDir,
-		views:          map[string]*view{app.Main: newView()},
-		shown:          app.Main,
-		geo:            geometry{working: -1},
-		status:         c.Status(),
-		agents:         c.Agents(),
-		workflows:      c.Workflows(),
-		workflowSel:    map[string]int{},
-		pickVerb:       randomVerb,
-		terminal:       opts.Terminal,
-		resume:         opts.ResumeCommand,
+		layout:     newStatusLayout(opts.StatusLine),
+		commandOut: map[string]string{},
+		clip:       systemClipboard{},
+		imageDir:   opts.ImageDir,
+		views:      map[string]*view{app.Main: newView()},
+		shown:      app.Main,
+		geo:        geometry{working: -1},
+		status:     c.Status(),
+		agents:     c.Agents(),
+		workflows:  c.Workflows(),
+		pickVerb:   randomVerb,
+		terminal:   opts.Terminal,
+		term:       terminalState{resume: opts.ResumeCommand},
+		rows: agentRowsState{
+			subagentLayout: subagentLayout,
+			workflowLayout: newRowLayout(opts.Rows.Workflow),
+			usesActivity:   slices.Contains(agentNames, "activity"),
+			usesElapsed:    slices.Contains(agentNames, "elapsed"),
+			workflowSel:    map[string]int{},
+		},
 	}
 	m.composer.setHistory(c.History())
 	m.home, _ = os.UserHomeDir()
@@ -255,7 +221,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncFocus()
 	m.arrange()
 	m.syncFocus()
-	if m.stale && m.drag.region != regionTranscript {
+	if m.ptr.stale && m.ptr.drag.region != regionTranscript {
 		m.relayout()
 	}
 	return m, cmd
@@ -266,14 +232,14 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, minWidth), msg.Height
 		m.deselect()
-		m.drag = drag{}
+		m.ptr.drag = drag{}
 		m.composer.resize(m.width, m.height)
 		m.relayout()
 	case tea.ProgramStatusSupportMsg:
-		m.readsStatus = true
+		m.term.readsStatus = true
 	case recordsWrittenMsg:
-		m.records = msg
-		m.recordsWriting = false
+		m.term.records = msg
+		m.term.recordsWriting = false
 	case uv.DarkColorSchemeEvent, uv.LightColorSchemeEvent:
 		// The report's value is not used: terminals disagree on what it means
 		// (Ghostty with a single theme always reports light), so the background decides.
@@ -289,7 +255,7 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		}
 		if th != m.th {
 			m.th = th
-			m.clearSelection()
+			m.ptr.clearSelection()
 			m.composer.style(m.th)
 			m.spinner.Style = fg(m.th.accent)
 			m.relayout()
@@ -317,8 +283,8 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case editorDoneMsg:
 		return m.editorDone(msg)
 	case tea.BlurMsg:
-		if m.drag.region == regionTranscript {
-			m.clearSelection()
+		if m.ptr.drag.region == regionTranscript {
+			m.ptr.clearSelection()
 		}
 	case barMsg:
 		m.barBeating = false
@@ -346,7 +312,7 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.paste(msg.Content)
 	case imagePastedMsg:
-		m.focus = agentFocus{}
+		m.rows.focus = agentFocus{}
 		return m.composer.insertImage(msg.path)
 	case pasteFailedMsg:
 		return m.flash("paste failed")
@@ -375,10 +341,10 @@ func (m *model) syncInput(wasHeld bool) tea.Cmd {
 }
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
-	m.clearSelection()
+	m.ptr.clearSelection()
 	km := &m.keys
 	if m.front() == nil && key.Matches(msg, km.cancel) {
-		m.focus = agentFocus{}
+		m.rows.focus = agentFocus{}
 		return m.cancel()
 	}
 	if m.exitArmed {
@@ -409,7 +375,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return cmd
 	}
-	if m.focus.on {
+	if m.rows.focus.on {
 		if cmd, ok := m.agentKey(msg); ok {
 			return cmd
 		}
@@ -429,7 +395,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.c.Interrupt(m.shown)
 		return nil
 	case key.Matches(msg, km.quit) && m.composer.empty():
-		return m.quit()
+		return m.term.quit()
 	case key.Matches(msg, km.submit):
 		return m.submit()
 	case key.Matches(msg, km.sendNow):
@@ -465,7 +431,7 @@ func (m *model) cancel() tea.Cmd {
 		m.composer.reset()
 		return nil
 	case m.exitArmed:
-		return m.quit()
+		return m.term.quit()
 	}
 	m.exitArmed = true
 	k := "interrupt"
@@ -476,8 +442,8 @@ func (m *model) cancel() tea.Cmd {
 }
 
 // quit ends the program at the human's request.
-func (m *model) quit() tea.Cmd {
-	m.quitting = true
+func (t *terminalState) quit() tea.Cmd {
+	t.quitting = true
 	return tea.Quit
 }
 
@@ -548,7 +514,7 @@ func (m *model) submitted(err error) tea.Cmd {
 	m.composer.setHistory(m.c.History())
 	switch {
 	case errors.Is(err, app.ErrQuit):
-		return m.quit()
+		return m.term.quit()
 	case errors.Is(err, app.ErrShowTasks):
 		m.composer.reset()
 		return m.showTasks()
@@ -668,37 +634,10 @@ func (m *model) apply(ev event.Event) *view {
 		m.added, m.removed = ev.Added, ev.Removed
 		return nil
 	case event.SessionNamed:
-		m.title = ev.Name
+		m.term.title = ev.Name
 		return nil
 	case event.SessionChanged:
-		old := m.views[app.Main]
-		unsent := old.unsent
-		// A turn running across the switch keeps its working row.
-		main := newView()
-		main.busy, main.turnStart, main.verb = old.busy, old.turnStart, old.verb
-		delete(m.views, app.Main)
-		for _, a := range m.agents {
-			if v := m.views[a.ID]; v != nil {
-				unsent = append(unsent, v.unsent...)
-				delete(m.views, a.ID)
-			}
-		}
-		// m.agents is the controller's list now: a switch has already dropped its
-		// subagents when an earlier batch refreshed it.
-		for _, id := range slices.Sorted(maps.Keys(m.views)) {
-			unsent = append(unsent, m.views[id].unsent...)
-		}
-		m.views, m.shown = map[string]*view{app.Main: main}, app.Main
-		m.title = ev.Name
-		m.unseen, m.ended, m.mainEnded = "", "", false
-		m.composer.restore(unsent)
-		if len(ev.History) > 0 {
-			m.view().tr.Restore(ev.History)
-		}
-		m.clearSelection()
-		m.focus = agentFocus{}
-		clear(m.workflowSel)
-		return m.view()
+		return m.sessionChanged(ev)
 	case event.SessionClosed:
 		// Only a shown view stays, for the human to read until they leave it.
 		if v := m.views[ev.ID]; v != nil {
@@ -763,36 +702,74 @@ func (m *model) apply(ev event.Event) *view {
 		return nil
 	case event.TurnStart:
 		if id == app.Main {
-			m.unseen = ""
+			m.term.unseen = ""
 		}
 		v.busy = true
 		v.turnStart = time.Now()
 		v.verb = m.pickVerb()
 	case event.TurnEnd:
-		v.tr.Apply(ev)
-		// Only a turn seen starting picked a verb; the Turn block is last.
-		if v.busy {
-			blocks := v.tr.Blocks()
-			v.folds.verbs[blocks[len(blocks)-1].Key()] = v.verb
-		}
-		v.busy = false
-		if id == app.Main {
-			m.ended, m.mainEnded = "", true
-			switch ev.Outcome.Status {
-			case event.Completed:
-				m.ended = tea.ProgramStateDone
-			case event.Failed:
-				m.ended = tea.ProgramStateError
-			}
-		}
-		if id == m.shown {
-			m.composer.restore(ev.Unsent)
-		} else {
-			v.unsent = append(v.unsent, ev.Unsent...)
-		}
-		return v
+		return m.turnEnded(v, id, ev)
 	}
 	v.tr.Apply(ev)
+	return v
+}
+
+// sessionChanged replaces every view with a fresh main one, carrying what the
+// human typed and the turn running across the switch.
+func (m *model) sessionChanged(ev event.SessionChanged) *view {
+	old := m.views[app.Main]
+	unsent := old.unsent
+	// A turn running across the switch keeps its working row.
+	main := newView()
+	main.busy, main.turnStart, main.verb = old.busy, old.turnStart, old.verb
+	delete(m.views, app.Main)
+	for _, a := range m.agents {
+		if v := m.views[a.ID]; v != nil {
+			unsent = append(unsent, v.unsent...)
+			delete(m.views, a.ID)
+		}
+	}
+	// m.agents is the controller's list now: a switch has already dropped its
+	// subagents when an earlier batch refreshed it.
+	for _, id := range slices.Sorted(maps.Keys(m.views)) {
+		unsent = append(unsent, m.views[id].unsent...)
+	}
+	m.views, m.shown = map[string]*view{app.Main: main}, app.Main
+	m.term.title = ev.Name
+	m.term.unseen, m.term.ended, m.term.mainEnded = "", "", false
+	m.composer.restore(unsent)
+	if len(ev.History) > 0 {
+		m.view().tr.Restore(ev.History)
+	}
+	m.ptr.clearSelection()
+	m.rows.focus = agentFocus{}
+	clear(m.rows.workflowSel)
+	return m.view()
+}
+
+// turnEnded records the end of a turn in the session whose view v is.
+func (m *model) turnEnded(v *view, id string, ev event.TurnEnd) *view {
+	v.tr.Apply(ev)
+	// Only a turn seen starting picked a verb; the Turn block is last.
+	if v.busy {
+		blocks := v.tr.Blocks()
+		v.folds.verbs[blocks[len(blocks)-1].Key()] = v.verb
+	}
+	v.busy = false
+	if id == app.Main {
+		m.term.ended, m.term.mainEnded = "", true
+		switch ev.Outcome.Status {
+		case event.Completed:
+			m.term.ended = tea.ProgramStateDone
+		case event.Failed:
+			m.term.ended = tea.ProgramStateError
+		}
+	}
+	if id == m.shown {
+		m.composer.restore(ev.Unsent)
+	} else {
+		v.unsent = append(v.unsent, ev.Unsent...)
+	}
 	return v
 }
 
@@ -802,7 +779,7 @@ func (m *model) apply(ev event.Event) *view {
 func (m *model) holdTop(change func()) {
 	v := m.view()
 	top := m.top()
-	m.clearSelection()
+	m.ptr.clearSelection()
 	change()
 	m.relayout()
 	v.offset = min(top, m.maxOffset())
@@ -818,11 +795,11 @@ func (m *model) relayout() {
 	if m.width == 0 {
 		return
 	}
-	if m.drag.region == regionTranscript {
-		m.stale = true
+	if m.ptr.drag.region == regionTranscript {
+		m.ptr.stale = true
 		return
 	}
-	m.stale = false
+	m.ptr.stale = false
 	v := m.view()
 	now := time.Now()
 	blocks := v.tr.Blocks()
@@ -842,15 +819,15 @@ func (m *model) relayout() {
 		v.lines = append(v.lines, blank())
 		v.lines = append(v.lines, ls...)
 	}
-	if m.selIn != regionTranscript {
+	if m.ptr.selIn != regionTranscript {
 		return
 	}
 	// Only the selected rows count: a row above that ticks leaves it alone.
-	from, to := m.sel.ordered()
+	from, to := m.ptr.sel.ordered()
 	rows := func(ls []line) []line { return ls[min(max(from.line, 0), len(ls)):min(to.line+1, len(ls))] }
 	sameText := func(a, b line) bool { return a.text == b.text }
 	if from.line >= len(v.lines) || !slices.EqualFunc(rows(old), rows(v.lines), sameText) {
-		m.clearSelection()
+		m.ptr.clearSelection()
 	}
 }
 
@@ -863,20 +840,20 @@ func (m *model) relayout() {
 func (m *model) arrange() {
 	old, wasWorking, wasSide := m.below, m.geo.working, m.geo.side
 	m.place()
-	if m.drag.region == regionTranscript && m.transcriptHeight() == 0 {
-		m.clearSelection()
+	if m.ptr.drag.region == regionTranscript && m.transcriptHeight() == 0 {
+		m.ptr.clearSelection()
 	}
-	if m.selIn != regionRows && m.selIn != regionPane {
+	if m.ptr.selIn != regionRows && m.ptr.selIn != regionPane {
 		return
 	}
-	if len(old) != len(m.below) || (m.selIn == regionPane && (len(m.side) == 0 || m.geo.side != wasSide)) {
-		m.clearSelection()
+	if len(old) != len(m.below) || (m.ptr.selIn == regionPane && (len(m.side) == 0 || m.geo.side != wasSide)) {
+		m.ptr.clearSelection()
 		return
 	}
-	from, to := m.sel.ordered()
+	from, to := m.ptr.sel.ordered()
 	for i := from.line; i <= to.line; i++ {
 		if (i != wasWorking || i != m.geo.working) && ansi.Strip(old[i].text) != ansi.Strip(m.below[i].text) {
-			m.clearSelection()
+			m.ptr.clearSelection()
 			return
 		}
 	}
@@ -1020,8 +997,8 @@ func (m *model) maxOffset() int {
 // top is the first visible transcript line. Outside a drag it is derived
 // while following, so the composer growing keeps the bottom in view.
 func (m *model) top() int {
-	if m.drag.region == regionTranscript {
-		return m.drag.top
+	if m.ptr.drag.region == regionTranscript {
+		return m.ptr.drag.top
 	}
 	v := m.view()
 	if v.follow {
@@ -1034,26 +1011,26 @@ func (m *model) top() int {
 func (m *model) scroll(n int) {
 	v := m.view()
 	limit := m.maxOffset()
-	if m.drag.region == regionTranscript {
+	if m.ptr.drag.region == regionTranscript {
 		// The held view may lie past the bottom of lines that grew under it.
-		limit = max(limit, m.drag.top)
+		limit = max(limit, m.ptr.drag.top)
 	}
 	v.offset = min(max(0, m.top()+n), limit)
 	v.follow = v.offset >= m.maxOffset()
-	if m.drag.region == regionTranscript {
-		m.drag.top = v.offset
+	if m.ptr.drag.region == regionTranscript {
+		m.ptr.drag.top = v.offset
 	}
 }
 
 // lit is the cells of each line of space r that the selection covers, to be
 // reversed.
 func (m *model) lit(r region) map[int][]lipgloss.Range {
-	if m.selIn != r {
+	if m.ptr.selIn != r {
 		return nil
 	}
 	lines, _ := m.space(r)
 	out := map[int][]lipgloss.Range{}
-	for _, p := range m.sel.pieces(lines) {
+	for _, p := range m.ptr.sel.pieces(lines) {
 		if p.from < p.to {
 			out[p.line] = append(out[p.line], lipgloss.NewRange(p.from, p.to, lipgloss.NewStyle().Reverse(true)))
 		}
@@ -1073,7 +1050,7 @@ func (m *model) selected(r region, i int, lit map[int][]lipgloss.Range) string {
 func (m *model) View() tea.View {
 	v := tea.View{AltScreen: true, MouseMode: tea.MouseModeCellMotion, ReportFocus: true}
 	attention := m.attention()
-	status := m.programStatus(attention)
+	status := m.term.programStatus(attention)
 	v.ProgramStatus = &status
 	v.ProgramResume = m.programResume()
 	if m.terminal.Title {
@@ -1089,7 +1066,7 @@ func (m *model) View() tea.View {
 	h, top := m.transcriptHeight(), m.top()
 	rows := make([]string, 0, h+len(m.below))
 	litTranscript, litBelow := m.lit(regionTranscript), m.lit(regionRows)
-	if m.selIn == regionPane {
+	if m.ptr.selIn == regionPane {
 		litBelow = m.lit(regionPane)
 	}
 	for i := top; i < top+h; i++ {

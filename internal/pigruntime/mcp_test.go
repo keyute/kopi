@@ -671,7 +671,7 @@ func TestServersRejectAmbiguousServerName(t *testing.T) {
 	statuses := s.Wait(t.Context())
 	assert.Equal(t, []string{"mcp__a__b__x", "mcp__a__y"}, toolNames(statuses[0]))
 	assert.Empty(t, statuses[0].Skipped)
-	assert.ErrorIs(t, statuses[1].Err, tool.ErrInvalidMCPServerName)
+	assert.ErrorIs(t, statuses[1].Err, policy.ErrInvalidMCPServerName)
 	assert.Empty(t, statuses[1].Tools)
 	assert.Empty(t, statuses[1].Skipped)
 	assert.Zero(t, second.Connections())
@@ -719,7 +719,7 @@ func TestServersInvalidNamesFailBeforeDial(t *testing.T) {
 				if st.Name == "safe" {
 					require.NoError(t, st.Err)
 				} else {
-					require.ErrorIs(t, st.Err, tool.ErrInvalidMCPServerName)
+					require.ErrorIs(t, st.Err, policy.ErrInvalidMCPServerName)
 				}
 			}
 		})

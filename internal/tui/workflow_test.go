@@ -171,7 +171,7 @@ func TestWorkflowRowDescriptionEdgeCases(t *testing.T) {
 		c.workflows[0].Done, c.workflows[0].Queued = 5, 2
 		set := func(desc string, line config.Line, width int) string {
 			c.workflows[0].Description = desc
-			m.workflowLayout = newRowLayout(line)
+			m.rows.workflowLayout = newRowLayout(line)
 			send(m, event.TasksChanged{})
 			m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
 			return lastRows(m, 1)[0]
@@ -217,7 +217,7 @@ func TestWorkflowRowFollowsItsLayout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				m, c := workflowModel(t, 80)
-				m.workflowLayout = newRowLayout(tc.line)
+				m.rows.workflowLayout = newRowLayout(tc.line)
 				if tc.edit != nil {
 					tc.edit(&c.workflows[0])
 				}
@@ -231,10 +231,10 @@ func TestWorkflowRowFollowsItsLayout(t *testing.T) {
 func TestWorkflowRowKeepsTheBarsColoursOnTheCursor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := workflowModel(t, 100)
-		m.workflowLayout = newRowLayout(lineOf([]string{"$description"}, "$bar"))
+		m.rows.workflowLayout = newRowLayout(lineOf([]string{"$description"}, "$bar"))
 		press(m, down)
 		press(m, down)
-		require.Equal(t, "w1", m.focus.id)
+		require.Equal(t, "w1", m.rows.focus.id)
 
 		w := m.workflows[0]
 		row := m.workflowRow(w)
@@ -466,7 +466,7 @@ func TestWorkflowDialogDismissWhileWatchingReturnsToTheListOnTheSameAgent(t *tes
 
 		assert.False(t, w.watching)
 		assert.Equal(t, app.Main, m.shown)
-		assert.Equal(t, 2, m.workflowSel[w.id])
+		assert.Equal(t, 2, m.rows.workflowSel[w.id])
 		assert.Contains(t, strings.Join(workflowBox(t, m), "\n"), "❭   • reviewer › users.ts")
 		assert.Contains(t, m.views, "s2", "a running agent's view stays")
 
@@ -587,7 +587,7 @@ func TestWorkflowDialogReopensOnTheAgentLeft(t *testing.T) {
 
 		w := openFromRow(t, m)
 
-		assert.Equal(t, 3, m.workflowSel[w.id])
+		assert.Equal(t, 3, m.rows.workflowSel[w.id])
 		assert.Equal(t, 2, w.d.sel)
 	})
 }
@@ -610,7 +610,7 @@ func TestWorkflowDialogTasksChangedReadsAgainAndKeepsTheSelectedAgent(t *testing
 		assert.Equal(t, reads+1, c.workflowReads, "one read for the change")
 		m.arrange()
 		assert.Equal(t, reads+1, c.workflowReads, "and none for the frames after it")
-		assert.Equal(t, 3, m.workflowSel[w.id])
+		assert.Equal(t, 3, m.rows.workflowSel[w.id])
 		assert.Equal(t, 3, w.d.sel)
 		assert.Contains(t, strings.Join(workflowBox(t, m), "\n"), "❭   • reviewer › pay.ts")
 	})
@@ -644,7 +644,7 @@ func TestSessionChangeClosesTheWorkflowDialogAndWatching(t *testing.T) {
 
 		assert.Nil(t, workflowOf(m))
 		assert.Equal(t, app.Main, m.shown)
-		assert.Empty(t, m.workflowSel)
+		assert.Empty(t, m.rows.workflowSel)
 		assert.Empty(t, m.workflows)
 	})
 }
@@ -687,7 +687,7 @@ func TestAPlanLeavesWatchingButKeepsTheListOpen(t *testing.T) {
 		send(m, event.PlanEnded{Token: 1})
 
 		assert.Equal(t, promptWorkflow, frontKind(m))
-		assert.Equal(t, 3, m.workflowSel[w.id])
+		assert.Equal(t, 3, m.rows.workflowSel[w.id])
 	})
 }
 

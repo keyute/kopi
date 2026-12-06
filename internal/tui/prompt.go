@@ -127,7 +127,7 @@ func (m *model) scrollFront(d *dialog, n int, pages bool) bool {
 // pageFront scrolls the front prompt by a page in direction dir, else the
 // transcript.
 func (m *model) pageFront(dir int) {
-	m.focus = agentFocus{} // as any key the agent rows have no use for
+	m.rows.focus = agentFocus{} // as any key the agent rows have no use for
 	d := m.frontDialog()
 	if d != nil {
 		d.warn = ""

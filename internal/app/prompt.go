@@ -28,6 +28,22 @@ type mcpServer struct {
 	tools              []string
 }
 
+// promptOptions are what buildPrompt's preamble says besides the session's
+// tools and definition.
+type promptOptions struct {
+	// workflow reports that the session is a workflow agent.
+	workflow bool
+	// joining reports that MCP servers may give the session tools after it opens,
+	// so the preamble speaks of tools that are not read-only whatever tools has.
+	joining bool
+	// screen reports that the user reads replies on a terminal, which draws
+	// diagrams; userShell reports that the user can run commands with "!". Only
+	// the main session gets either.
+	screen, userShell bool
+	// messaged reports that the parent can message a subagent with SendMessage.
+	messaged bool
+}
+
 // buildPrompt builds the parts, from what changes least to most: Kopi's own
 // text, the instruction groups, then what the MCP servers report. The
 // read-only and execute-mode sentence counts deferred tools too, which the
@@ -36,25 +52,16 @@ type mcpServer struct {
 // def is nil for the root session and for the default workflow agent; a
 // subagent's or a workflow agent's preamble says who it is, and a definition's
 // own part follows the preamble.
-//
-// joining reports that MCP servers may give the session tools after it opens,
-// so the preamble speaks of tools that are not read-only whatever tools has.
-//
-// screen reports that the user reads replies on a terminal, which draws
-// diagrams; userShell reports that the user can run commands with "!". Only the
-// main session gets either.
-//
-// messaged reports that the parent can message a subagent with SendMessage.
-func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group, servers []mcpServer, def *subagent.Definition, workflow, joining, screen, userShell, messaged bool) []pigruntime.PromptPart {
+func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group, servers []mcpServer, def *subagent.Definition, opts promptOptions) []pigruntime.PromptPart {
 	lines := []string{
 		fmt.Sprintf("You are Kopi, a coding agent working in %s.", workspace),
 	}
 	switch {
-	case workflow:
+	case opts.workflow:
 		lines = append(lines, "You are a workflow agent: a script gave you your task, and your final message is returned to that script as the result.")
 	case def != nil:
 		task := "another agent gave you your task"
-		if messaged {
+		if opts.messaged {
 			task += " and may message you as you work"
 		}
 		lines = append(lines, fmt.Sprintf("You are the subagent %s: %s. Only your final message is returned to that agent, and it is your whole result.", def.Name, task))
@@ -66,7 +73,7 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 		works = "Read-only tools work, the others do not"
 	}
 	lines = append(lines, modes)
-	if joining || slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Capability != policy.Read }) {
+	if opts.joining || slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Capability != policy.Read }) {
 		line := works + ", and any tool call may need the user's approval."
 		if i := slices.IndexFunc(tools, func(t tool.Tool) bool { return t.PlanAdmitted }); i >= 0 {
 			runs, pinned := " runs too", " runs"
@@ -81,13 +88,13 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 		lines = append(lines, line)
 	}
 	lines = append(lines, "One response's calls run in parallel only if all are read-only.")
-	if def == nil && !workflow && slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Unsandboxed != nil }) {
+	if def == nil && !opts.workflow && slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Unsandboxed != nil }) {
 		lines = append(lines, "If the OS sandbox blocks a command, retry it with `unsandboxed` before handing it to the user.")
 	}
-	if userShell {
+	if opts.userShell {
 		lines = append(lines, "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.")
 	}
-	if screen {
+	if opts.screen {
 		lines = append(lines, "A `mermaid` sequence diagram or ER diagram in a code block is drawn for the user as the diagram.")
 	}
 	parts := []pigruntime.PromptPart{{Name: "preamble", Text: strings.Join(lines, "\n")}}

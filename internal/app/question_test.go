@@ -234,15 +234,15 @@ func TestQuestionNeedsNoApprovalInPlanMode(t *testing.T) {
 
 func TestQuestionToolIsAttendedOnly(t *testing.T) {
 	h, _ := openHarness(t, Config{})
-	assert.Contains(t, toolNames(h.c.tools), "AskUserQuestion")
+	assert.Contains(t, toolNames(h.c.offer.Load().tools), "AskUserQuestion")
 
 	h, _ = openHarness(t, Config{Unattended: true})
-	assert.NotContains(t, toolNames(h.c.tools), "AskUserQuestion")
+	assert.NotContains(t, toolNames(h.c.offer.Load().tools), "AskUserQuestion")
 
 	sb := pigruntimetest.NewSandbox(t)
 	rules, err := policy.NewRules(sb.Workspace, sb.Home, tool.Specs([]tool.Tool{tool.NewAskUserQuestion(nil)}), policy.Source{Name: "test", Deny: []string{"AskUserQuestion"}})
 	require.NoError(t, err)
 	h = newHarness(t, sb, Config{Rules: rules})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	assert.NotContains(t, toolNames(h.c.tools), "AskUserQuestion")
+	assert.NotContains(t, toolNames(h.c.offer.Load().tools), "AskUserQuestion")
 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/keyute/kopi/internal/classifier"
@@ -155,6 +156,8 @@ const Main = ""
 // safe only because tool.Tasks calls nothing back while holding its own locks:
 // OnChange and the stop function run without them, and the stop function takes
 // queue. The mutex of limits is a leaf: nothing is called with it held.
+// The offer takes no lock: rebuild stores a new one whole with life held, and
+// a reader loads it once per operation.
 type Controller struct {
 	rt  *pigruntime.Runtime
 	cfg Config
@@ -167,22 +170,11 @@ type Controller struct {
 	// name; life guards it. joined is closed once every server is among them.
 	settled []pigruntime.ServerStatus
 	joined  chan struct{}
-	// tools and prompt are what a session opens with now: builtin, the tools of
-	// the settled servers, then workflow. agents are the subagents' tools and
-	// prompts and workflowSpecs the workflow agents', the default one first.
-	// serverTools are the servers' tools among tools. All five are written
-	// with life and mu held, when a server settles.
-	tools       []tool.Tool
-	prompt      []pigruntime.PromptPart
-	serverTools []tool.Tool
-	// connecting are the configured servers not among settled; it is written
-	// with serverTools, so a server is in one of them at every moment.
-	connecting    []string
-	agents        []agentSpec
-	workflowSpecs []agentSpec
-	// skills is what users can type; skillErrs reports the skills it left out.
+	// offer is what a session opens with now; a reader loads it once per
+	// operation.
+	offer atomic.Pointer[offer]
+	// skills is what users can type.
 	skills    *skill.Set
-	skillErrs []error
 	authority *policy.Authority
 	relay     relay
 	limits    *limits
@@ -225,6 +217,10 @@ type Controller struct {
 	live     int
 	// turnSeq numbers the Works; queue guards it.
 	turnSeq int
+	// dirsToldBy is how many entries of dirs each session of this run has
+	// read, so a session resumed later is not told them again; queue guards it,
+	// and install reads it with mu held too.
+	dirsToldBy map[string]int
 	// changed closes, and is replaced, whenever a turn starts or ends or a
 	// subagent's run ends; queue guards it.
 	changed chan struct{}
@@ -241,14 +237,10 @@ type Controller struct {
 	// model is the session model: Config.Model, or the runtime's default once resolved.
 	model  string
 	sessID string
-	// dirsToldBy is how many entries of dirs each session of this run has
-	// read, so a session resumed later is not told them again; queue guards it.
-	dirsToldBy map[string]int
 	// titled is set once the current main session's title has been decided on,
 	// whether or not it was asked for.
 	titled bool
-	// main drives the main session; its sess, emit, unsubscribe and work are
-	// guarded by mu.
+	// main drives the main session; runner says which of its fields mu guards.
 	main *runner
 	// switching refuses prompts while a session transition is under way, so
 	// no work can start on a session that is about to be replaced.
@@ -300,6 +292,22 @@ type Controller struct {
 	dirEventsMu sync.Mutex
 }
 
+// offer is what a session opens with now. It is never modified after it is
+// stored in Controller.offer.
+type offer struct {
+	// tools and prompt are builtin, the tools of the settled servers, then
+	// workflow; serverTools are the servers' tools among tools.
+	tools       []tool.Tool
+	prompt      []pigruntime.PromptPart
+	serverTools []tool.Tool
+	// connecting are the configured servers not among Controller.settled, sorted;
+	// a server is in one of them or the other.
+	connecting []string
+	// agents are the subagents' tools and prompts and workflowSpecs the workflow
+	// agents', the default one first.
+	agents, workflowSpecs []agentSpec
+}
+
 // sessionSwitch retains work even after it deregisters while start waits for life.
 type sessionSwitch struct {
 	work *Work
@@ -319,14 +327,15 @@ func NewController(rt *pigruntime.Runtime, cfg Config) *Controller {
 		reserved = append(reserved, cmd.Name)
 	}
 	var dropped []string
+	var skillErrs []error
 	c.skills, dropped = skill.NewSet(cfg.SkillPrefix, cfg.Skills, reserved)
 	for _, n := range dropped {
-		c.skillErrs = append(c.skillErrs, fmt.Errorf("skill %s cannot be typed: /%s is a control command", n, n))
+		skillErrs = append(skillErrs, fmt.Errorf("skill %s cannot be typed: /%s is a control command", n, n))
 	}
 	if cfg.Mode == policy.Execute {
 		c.authority.EnterExecute()
 	}
-	for _, err := range slices.Concat(cfg.Errors, c.skillErrs) {
+	for _, err := range slices.Concat(cfg.Errors, skillErrs) {
 		c.startup = append(c.startup, event.Error{Err: err})
 	}
 	c.setup()
@@ -384,7 +393,7 @@ func (c *Controller) setup() {
 	c.rebuild()
 }
 
-// rebuild sets what a session opens with from the settled servers. life is
+// rebuild stores what a session opens with from the settled servers. life is
 // held, or the Controller is not yet shared.
 func (c *Controller) rebuild() {
 	var serverTools []tool.Tool
@@ -408,11 +417,9 @@ func (c *Controller) rebuild() {
 		servers = append(servers, server)
 	}
 	tools := slices.Concat(c.builtin, serverTools, c.workflow)
-	prompt := buildPrompt(c.cfg.Workspace, tools, c.cfg.Instructions, servers, nil, false, c.cfg.Servers != nil, !c.cfg.Unattended, c.cfg.UserShell != nil, false)
+	prompt := buildPrompt(c.cfg.Workspace, tools, c.cfg.Instructions, servers, nil, promptOptions{joining: c.cfg.Servers != nil, screen: !c.cfg.Unattended, userShell: c.cfg.UserShell != nil})
 	agents, workflowSpecs := c.buildAgents(c.search, serverTools, servers)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.tools, c.prompt, c.serverTools, c.connecting, c.agents, c.workflowSpecs = tools, prompt, serverTools, connecting, agents, workflowSpecs
+	c.offer.Store(&offer{tools: tools, prompt: prompt, serverTools: serverTools, connecting: connecting, agents: agents, workflowSpecs: workflowSpecs})
 }
 
 // offered are the tools of the settled server st that sessions get: those the
@@ -426,16 +433,12 @@ func (c *Controller) offered(st pigruntime.ServerStatus) []tool.Tool {
 
 // serverToolsNow are the tools of the servers settled so far.
 func (c *Controller) serverToolsNow() []tool.Tool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.serverTools
+	return c.offer.Load().serverTools
 }
 
 // connectingNow are the servers not yet settled and joined, sorted.
 func (c *Controller) connectingNow() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.connecting
+	return c.offer.Load().connecting
 }
 
 // emitOrQueue emits evs when a session is open and no switch is pending, and
@@ -492,8 +495,8 @@ func (c *Controller) serverSettled(st pigruntime.ServerStatus) {
 	if sess != nil && last {
 		// The part the session kept, if any, goes when no server has one.
 		part := pigruntime.PromptPart{Name: serversPart}
-		if p := c.prompt[len(c.prompt)-1]; p.Name == serversPart {
-			part = p
+		if prompt := c.offer.Load().prompt; prompt[len(prompt)-1].Name == serversPart {
+			part = prompt[len(prompt)-1]
 		}
 		sess.SetPromptPart(part)
 	}
@@ -930,16 +933,16 @@ func (c *Controller) signalLocked() {
 // without waking the model. A subagent stopped this way is reported to the main
 // session as stopped by the user.
 func (c *Controller) Interrupt(session string) bool {
-	stop, ok := c.interruptLocked(session)
+	stop, ok := c.interruptSession(session)
 	if stop != nil {
 		stop()
 	}
 	return ok
 }
 
-// interruptLocked is Interrupt's work under queue; stop kills the command the
-// human's Esc stopped, which the caller does once queue is released.
-func (c *Controller) interruptLocked(session string) (stop func(), ok bool) {
+// interruptSession is Interrupt's work, taking queue itself; stop kills the
+// command the human's Esc stopped, which the caller does once queue is released.
+func (c *Controller) interruptSession(session string) (stop func(), ok bool) {
 	c.queue.Lock()
 	defer c.queue.Unlock()
 	c.mu.Lock()
@@ -996,11 +999,11 @@ func (c *Controller) ToggleMode() {
 	})
 }
 
-func (c *Controller) EnterPlan() {
+func (c *Controller) enterPlan() {
 	c.changeMode(c.authority.EnterPlan)
 }
 
-func (c *Controller) EnterExecute() {
+func (c *Controller) enterExecute() {
 	c.changeMode(c.authority.EnterExecute)
 }
 
@@ -1284,44 +1287,101 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 	w, oldEmit := op.work, op.emit
 	if w != nil {
 		defer c.releaseSwitch(w, oldEmit, false)
-		joinCtx, cancel := context.WithTimeout(ctx, c.cfg.JoinTimeout)
-		defer cancel()
-		select {
-		case <-w.done:
-		case <-joinCtx.Done():
-			return fmt.Errorf("failed to switch session: work %s did not stop: %w", w.id, ErrWorkStillRunning)
-		}
-	}
-
-	// A first open that never got a model leaves it unset; its notice is
-	// reported with the session's other startup events.
-	if c.Model() == "" {
-		notices, err := c.resolveModel(ctx)
-		if errors.Is(err, pigruntime.ErrNoCredential) {
-			err = c.withLoginHint(err)
-		}
-		if err != nil {
+		if err := c.awaitStop(ctx, w); err != nil {
 			return err
 		}
-		c.startup = slices.Concat(notices, c.startup)
+	}
+	if err := c.resolveFirstModel(ctx); err != nil {
+		return err
 	}
 
 	later := c.attempted
 	c.attempted = true
-	d := newDisplay(c.tools)
+	o := c.offer.Load()
+	d := newDisplay(o.tools)
 	var rec *classifier.Record
 	if c.cfg.Classifier != nil {
 		rec = &classifier.Record{}
 	}
 	c.titleCommit.Lock()
 	defer c.titleCommit.Unlock()
+	sess, err := c.openSession(ctx, req, o, d, rec)
+	if err != nil {
+		return err
+	}
+
+	if w != nil {
+		c.releaseSwitch(w, oldEmit, true)
+	}
+	c.advanceEpoch()
+	if old != nil {
+		c.closeOld(ctx, old, oldUnsubscribe)
+	}
+	if later {
+		c.resetMode()
+	}
+
+	s := c.bind(sess, rec, d)
+	planErr, outputErr := c.selectFiles(s.id)
+	cleared := c.install(old != nil, s)
+	c.announce(req, s, cleared, planErr, outputErr)
+	return nil
+}
+
+// openedSession is the session a switch opened and what binds it to the
+// Controller.
+type openedSession struct {
+	sess *pigruntime.Session
+	id   string
+	d    *display
+	rec  *classifier.Record
+	// emit is bound to sess's relay epoch, applying rec and d; bound is that
+	// epoch's emit as it was.
+	emit, bound func(event.Event)
+	unsubscribe func()
+}
+
+// awaitStop waits for the work the switch stopped to end, and refuses the
+// switch if it will not.
+func (c *Controller) awaitStop(ctx context.Context, w *Work) error {
+	joinCtx, cancel := context.WithTimeout(ctx, c.cfg.JoinTimeout)
+	defer cancel()
+	select {
+	case <-w.done:
+		return nil
+	case <-joinCtx.Done():
+		return fmt.Errorf("failed to switch session: work %s did not stop: %w", w.id, ErrWorkStillRunning)
+	}
+}
+
+// resolveFirstModel chooses the session model of a first open. It runs with
+// life held.
+func (c *Controller) resolveFirstModel(ctx context.Context) error {
+	// A first open that never got a model leaves it unset; its notice is
+	// reported with the session's other startup events.
+	if c.Model() != "" {
+		return nil
+	}
+	notices, err := c.resolveModel(ctx)
+	if errors.Is(err, pigruntime.ErrNoCredential) {
+		err = c.withLoginHint(err)
+	}
+	if err != nil {
+		return err
+	}
+	c.startup = slices.Concat(notices, c.startup)
+	return nil
+}
+
+// openSession opens the session of req with o, with titleCommit held.
+func (c *Controller) openSession(ctx context.Context, req OpenRequest, o *offer, d *display, rec *classifier.Record) (*pigruntime.Session, error) {
 	sess, err := c.rt.Open(ctx, pigruntime.OpenOptions{
 		Model:        c.Model(),
 		Effort:       c.effort,
 		ResumeID:     req.ResumeID,
 		Continue:     req.Continue,
-		SystemPrompt: c.prompt,
-		Tools:        c.tools,
+		SystemPrompt: o.prompt,
+		Tools:        o.tools,
 		Joining:      c.joining(),
 		Later:        c.later(),
 		Authority:    c.authority,
@@ -1332,16 +1392,18 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 		Recall:       c.recall,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c.offerSearch(sess)
 	if c.workflowOffered() && c.cfg.Rules.Allows("Workflow") {
 		sess.SetCallable("Workflow", true)
 	}
+	return sess, nil
+}
 
-	if w != nil {
-		c.releaseSwitch(w, oldEmit, true)
-	}
+// advanceEpoch ends the old session's pending requests and retires its relay
+// epoch.
+func (c *Controller) advanceEpoch() {
 	// A child's emitter stays bound to the old epoch, so its pending asks end
 	// before the advance drops them, and an ended ask is no longer answerable.
 	// One queue section keeps a child's ask from registering in between.
@@ -1352,66 +1414,79 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 	c.mu.Unlock()
 	c.relay.advance()
 	c.queue.Unlock()
-	if old != nil {
-		oldUnsubscribe()
-		// The old session is released even if the caller's ctx has ended:
-		// the new session is already open.
-		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.cfg.JoinTimeout)
-		if err := old.Close(closeCtx); err != nil {
-			c.relay.emit(event.Error{Err: err})
-		}
-		cancel()
-		// The tasks and their notices belong to the old session; a failed
-		// open keeps both. Notices are cleared atomically with installation.
-		c.cfg.Tasks.StopAll()
-		c.closeChildren()
-		c.relay.emit(event.TasksChanged{})
-	}
-	// A session opened after the first open was tried, even one that failed,
-	// starts in the configured mode, never in the mode it was left in; the
-	// first keeps the mode chosen while it was opening.
-	if later {
-		c.authority.ClearEdits()
-		if c.cfg.Mode == policy.Execute {
-			c.EnterExecute()
-		} else {
-			c.EnterPlan()
-		}
-	}
+}
 
+// closeOld retires the session the new one replaces.
+func (c *Controller) closeOld(ctx context.Context, old *pigruntime.Session, unsubscribe func()) {
+	unsubscribe()
+	// The old session is released even if the caller's ctx has ended:
+	// the new session is already open.
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.cfg.JoinTimeout)
+	if err := old.Close(closeCtx); err != nil {
+		c.relay.emit(event.Error{Err: err})
+	}
+	cancel()
+	// The tasks and their notices belong to the old session; a failed
+	// open keeps both. Notices are cleared atomically with installation.
+	c.cfg.Tasks.StopAll()
+	c.closeChildren()
+	c.relay.emit(event.TasksChanged{})
+}
+
+// resetMode starts a session opened after the first open was tried, even one
+// that failed, in the configured mode, never in the mode it was left in; the
+// first keeps the mode chosen while it was opening.
+func (c *Controller) resetMode() {
+	c.authority.ClearEdits()
+	if c.cfg.Mode == policy.Execute {
+		c.enterExecute()
+	} else {
+		c.enterPlan()
+	}
+}
+
+// bind subscribes the Controller to sess in the relay's current epoch.
+func (c *Controller) bind(sess *pigruntime.Session, rec *classifier.Record, d *display) openedSession {
 	bound := c.relay.bind()
 	emit := func(ev event.Event) {
 		rec.Observe(ev)
 		bound(d.apply(ev))
 	}
 	unsubscribe := sess.Subscribe(c.main.reading(sess, emit))
-	id := sess.ID()
-	var planErr error
+	return openedSession{sess: sess, id: sess.ID(), d: d, rec: rec, emit: emit, bound: bound, unsubscribe: unsubscribe}
+}
+
+// selectFiles points the plan file and the output folder at the session id.
+func (c *Controller) selectFiles(id string) (planErr, outputErr error) {
 	if c.cfg.Plans != nil {
 		if err := c.cfg.Plans.Select(id); err != nil {
 			planErr = fmt.Errorf("failed to select the plan file: %w", err)
 		}
 	}
-	var outputErr error
 	if c.cfg.Outputs != nil {
 		if err := c.cfg.Outputs.Select(id); err != nil {
 			outputErr = fmt.Errorf("failed to select the output folder: %w", err)
 		}
 	}
+	return planErr, outputErr
+}
+
+// install makes s the main session, replacing one when replacing is set, and
+// reports whether that cleared queued input.
+func (c *Controller) install(replacing bool, s openedSession) (cleared bool) {
 	c.queue.Lock()
 	c.mu.Lock()
 	var stopCommand func()
-	cleared := false
-	if old != nil {
+	if replacing {
 		c.main.notices = nil
 		c.main.hold = false
 		c.main.wakeDue = false
 		cleared = len(c.main.queued) > 0
 		stopCommand = c.main.clearQueueLocked()
 	}
-	c.main.sess, c.main.rec, c.sessID, c.main.emit, c.main.bound, c.main.unsubscribe = sess, rec, id, emit, bound, unsubscribe
-	c.main.told, c.main.dirsTold = "", c.dirsToldBy[id]
-	c.titled = sess.Name() != ""
+	c.main.sess, c.main.rec, c.sessID, c.main.emit, c.main.bound, c.main.unsubscribe = s.sess, s.rec, s.id, s.emit, s.bound, s.unsubscribe
+	c.main.told, c.main.dirsTold = "", c.dirsToldBy[s.id]
+	c.titled = s.sess.Name() != ""
 	c.spent = pigruntime.Usage{}
 	c.stopSideLocked()
 	c.deferred = nil
@@ -1420,22 +1495,28 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 	if stopCommand != nil {
 		stopCommand()
 	}
+	return cleared
+}
+
+// announce emits the new session's SessionChanged, then what its start has to
+// report. It runs with life held.
+func (c *Controller) announce(req OpenRequest, s openedSession, cleared bool, planErr, outputErr error) {
 	changed := event.SessionChanged{
-		SessionID:    id,
+		SessionID:    s.id,
 		Resumed:      req.ResumeID != "" || req.Continue,
-		MessageCount: sess.MessageCount(),
-		Name:         sess.Name(),
+		MessageCount: s.sess.MessageCount(),
+		Name:         s.sess.Name(),
 	}
 	if changed.Resumed {
-		for _, ev := range sess.History() {
+		for _, ev := range s.sess.History() {
 			switch e := ev.(type) {
 			case event.TurnStart:
-				rec.Prompt(e.Prompt, false)
+				s.rec.Prompt(e.Prompt, false)
 			case event.UserMessage:
-				rec.Prompt(e.Text, false)
+				s.rec.Prompt(e.Text, false)
 			}
-			rec.Observe(ev)
-			changed.History = append(changed.History, d.apply(ev))
+			s.rec.Observe(ev)
+			changed.History = append(changed.History, s.d.apply(ev))
 		}
 	}
 	c.relay.emit(changed)
@@ -1452,7 +1533,6 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 		c.relay.emit(ev)
 	}
 	c.startup = nil
-	return nil
 }
 
 // releaseSwitch resolves the held terminal event through the old session's

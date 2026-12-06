@@ -19,8 +19,27 @@ linters:
     - bodyclose
     - depguard
     - errorlint
+    - forbidigo
+    - funlen
+    - gochecknoinits
     - gocritic
+    - revive
   settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # Session.ListSessions resolves PiG's default agent dir, not the
+        # runtime's; an undrained Session.Events channel stalls the agent loop.
+        - pattern: ^coding\.Session\.(Events|ListSessions)$
+          pkg: ^github\.com/MichaelKinsy/PiG/coding$
+          msg: use Runtime.Sessions and Session.Subscribe
+    funlen:
+      lines: -1
+      statements: 100
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [8]
     depguard:
       rules:
         pig-boundary:
@@ -35,6 +54,42 @@ linters:
           deny:
             - pkg: github.com/MichaelKinsy/PiG/coding/cli
               desc: Kopi never embeds PiG's CLI
+        # A package imports only packages below it.
+        below-app:
+          files:
+            - "**/internal/**"
+            - "!**/internal/tui/**"
+            - "!**/internal/headless/**"
+          deny:
+            - pkg: github.com/keyute/kopi/cmd
+              desc: nothing under internal imports cmd
+            - pkg: github.com/keyute/kopi/internal/tui
+              desc: only cmd imports a frontend
+            - pkg: github.com/keyute/kopi/internal/headless
+              desc: only cmd imports a frontend
+        below-pigruntime:
+          files:
+            - "**/internal/**"
+            - "!$test"
+            - "!**/internal/app/**"
+            - "!**/internal/tui/**"
+            - "!**/internal/headless/**"
+          deny:
+            - pkg: github.com/keyute/kopi/internal/app
+              desc: only a frontend imports the controller
+        below-tool:
+          files:
+            - "**/internal/tool/**"
+            - "**/internal/policy/**"
+            - "**/internal/sandbox/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/keyute/kopi/internal/pigruntime
+              desc: tools sit below the runtime
+            - pkg: github.com/keyute/kopi/internal/event
+              desc: tools sit below the event contract
+            - pkg: github.com/keyute/kopi/internal/config
+              desc: tools sit below the settings
   exclusions:
     # Writing any config drops golangci's implicit standard exclusions (e.g.
     # errcheck on `defer x.Close()`); restore them explicitly.

@@ -1,5 +1,3 @@
-// Package pigruntime is Kopi's runtime over PiG: it opens sessions, runs
-// turns and connects MCP servers and providers, in Kopi's terms.
 package pigruntime
 
 import (
@@ -14,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/agent"
@@ -57,22 +54,8 @@ type Runtime struct {
 	// It holds tool registrations only: no handlers, commands or flags.
 	joining          extension.Extension
 	installationFile string
-	refreshMu        sync.Mutex
 	modelsPath       string
-	// refreshed holds the outcome of each provider's catalog fetch; a
-	// present key means it ran. fetching holds a channel closed when the
-	// provider's fetch in flight ends.
-	refreshed map[string]error
-	fetching  map[string]chan struct{}
-	// used holds the providers whose models this process resolved. stopRefresh
-	// is set once StartModelListRefresh has run.
-	used        map[string]struct{}
-	stopRefresh context.CancelFunc
-	// refreshCtx lives until stopRefresh; refreshLateLocked derives from it.
-	// refreshes counts the startup refresh and the refreshes of providers first
-	// used after start.
-	refreshCtx context.Context
-	refreshes  sync.WaitGroup
+	lists            modelLists
 	// openURL opens a sign-in URL in the user's browser.
 	openURL func(string) error
 	// limitsClient sends the plan-limit requests.
@@ -136,9 +119,11 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		openURL:          browser.OpenURL,
 		limitsClient:     &http.Client{},
 		modelsPath:       modelsPath,
-		refreshed:        map[string]error{},
-		fetching:         map[string]chan struct{}{},
-		used:             map[string]struct{}{},
+		lists: modelLists{
+			refreshed: map[string]error{},
+			fetching:  map[string]chan struct{}{},
+			used:      map[string]struct{}{},
+		},
 	}, nil
 }
 
@@ -538,13 +523,13 @@ func (r *Runtime) usableModel(ctx context.Context, ref string) (*ai.Model, error
 		}
 		return nil, fmt.Errorf("provider %q: %w", provider, ErrNoCredential)
 	}
-	r.refreshMu.Lock()
-	_, was := r.used[provider]
-	r.used[provider] = struct{}{}
+	r.lists.mu.Lock()
+	_, was := r.lists.used[provider]
+	r.lists.used[provider] = struct{}{}
 	if !was && model != nil {
 		r.refreshLateLocked(provider)
 	}
-	r.refreshMu.Unlock()
+	r.lists.mu.Unlock()
 	if model != nil {
 		return model, nil
 	}
@@ -583,13 +568,13 @@ func (r *Runtime) Close() {
 	// Closing the model runtime then joins a refresh's store and credential
 	// writes, but not a login or a request's own credential callbacks
 	// (PiG v0.9.0 ai Models.Drain; recheck on a bump).
-	r.refreshMu.Lock()
-	if r.stopRefresh != nil {
-		// Under refreshMu, so refreshLateLocked starts nothing after it.
-		r.stopRefresh()
+	r.lists.mu.Lock()
+	if r.lists.stopRefresh != nil {
+		// Under lists.mu, so refreshLateLocked starts nothing after it.
+		r.lists.stopRefresh()
 	}
-	r.refreshMu.Unlock()
-	r.refreshes.Wait()
+	r.lists.mu.Unlock()
+	r.lists.refreshes.Wait()
 	if err := r.rt.Close(); err != nil {
 		slog.Warn("failed to close the runtime", "error", err)
 	}

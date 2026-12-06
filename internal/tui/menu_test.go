@@ -863,9 +863,9 @@ func TestResizeCancelsComposerDrag(t *testing.T) {
 
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 
-	assert.Equal(t, drag{}, m.drag)
+	assert.Equal(t, drag{}, m.ptr.drag)
 	assert.False(t, m.composer.ta.HasSelection())
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 	assert.Zero(t, m.menuHeight(), "the menu follows the cursor once the hold ends")
 	s := screen(m)
 	require.Len(t, s, 10)

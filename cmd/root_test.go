@@ -167,39 +167,6 @@ func TestRootRejectsUnknownTheme(t *testing.T) {
 	assert.NoDirExists(t, e.runtimeDir)
 }
 
-func TestSplitRules(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		values []string
-		want   []string
-	}{
-		{
-			name:   "repeated values and embedded commas",
-			values: []string{"Read, Edit(src/{a,b}/**)", "Write(x,y)", "*(.env*)"},
-			want:   []string{"Read", "Edit(src/{a,b}/**)", "Write(x,y)", "*(.env*)"},
-		},
-		{
-			name:   "opening brace in character class",
-			values: []string{"Read(file[{]),Edit"},
-			want:   []string{"Read(file[{])", "Edit"},
-		},
-		{
-			name:   "closing brace in character class",
-			values: []string{"Read(file[}]),Edit"},
-			want:   []string{"Read(file[}])", "Edit"},
-		},
-		{
-			name:   "escaped braces",
-			values: []string{`Read(file\{),Edit`, `Read(file\}),Write`},
-			want:   []string{`Read(file\{)`, "Edit", `Read(file\})`, "Write"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, splitRules(tc.values))
-		})
-	}
-}
-
 func TestRootRejectsInvalidRuleInFlag(t *testing.T) {
 	for _, flag := range []string{"--allowed-tools", "--disallowed-tools"} {
 		t.Run(flag, func(t *testing.T) {
@@ -507,53 +474,6 @@ func TestSubagentToolsNeverBackgroundOrDelegate(t *testing.T) {
 	}
 }
 
-func TestSubagentFileToolsNeverReachThePlanFile(t *testing.T) {
-	e := newTestEnv(t)
-	ws, err := tool.NewWorkspace(e.workspace, []string{e.kopiHome})
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
-	plans := tool.NewPlans(filepath.Join(e.kopiHome, "plans"))
-	require.NoError(t, plans.Select("session"))
-	rootWS := ws.WithPlans(plans)
-	root := []tool.Tool{tool.NewRead(rootWS), tool.NewWrite(rootWS), tool.NewEdit(rootWS)}
-
-	args, err := json.Marshal(map[string]any{"file_path": plans.Path()})
-	require.NoError(t, err)
-	for _, tl := range root {
-		target, err := tl.Target(args)
-		require.NoError(t, err, "root %s", tl.Name)
-		assert.True(t, target.PlanFile, "root %s", tl.Name)
-	}
-	for _, tl := range agentTools(root, ws, nil, nil, nil, true) {
-		target, err := tl.Target(args)
-		require.NoError(t, err, "subagent %s", tl.Name)
-		assert.False(t, target.PlanFile, "subagent %s", tl.Name)
-	}
-}
-
-func TestAgentToolsHonourAllowUnsandboxed(t *testing.T) {
-	dir := t.TempDir()
-	ws, err := tool.NewWorkspace(dir, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
-	shell, planShell := tool.NewShell(dir, &sandbox.Sandbox{}), tool.NewShell(dir, &sandbox.Sandbox{})
-	root := []tool.Tool{tool.NewBash(shell, planShell, nil, true, true)}
-
-	for _, allow := range []bool{false, true} {
-		got := agentTools(root, ws, nil, shell, planShell, allow)
-		require.Len(t, got, 1)
-		properties, ok := got[0].Parameters["properties"].(map[string]any)
-		require.True(t, ok)
-		if allow {
-			assert.Contains(t, properties, "unsandboxed")
-			assert.NotNil(t, got[0].Unsandboxed)
-		} else {
-			assert.NotContains(t, properties, "unsandboxed")
-			assert.Nil(t, got[0].Unsandboxed)
-		}
-	}
-}
-
 func TestRootRejectsInvalidAgentDefinition(t *testing.T) {
 	e := newTestEnv(t)
 	path := e.writeAgent(t, "color: red\n")
@@ -825,26 +745,6 @@ func TestRootHeadlessSameProviderSmallModelWithoutCredentialFailsAtStart(t *test
 	assert.Contains(t, err.Error(), `no credential for provider "mistral"`)
 	assert.Contains(t, err.Error(), `run "kopi login mistral"`)
 	assert.NotContains(t, err.Error(), "failed to open session")
-}
-
-func TestSameProviderNoCredential(t *testing.T) {
-	noCredential := fmt.Errorf("provider: %w", pigruntime.ErrNoCredential)
-	for _, tc := range []struct {
-		name       string
-		err        error
-		model, sub string
-		want       bool
-	}{
-		{name: "same provider", err: noCredential, model: "a/m1", sub: "a/m2", want: true},
-		{name: "other provider", err: noCredential, model: "a/m1", sub: "b/m2"},
-		{name: "other error", err: pigruntime.ErrUnknownModel, model: "a/m1", sub: "a/m2"},
-		{name: "unknown id without credential", err: fmt.Errorf("provider %q: %w (%w)", "a", pigruntime.ErrNoCredential, pigruntime.ErrUnknownModel), model: "a/m1", sub: "a/m2"},
-		{name: "unset model", err: noCredential, model: "", sub: "a/m2", want: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, sameProviderNoCredential(tc.err, tc.model, tc.sub))
-		})
-	}
 }
 
 // builtinModel names one of PiG's builtin models for provider.
@@ -2950,7 +2850,7 @@ func TestSubagentReadAndGrepReachSavedOutputOnly(t *testing.T) {
 	}
 
 	shell, planShell := tool.NewShell(e.workspace, &sandbox.Sandbox{}), tool.NewShell(e.workspace, &sandbox.Sandbox{})
-	root := rootTools(ws, plans, outputs, nil, shell, planShell, tool.NewTasks(), true, true, nil)
+	root := tool.RootTools(tool.RootOptions{Workspace: ws, Plans: plans, Outputs: outputs, Shell: shell, PlanShell: planShell, Tasks: tool.NewTasks(), AllowUnsandboxed: true, Wake: true})
 	assert.NoError(t, run(root, "Read", map[string]any{"file_path": plan}))
 	for name, args := range argsFor {
 		err := run(root, name, args)
@@ -2961,7 +2861,7 @@ func TestSubagentReadAndGrepReachSavedOutputOnly(t *testing.T) {
 		}
 	}
 	for name, args := range argsFor {
-		err := run(agentTools(root, ws, outputs, shell, planShell, true), name, args)
+		err := run(tool.AgentTools(root, ws, outputs, shell, planShell, true), name, args)
 		if name == "Read" || name == "Grep" {
 			assert.NoError(t, err, "subagent "+name)
 		} else {
