@@ -33,13 +33,13 @@ Trust gates three things a folder can add:
 The fullscreen interface asks before the session opens when you have not decided about the folder, even when it has none of them. The dialog lists the ones it has at start (for servers, the start directory's `.mcp.json`) and says that trusting also covers the instruction files in its subfolders and anything the folder adds later, with these answers:
 
 - `Yes, trust this folder`
-- `Yes, trust the parent folder` (not offered when the parent is the root or your home directory)
+- `Yes, for this run only` trusts it for that run only and saves nothing in `trust.json`, like `--trust` (not offered in your home directory or the root)
 - `No, don't trust`
 
 When the lists do not fit, `page-up` and `page-down` scroll them with the answers in view. With one row left for them only a count of hidden lines shows; with none they are left out.
 
-- An answer is saved in `trust.json` and covers the folders below it; the closest saved folder decides.
-- In your home directory or the root the answer holds for this run only, so each start there asks, and the dialog says so.
+- Any other answer is saved in `trust.json` and covers the folders below it; the closest saved folder decides.
+- In your home directory or the root every answer holds for this run only, so each start there asks, and the dialog says so.
 - Cancelling saves nothing and skips all three for this run.
 - Print mode never asks. In an undecided folder it skips them and warns on stderr when the folder has any of the three at start.
 - `kopi --trust` trusts the start directory for that run only, in either interface. Its servers, instruction files and skills load, nothing is asked or saved in `trust.json`, and the warning does not appear.

@@ -252,7 +252,7 @@ func TestResolveServersAsksAndSaves(t *testing.T) {
 		saved   func(e trustEnv) map[string]string
 	}{
 		{"folder", TrustFolder, true, func(e trustEnv) map[string]string { return map[string]string{canonical(t, e.workspace): "trusted"} }},
-		{"parent", TrustParent, true, func(e trustEnv) map[string]string { return map[string]string{canonical(t, e.root): "trusted"} }},
+		{"run", TrustRun, true, func(trustEnv) map[string]string { return nil }},
 		{"deny", TrustDeny, false, func(e trustEnv) map[string]string { return map[string]string{canonical(t, e.workspace): "untrusted"} }},
 		{"cancel", TrustCancelled, false, func(trustEnv) map[string]string { return nil }},
 	} {
@@ -271,7 +271,6 @@ func TestResolveServersAsksAndSaves(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []TrustRequest{{
 				Folder:  canonical(t, e.workspace),
-				Parent:  canonical(t, e.root),
 				Servers: []string{"remote: https://example.com/mcp", "shared: npx -y docs-mcp (env: TOKEN)"},
 				Saved:   true,
 			}}, asked)
@@ -283,29 +282,32 @@ func TestResolveServersAsksAndSaves(t *testing.T) {
 	}
 }
 
-func TestDecideTrustOffersNoParentAtHomeOrRoot(t *testing.T) {
+func TestDecideTrustSavesNoAnswerOnlyAtHomeOrRoot(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	proj := filepath.Join(home, "proj")
 	require.NoError(t, os.MkdirAll(proj, 0o755))
 	homeLink := filepath.Join(root, "home-link")
 	require.NoError(t, os.Symlink(home, homeLink))
-	for _, tt := range []struct{ name, cwd, home string }{
-		{"home", proj, home},
-		{"at home", home, home},
-		{"at home through a symlink", homeLink, home},
-		{"home with a trailing slash", proj, home + string(filepath.Separator)},
-		{"home through a symlink", proj, homeLink},
-		{"working directory through a symlinked home", filepath.Join(homeLink, "proj"), home},
-		{"root", "/", home},
-		{"directly under root", "/usr", home},
+	for _, tt := range []struct {
+		name, cwd, home string
+		saved           bool
+	}{
+		{"below home", proj, home, true},
+		{"at home", home, home, false},
+		{"at home through a symlink", homeLink, home, false},
+		{"at home with a trailing slash", home, home + string(filepath.Separator), false},
+		{"at a home given through a symlink", home, homeLink, false},
+		{"below a symlinked home", filepath.Join(homeLink, "proj"), home, true},
+		{"root", "/", home, false},
+		{"directly under root", "/usr", home, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var asked TrustRequest
 			_, err := decideTrust(nil, tt.cwd, tt.home, map[string]config.MCPServer{"a": {Command: "a"}}, nil, nil, nil, askOnce(&asked))
 			require.NoError(t, err)
 			assert.Equal(t, canonical(t, tt.cwd), asked.Folder)
-			assert.Empty(t, asked.Parent)
+			assert.Equal(t, tt.saved, asked.Saved)
 		})
 	}
 }
@@ -392,7 +394,7 @@ func TestDecideTrustResolvesASymlinkedWorkingDirectory(t *testing.T) {
 	var asked TrustRequest
 	ask := func(req TrustRequest) (TrustChoice, error) {
 		asked = req
-		return TrustParent, nil
+		return TrustFolder, nil
 	}
 
 	d, err := decideTrust(store, link, e.home, map[string]config.MCPServer{"a": {Command: "a"}}, nil, nil, nil, ask)
@@ -400,8 +402,7 @@ func TestDecideTrustResolvesASymlinkedWorkingDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, trust.Trusted, d)
 	assert.Equal(t, canonical(t, real), asked.Folder)
-	assert.Equal(t, canonical(t, filepath.Dir(real)), asked.Parent, "the parent of the real folder, not of the link")
-	assert.Equal(t, map[string]string{asked.Parent: "trusted"}, trustFolders(t, trustFile), "exactly the path shown is saved")
+	assert.Equal(t, map[string]string{asked.Folder: "trusted"}, trustFolders(t, trustFile), "exactly the path shown is saved")
 	again, err := trust.Open(trustFile)
 	require.NoError(t, err)
 	got, ok, err := again.Lookup(link)
@@ -482,7 +483,7 @@ func TestResolveServersAsksForInstructionFiles(t *testing.T) {
 	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, files, nil, ask, false)
 
 	require.NoError(t, err)
-	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Parent: canonical(t, e.root), Instructions: files, Saved: true}}, asked)
+	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Instructions: files, Saved: true}}, asked)
 	assert.True(t, set.Trusted)
 	assert.Equal(t, globalServers, set.Servers)
 	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted"}, trustFolders(t, trustFile))
@@ -587,7 +588,7 @@ func TestResolveServersAsksInAFolderWithNothingToGate(t *testing.T) {
 	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, ask, false)
 
 	require.NoError(t, err)
-	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Parent: canonical(t, e.root), Saved: true}}, asked)
+	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Saved: true}}, asked)
 	assert.True(t, set.Trusted)
 	assert.Equal(t, globalServers, set.Servers)
 	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted"}, trustFolders(t, trustFile))
@@ -643,7 +644,7 @@ func TestResolveServersAsksForSkillFolders(t *testing.T) {
 	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, folders, ask, false)
 
 	require.NoError(t, err)
-	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Parent: canonical(t, e.root), Skills: folders, Saved: true}}, asked)
+	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Skills: folders, Saved: true}}, asked)
 	assert.True(t, set.Trusted)
 	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted"}, trustFolders(t, trustFile))
 }

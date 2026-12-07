@@ -19,7 +19,7 @@ import (
 	"github.com/keyute/kopi/internal/config"
 )
 
-var trustReq = app.TrustRequest{Folder: "/w/proj", Parent: "/w", Servers: []string{"docs: npx -y docs-mcp", "remote: https://example.com/mcp"}, Saved: true}
+var trustReq = app.TrustRequest{Folder: "/w/proj", Servers: []string{"docs: npx -y docs-mcp", "remote: https://example.com/mcp"}, Saved: true}
 
 func newTrustTestModel(req app.TrustRequest) *trustModel {
 	m := newTrustModel(req, config.DefaultKeys(), testThemes)
@@ -58,7 +58,7 @@ func TestTrustRows(t *testing.T) {
 		"  subfolders and anything the folder adds later.",
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. Yes, trust the parent folder (/w)",
+		"  2. Yes, for this run only",
 		"  3. No, don't trust",
 		"",
 		"  enter to choose · esc to decide later",
@@ -78,12 +78,12 @@ func TestTrustRowsWithNothingToList(t *testing.T) {
 		"  subfolders and anything the folder adds later.",
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. Yes, trust the parent folder (/w)",
+		"  2. Yes, for this run only",
 		"  3. No, don't trust",
 		"",
 		"  enter to choose · esc to decide later",
 		rule,
-	), trustScreen(newTrustTestModel(app.TrustRequest{Folder: "/w/scratch", Parent: "/w", Saved: true})))
+	), trustScreen(newTrustTestModel(app.TrustRequest{Folder: "/w/scratch", Saved: true})))
 
 	assert.Equal(t, append(make([]string, 16),
 		rule,
@@ -106,7 +106,7 @@ func TestTrustRowsWithNothingToList(t *testing.T) {
 func TestTrustRowsListInstructionFiles(t *testing.T) {
 	rule := strings.Repeat("─", 60)
 	files := []string{"/w/AGENTS.md", "/w/proj/CLAUDE.md"}
-	filesOnly := app.TrustRequest{Folder: "/w/proj", Parent: "/w", Instructions: files, Saved: true}
+	filesOnly := app.TrustRequest{Folder: "/w/proj", Instructions: files, Saved: true}
 	assert.Equal(t, append(make([]string, 12),
 		rule,
 		"  Do you trust this folder?",
@@ -121,7 +121,7 @@ func TestTrustRowsListInstructionFiles(t *testing.T) {
 		"  subfolders and anything the folder adds later.",
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. Yes, trust the parent folder (/w)",
+		"  2. Yes, for this run only",
 		"  3. No, don't trust",
 		"",
 		"  enter to choose · esc to decide later",
@@ -149,7 +149,7 @@ func TestTrustRowsListInstructionFiles(t *testing.T) {
 		"  subfolders and anything the folder adds later.",
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. Yes, trust the parent folder (/w)",
+		"  2. Yes, for this run only",
 		"  3. No, don't trust",
 		"",
 		"  enter to choose · esc to decide later",
@@ -185,7 +185,7 @@ func TestTrustRowsScrollTheInstructionFilesBelowTheServers(t *testing.T) {
 }
 
 func TestTrustRowsScrollInstructionFilesToTheHeight(t *testing.T) {
-	req := app.TrustRequest{Folder: "/w/proj", Parent: "/w", Saved: true}
+	req := app.TrustRequest{Folder: "/w/proj", Saved: true}
 	for i := range 20 {
 		req.Instructions = append(req.Instructions, fmt.Sprintf("/w/%d/AGENTS.md", i))
 	}
@@ -233,7 +233,7 @@ func TestTrustRowsWithNoRoomForTheBodyShowOnlyTheOptions(t *testing.T) {
 		"  Do you trust this folder?",
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. Yes, trust the parent folder (/w)",
+		"  2. Yes, for this run only",
 		"  3. No, don't trust",
 		"",
 		"  enter to choose · esc to decide later",
@@ -254,7 +254,7 @@ func TestTrustRowsShowTheScrollHintOnlyWhileCut(t *testing.T) {
 }
 
 func TestTrustRowsKeepTheMarkerWithoutTheHintWhenTheHintWouldStarveTheLists(t *testing.T) {
-	req := app.TrustRequest{Folder: "/w/proj", Parent: "/w", Instructions: []string{"/w/proj/AGENTS.md"}, Servers: []string{"a: a-mcp", "b: b-mcp", "c: c-mcp"}, Saved: true}
+	req := app.TrustRequest{Folder: "/w/proj", Instructions: []string{"/w/proj/AGENTS.md"}, Servers: []string{"a: a-mcp", "b: b-mcp", "c: c-mcp"}, Saved: true}
 	m := newTrustTestModel(req)
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	screen := strings.Join(trustScreen(m), "\n")
@@ -264,7 +264,7 @@ func TestTrustRowsKeepTheMarkerWithoutTheHintWhenTheHintWouldStarveTheLists(t *t
 
 func TestTrustRowsScrollWrappedInstructionPaths(t *testing.T) {
 	path := "/w/" + strings.Repeat("a", 60) + "/AGENTS.md"
-	req := app.TrustRequest{Folder: "/w/proj", Parent: "/w", Instructions: []string{path, path, "/w/AGENTS.md"}, Saved: true}
+	req := app.TrustRequest{Folder: "/w/proj", Instructions: []string{path, path, "/w/AGENTS.md"}, Saved: true}
 	m := newTrustTestModel(req)
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 17})
 	rows := trustScreen(m)
@@ -286,9 +286,9 @@ func TestTrustRowsScrollWrappedInstructionPathsAtANarrowWidth(t *testing.T) {
 		req.Instructions = append(req.Instructions, path)
 	}
 	m := newTrustTestModel(req)
-	m.Update(tea.WindowSizeMsg{Width: 30, Height: 26})
+	m.Update(tea.WindowSizeMsg{Width: 30, Height: 27})
 	rows := trustScreen(m)
-	require.Len(t, rows, 26)
+	require.Len(t, rows, 27)
 	assert.Equal(t, strings.Repeat("─", 30), rows[0])
 	assert.Equal(t, "  Do you trust this folder?", rows[1])
 	assert.Equal(t, "  /w/proj", rows[2])
@@ -296,7 +296,8 @@ func TestTrustRowsScrollWrappedInstructionPathsAtANarrowWidth(t *testing.T) {
 	assert.Equal(t, []string{
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. No, don't trust",
+		"  2. Yes, for this run only",
+		"  3. No, don't trust",
 		"",
 		"  pgup/pgdown to scroll",
 		"  enter to choose",
@@ -329,7 +330,7 @@ func TestTrustRowsKeepTheServersInViewWhileInstructionFilesScroll(t *testing.T) 
 
 func TestTrustRowsListSkillFolders(t *testing.T) {
 	rule := strings.Repeat("─", 60)
-	skillsOnly := app.TrustRequest{Folder: "/w/proj", Parent: "/w", Skills: []string{"/w/.agents/skills", "/w/proj/.agents/skills"}, Saved: true}
+	skillsOnly := app.TrustRequest{Folder: "/w/proj", Skills: []string{"/w/.agents/skills", "/w/proj/.agents/skills"}, Saved: true}
 	assert.Equal(t, append(make([]string, 13),
 		rule,
 		"  Do you trust this folder?",
@@ -343,7 +344,7 @@ func TestTrustRowsListSkillFolders(t *testing.T) {
 		"  subfolders and anything the folder adds later.",
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. Yes, trust the parent folder (/w)",
+		"  2. Yes, for this run only",
 		"  3. No, don't trust",
 		"",
 		"  enter to choose · esc to decide later",
@@ -376,9 +377,9 @@ func TestTrustRowsListSkillFolders(t *testing.T) {
 func TestTrustRowsScrollSkillFolders(t *testing.T) {
 	req := app.TrustRequest{Folder: "/w/proj", Skills: []string{"/a/.agents/skills", "/b/.agents/skills", "/c/.agents/skills"}, Saved: true}
 	m := newTrustTestModel(req)
-	m.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 13})
 	rows := trustScreen(m)
-	assert.Len(t, rows, 12)
+	assert.Len(t, rows, 13)
 	assert.NotContains(t, rows, "    /c/.agents/skills")
 	reached := trustReach(m)
 	assert.Contains(t, reached, "    /a/.agents/skills")
@@ -386,8 +387,8 @@ func TestTrustRowsScrollSkillFolders(t *testing.T) {
 }
 
 func TestTrustChoices(t *testing.T) {
-	noParent := trustReq
-	noParent.Parent = ""
+	unsaved := trustReq
+	unsaved.Saved = false
 	for _, tt := range []struct {
 		name string
 		req  app.TrustRequest
@@ -395,10 +396,10 @@ func TestTrustChoices(t *testing.T) {
 		want app.TrustChoice
 	}{
 		{name: "enter trusts the folder", req: trustReq, keys: []tea.KeyPressMsg{enter}, want: app.TrustFolder},
-		{name: "down then enter trusts the parent", req: trustReq, keys: []tea.KeyPressMsg{down, enter}, want: app.TrustParent},
+		{name: "down then enter trusts for this run", req: trustReq, keys: []tea.KeyPressMsg{down, enter}, want: app.TrustRun},
 		{name: "digit 3 denies", req: trustReq, keys: []tea.KeyPressMsg{digit('3')}, want: app.TrustDeny},
-		{name: "without a parent 2 denies", req: noParent, keys: []tea.KeyPressMsg{digit('2')}, want: app.TrustDeny},
-		{name: "without a parent 3 does nothing", req: noParent, keys: []tea.KeyPressMsg{digit('3'), up, enter}, want: app.TrustFolder},
+		{name: "unsaved 2 denies", req: unsaved, keys: []tea.KeyPressMsg{digit('2')}, want: app.TrustDeny},
+		{name: "unsaved 3 does nothing", req: unsaved, keys: []tea.KeyPressMsg{digit('3'), up, enter}, want: app.TrustFolder},
 		{name: "cancel", req: trustReq, keys: []tea.KeyPressMsg{down, ctrlC}, want: app.TrustCancelled},
 		{name: "interrupt cancels", req: trustReq, keys: []tea.KeyPressMsg{escape}, want: app.TrustCancelled},
 	} {
@@ -415,12 +416,12 @@ func TestTrustChoices(t *testing.T) {
 	}
 }
 
-func TestTrustRowsHideTheParentOption(t *testing.T) {
+func TestTrustRowsHideTheRunOptionWhenNothingIsSaved(t *testing.T) {
 	req := trustReq
-	req.Parent = ""
+	req.Saved = false
 	rows := trustScreen(newTrustTestModel(req))
 	assert.Equal(t, []string{"❭ 1. Yes, trust this folder", "  2. No, don't trust"}, rows[len(rows)-5:len(rows)-3])
-	assert.NotContains(t, strings.Join(rows, "\n"), "parent")
+	assert.NotContains(t, strings.Join(rows, "\n"), "Yes, for this run only")
 }
 
 func TestTrustRowsKeepHostileTextOnItsLine(t *testing.T) {
@@ -464,7 +465,7 @@ func TestTrustRowsScrollTheServersToTheHeight(t *testing.T) {
 		"  … 7 more lines",
 		"",
 		"❭ 1. Yes, trust this folder",
-		"  2. Yes, trust the parent folder (/w)",
+		"  2. Yes, for this run only",
 		"  3. No, don't trust",
 		"",
 		"  " + scrollHint(&m.keys) + " · enter to choose",

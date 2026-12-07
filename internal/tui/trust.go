@@ -61,8 +61,8 @@ func newTrustModel(req app.TrustRequest, keys map[string][]string, themes Themes
 		m.choices = append(m.choices, c)
 	}
 	add("Yes, trust this folder", app.TrustFolder)
-	if req.Parent != "" {
-		add("Yes, trust the parent folder ("+oneLine(req.Parent)+")", app.TrustParent)
+	if req.Saved {
+		add("Yes, for this run only", app.TrustRun)
 	}
 	add("No, don't trust", app.TrustDeny)
 	return m

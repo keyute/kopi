@@ -17,8 +17,6 @@ import (
 // untrusted file.
 type TrustRequest struct {
 	Folder string
-	// Parent is offered as a choice unless it is empty.
-	Parent string
 	// Servers has one line per server, such as "name: command args".
 	Servers []string
 	// Instructions are the paths of the folder's instruction files.
@@ -26,7 +24,7 @@ type TrustRequest struct {
 	// Skills are the paths of the folder's skill folders.
 	Skills []string
 	// Saved is false for the user's home and a filesystem root: the answer holds
-	// for this run only.
+	// for this run only, so no answer for the run alone is offered.
 	Saved bool
 }
 
@@ -35,7 +33,8 @@ type TrustChoice int
 const (
 	TrustCancelled TrustChoice = iota
 	TrustFolder
-	TrustParent
+	// TrustRun trusts the folder for this run and saves nothing.
+	TrustRun
 	TrustDeny
 )
 
@@ -66,8 +65,9 @@ type AskTrust func(TrustRequest) (TrustChoice, error)
 // merges the project's servers over global ones when it is. A saved decision
 // for cwd or a folder above it stands. Otherwise trustRun trusts the folder for
 // this run with nothing saved; failing that, ask is asked and the answer
-// saved, and without ask the folder is untrusted for this run. trustRun fails
-// with ErrSavedUntrusted when a saved decision is not to trust.
+// saved unless it is for this run alone, and without ask the folder is
+// untrusted for this run. trustRun fails with ErrSavedUntrusted when a saved
+// decision is not to trust.
 func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome string, instructions, skills []string, ask AskTrust, trustRun bool) (ServerSet, error) {
 	s := ServerSet{Servers: maps.Clone(global), Project: map[string]bool{}}
 	if s.Servers == nil {
@@ -120,10 +120,10 @@ func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome
 	return s, nil
 }
 
-// decideTrust asks about cwd and saves the answer; a cancelled prompt saves
-// nothing and returns no decision. The folder and parent are resolved first,
-// so what is shown is what is saved, and the home check sees through
-// symlinks and the case a name was typed in. An answer saved for the user's
+// decideTrust asks about cwd and saves the answer, except one for this run
+// alone; a cancelled prompt saves nothing and returns no decision. The folder
+// is resolved first, so what is shown is what is saved, and the home check
+// sees through symlinks and the case a name was typed in. An answer saved for the user's
 // home or the root would cover almost every folder below it, so there either
 // answer holds for this run only.
 func decideTrust(store *trust.Store, cwd, userHome string, project map[string]config.MCPServer, invalid map[string]error, instructions, skills []string, ask AskTrust) (trust.Decision, error) {
@@ -137,22 +137,19 @@ func decideTrust(store *trust.Store, cwd, userHome string, project map[string]co
 	}
 	broad := trust.Broad(cwd, userHome)
 	req := TrustRequest{Folder: cwd, Instructions: instructions, Skills: skills, Saved: !broad}
-	if parent := filepath.Dir(cwd); !broad && parent != filepath.Dir(parent) && parent != userHome {
-		req.Parent = parent
-	}
 	req.Servers = serverLines(project, invalid)
 	choice, err := ask(req)
 	if err != nil {
 		return 0, err
 	}
-	dir, d := cwd, trust.Trusted
+	d := trust.Trusted
 	switch choice {
 	case TrustFolder:
 		if broad {
 			return trust.Trusted, nil
 		}
-	case TrustParent:
-		dir = req.Parent
+	case TrustRun:
+		return trust.Trusted, nil
 	case TrustDeny:
 		if broad {
 			return trust.Untrusted, nil
@@ -161,7 +158,7 @@ func decideTrust(store *trust.Store, cwd, userHome string, project map[string]co
 	default:
 		return 0, nil
 	}
-	if err := store.Set(dir, d); err != nil {
+	if err := store.Set(cwd, d); err != nil {
 		return 0, fmt.Errorf("failed to save the trust decision: %w", err)
 	}
 	return d, nil
