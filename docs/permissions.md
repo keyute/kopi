@@ -16,7 +16,7 @@ Permission rules in `config.json` allow, ask about or deny calls:
 
 `--allowed-tools` and `--disallowed-tools` add allow and deny rules to the config's. Each is repeatable and takes comma-separated rules (commas inside `()` or `{}` do not split).
 
-A rule is `Name`, `Name(path)` or, for `Bash`, `Bash(pattern)`. The name is a tool name from [Rules per tool](#rules-per-tool), an [MCP tool name](mcp.md#tool-names-plan-mode-and-rules) or `*` for every tool. An unknown name or a malformed rule stops Kopi at start. A bare `Name` in `deny` removes the tool from the model.
+A rule is `Name`, `Name(path)` or, for `Bash`, `Bash(pattern)`. The name is a tool name from [Rules per tool](#rules-per-tool), an [MCP tool name](mcp.md#tool-names-plan-mode-and-rules) or `*` for every tool. An unknown name or a malformed rule stops Kopi at start. An MCP name is checked only for its form, so a mistyped one matches nothing. A bare `Name` in `deny` removes the tool from the model.
 
 - `/abs` is an absolute path, `~/x` is under the home directory, anything else is relative to the start directory. A relative rule also applies in each directory added with [`/add-dir`](usage.md#add-dir-and-remove-dir), by the path it was added by and by its real path; a relative rule with `..` applies only from the start directory.
 - `*` and `**` glob. A name with no slash (`.env`) matches at any depth, and a directory covers everything in it. Matching ignores case on macOS and Windows.

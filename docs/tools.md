@@ -32,8 +32,8 @@ The workspace is the start directory plus directories added with [`/add-dir`](us
 - `Read` takes text files and images (PNG, JPEG, GIF or WebP, up to 20 MiB). It refuses other binary files, and absolute symlinks even inside the start directory.
 - `Glob` and `Grep` skip symlinks, `.git` and what a `.gitignore` in the start directory or below ignores, unless the agent names a path inside it.
 - `Edit` refuses a file over 10 MiB.
-- Kopi's home is off limits. `Read`, `Write` and `Edit` refuse it, paths there that do not exist yet included, except the session's [plan file](#exitplanmode) and, for `Read`, [saved output](#saved-output). `Glob`, `Grep` and `LS` refuse it and leave it out of what they search or list.
-- These checks have gaps: a hard link into Kopi's home, or a credential copied out of it, is readable, whether Kopi's home exists can be observed (and if it cannot be inspected, all reads are refused), and another process can change a file between `Edit`'s check and its replace or move a directory while `Write` or `Edit` works in it. They are not an OS boundary, and the [sandbox](sandbox.md) confines only `Bash`.
+- Kopi's home is off limits. `Read`, `Write` and `Edit` refuse it, paths there that do not exist yet included, except the session's [plan file](#exitplanmode) and, for `Read` and `Grep`, [saved output](#saved-output). Otherwise `Glob`, `Grep` and `LS` refuse it and leave it out of what they search or list.
+- These checks have gaps: a hard link into Kopi's home, or a credential copied out of it, is readable, whether Kopi's home exists can be observed (and if it cannot be inspected, all reads are refused), `Write` replaces a file without checking whether it changed, and another process can change a file between `Edit`'s check and its replace or move a directory while `Write` or `Edit` works in it. They are not an OS boundary, and the [sandbox](sandbox.md) confines only `Bash`.
 
 ## Bash
 

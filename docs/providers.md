@@ -57,4 +57,4 @@ The `limit_<window>` and `reset_<window>` [status line](configuration.md#segment
 | `kimi-coding` | `5h`, `wk`, `mo`, `mo_code` | `api.kimi.com` | the sign-in's access token |
 | `xai` | `wk` or `mo`, by billing period length | `cli-chat-proxy.grok.com` | the sign-in's access token |
 
-The endpoints are undocumented. Kopi reads them only in the fullscreen interface, with an account sign-in (an API key has no plan), and only when a `limit_` or `reset_` segment is in the layout or you open [`/usage`](usage.md#usage). Reads follow activity, at most once a minute; after the first, a model or sign-in change also reads again, even with `/usage` closed.
+The endpoints are undocumented. Kopi reads them only in the fullscreen interface, with an account sign-in (an API key has no plan), and only when a `limit_` or `reset_` segment is in the layout or you open [`/usage`](usage.md#usage-1). Reads follow activity, at most once a minute; after the first, a model or sign-in change also reads again, even with `/usage` closed.

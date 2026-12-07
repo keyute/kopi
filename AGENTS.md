@@ -31,7 +31,7 @@ Kopi is a terminal coding agent in Go, built on PiG. `docs/` says what it does f
 
 - Kopi writes its own state only under `$KOPI_HOME` (default `~/.kopi`) and never writes `config.json`. Never touch another tool's store (`~/.pi`, `~/.pig`, `~/.claude`), in tests too. Shared places such as `~/.agents/skills` are read only.
 - A saved session supplies no setting. Every session opens with the config and its flags; what the human typed (`/model`, `/effort`, `/add-dir`) lasts until Kopi exits; what they granted a session (mode, edits, `Workflow`) ends with it.
-- There is always a session, except during the first-run login. Opening one never waits for MCP servers.
+- There is always a session, except during the first-run login. In the fullscreen interface, opening one never waits for MCP servers.
 - Trust answers and sign-ins are saved; `--trust` is not.
 
 ## Print mode
