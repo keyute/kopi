@@ -35,6 +35,9 @@ type Call struct {
 	Preview                  []tool.PreviewLine
 	// Unsandboxed is a call that opted out of the OS sandbox.
 	Unsandboxed bool
+	// Loaded are the instruction files the call delivered to the model, as the
+	// row names them.
+	Loaded []string
 	// Backgroundable is a call whose command the human can move to the
 	// background while it runs.
 	Backgroundable bool

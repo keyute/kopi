@@ -20,6 +20,7 @@ func (g Group) Sentence() string {
 	var order []tool.Action
 	counts := map[tool.Action]int{}
 	unsandboxed := map[tool.Action]int{}
+	loaded := map[tool.Action]map[string]bool{}
 	seen := map[thing]bool{}
 	for _, c := range g.Calls {
 		if c.State != OK {
@@ -30,6 +31,12 @@ func (g Group) Sentence() string {
 		}
 		if c.Unsandboxed {
 			unsandboxed[c.Action]++
+		}
+		for _, path := range c.Loaded {
+			if loaded[c.Action] == nil {
+				loaded[c.Action] = map[string]bool{}
+			}
+			loaded[c.Action][path] = true
 		}
 		if t := (thing{c.Action, c.Subject}); c.Subject != "" && c.Action.Many != "" {
 			if seen[t] {
@@ -57,6 +64,9 @@ func (g Group) Sentence() string {
 		}
 		if n := unsandboxed[a]; n > 0 {
 			clauses[i] += " (" + strconv.Itoa(n) + " unsandboxed)"
+		}
+		if n := len(loaded[a]); n > 0 {
+			clauses[i] += " (loaded " + loadedCount(n) + ")"
 		}
 	}
 	return strings.Join(clauses, ", ")

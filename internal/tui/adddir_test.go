@@ -45,6 +45,7 @@ func TestDirRows(t *testing.T) {
 		"",
 		"  Trusting it adds these instruction files to the model's instructions:",
 		"    /w/other/AGENTS.md",
+		"  Trusting it also covers the instruction files in its subfolders.",
 		"  The answer is saved. When Kopi starts in this folder it also covers:",
 		"    MCP server docs: npx -y docs-server",
 		"    skills in /w/other/.agents/skills",
@@ -55,6 +56,7 @@ func TestDirRows(t *testing.T) {
 		"  /w/other",
 		"",
 		"  It has no instruction files.",
+		"  Trusting it also covers the instruction files in its subfolders.",
 		"  The answer is saved. When Kopi starts in this folder it also covers:",
 		"    MCP server docs: npx -y docs-server",
 		"    skills in /w/other/.agents/skills",
@@ -66,6 +68,7 @@ func TestDirRows(t *testing.T) {
 		"",
 		"  Trusting it adds these instruction files to the model's instructions:",
 		"    /w/other/AGENTS.md",
+		"  Trusting it also covers the instruction files in its subfolders.",
 	}, options...), dirRows(unsaved))
 	assert.Equal(t, append([]string{
 		rule,
@@ -74,6 +77,7 @@ func TestDirRows(t *testing.T) {
 		"",
 		"  Trusting it adds these instruction files to the model's instructions:",
 		"    /w/other/AGENTS.md",
+		"  Trusting it also covers the instruction files in its subfolders.",
 		"  The answer is saved and also applies when Kopi starts in this folder.",
 	}, options...), dirRows(bare))
 }

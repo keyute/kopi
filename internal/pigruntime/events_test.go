@@ -256,3 +256,19 @@ func TestTextJoinerGivesToolEndItsStartArgs(t *testing.T) {
 		event.ToolEnd{CallID: "c3", Name: "Read"},
 	}, got)
 }
+
+func TestToolEndCutsInstructionsFromTheFirstTextBlockOnly(t *testing.T) {
+	details := map[string]any{"kopiLoaded": []string{"/w/AGENTS.md"}, "kopiLoadedLength": len("\n\nInstructions from /w/AGENTS.md:\nrule")}
+	// PiG puts a hint block after the image it resized.
+	content := []ai.ToolResultMessageContent{
+		ai.TextContent{Text: "Read image file [image/png]\n\nInstructions from /w/AGENTS.md:\nrule"},
+		ai.ImageContent{Data: "AA==", MimeType: "image/png"},
+		ai.TextContent{Text: "[Image: original 4000x2000, displayed at 2000x1000.]"},
+	}
+
+	end := toolEnd("c", "Read", content, false, details)
+
+	assert.Equal(t, "Read image file [image/png]\n[Image: original 4000x2000, displayed at 2000x1000.]", end.Output)
+	assert.Equal(t, []string{"/w/AGENTS.md"}, end.Loaded)
+	assert.Equal(t, "Read image file [image/png]\n\nInstructions from /w/AGENTS.md:\nrule", content[0].(ai.TextContent).Text, "the stored content is left as it is")
+}

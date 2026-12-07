@@ -878,6 +878,30 @@ func TestHidesUsesPathRulesOfTheToolOrStar(t *testing.T) {
 	assert.False(t, d.rules(t, Source{Name: "config", Allow: []string{"Read(secrets/**)"}}).Hides("Read", root, key))
 }
 
+func TestRefusesCountsDenyAndAskRulesBareOnesIncluded(t *testing.T) {
+	d := newDirs(t)
+	file := *at(filepath.Join(d.ws, "a.go"))
+	for _, tc := range []struct {
+		name   string
+		source Source
+		want   bool
+	}{
+		{"bare deny", Source{Name: "config", Deny: []string{"Read"}}, true},
+		{"bare ask", Source{Name: "config", Ask: []string{"Read"}}, true},
+		{"star ask", Source{Name: "config", Ask: []string{"*"}}, true},
+		{"path deny", Source{Name: "config", Deny: []string{"Read(a.go)"}}, true},
+		{"path deny elsewhere", Source{Name: "config", Deny: []string{"Read(b.go)"}}, false},
+		{"another tool", Source{Name: "config", Deny: []string{"Edit"}}, false},
+		{"allow", Source{Name: "config", Allow: []string{"Read"}}, false},
+		{"exception", Source{Name: "config", Deny: []string{"Read", "Read(!a.go)"}}, false},
+		{"none", Source{Name: "config"}, false},
+	} {
+		assert.Equal(t, tc.want, d.rules(t, tc.source).Refuses("Read", file), tc.name)
+	}
+	var none *Rules
+	assert.False(t, none.Refuses("Read", file))
+}
+
 func TestHidesIgnoresBareRules(t *testing.T) {
 	d := newDirs(t)
 	file := *at(filepath.Join(d.ws, "a.go"))

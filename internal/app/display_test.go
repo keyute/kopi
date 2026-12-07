@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
@@ -337,4 +338,21 @@ func TestDisplayBashCancellationAndRejectionLookalikes(t *testing.T) {
 	rejected := d.apply(event.ToolEnd{Name: "Bash", Output: output, IsError: true}).(event.ToolEnd)
 	assert.Equal(t, event.EndRejected, rejected.Kind)
 	assert.Equal(t, "keep this\n\ncontext canceled", rejected.Body)
+}
+
+func TestDisplayNamesLoadedInstructionsAndKeepsTheResultsDisplay(t *testing.T) {
+	ws, err := tool.NewWorkspace(t.TempDir(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	d := newDisplay([]tool.Tool{tool.NewRead(ws)})
+	d.shown = func(path string) string { return strings.TrimPrefix(path, "/w/") }
+
+	files := d.apply(event.ToolEnd{Name: "Read", Args: `{"file_path":"a.go"}`, Output: "     1\tpackage a\n     2\tvar x int\n", Loaded: []string{"/w/a/AGENTS.md"}}).(event.ToolEnd)
+	empty := d.apply(event.ToolEnd{Name: "Read", Args: `{"file_path":"a.go"}`, Output: "(empty file)", Loaded: []string{"/w/a/AGENTS.md", "/w/AGENTS.md"}}).(event.ToolEnd)
+
+	assert.Equal(t, "2 lines", files.Summary)
+	assert.Equal(t, []string{"a/AGENTS.md"}, files.Loaded)
+	assert.Equal(t, "empty file", empty.Summary)
+	assert.Empty(t, empty.Body)
+	assert.Equal(t, []string{"a/AGENTS.md", "AGENTS.md"}, empty.Loaded)
 }

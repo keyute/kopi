@@ -4,6 +4,7 @@ package transcript
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -143,7 +144,8 @@ func (t *Transcript) Apply(ev event.Event) {
 				c.Action = ev.Action
 			}
 			c.Subject = ev.Subject
-			c.Summary = strings.Join(slices.DeleteFunc([]string{change, ev.Summary}, func(s string) bool { return s == "" }), " · ")
+			c.Loaded = ev.Loaded
+			c.Summary = strings.Join(slices.DeleteFunc([]string{change, ev.Summary, loadedSummary(ev.Loaded)}, func(s string) bool { return s == "" }), " · ")
 			return
 		}
 		c.Summary = ev.Summary
@@ -236,4 +238,23 @@ func (t *Transcript) settleUnfinished() {
 			t.items[i].call.clearLive()
 		}
 	}
+}
+
+// loadedSummary is the part of a row's line that names the instruction files the
+// call delivered: the file, or how many.
+func loadedSummary(loaded []string) string {
+	switch len(loaded) {
+	case 0:
+		return ""
+	case 1:
+		return "loaded " + loaded[0]
+	}
+	return "loaded " + loadedCount(len(loaded))
+}
+
+func loadedCount(n int) string {
+	if n == 1 {
+		return "1 instruction file"
+	}
+	return strconv.Itoa(n) + " instruction files"
 }

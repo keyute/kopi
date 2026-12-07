@@ -113,6 +113,9 @@ func TestCovers(t *testing.T) {
 func TestResolveServersWithoutProjectFile(t *testing.T) {
 	e := newTrustEnv(t)
 	trustFile := filepath.Join(e.kopiHome, "trust.json")
+	b, err := json.Marshal(map[string]any{"version": 1, "folders": map[string]string{canonical(t, e.workspace): "trusted"}})
+	require.NoError(t, err)
+	e.writeFile(t, trustFile, string(b))
 
 	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
 
@@ -121,12 +124,12 @@ func TestResolveServersWithoutProjectFile(t *testing.T) {
 	assert.Empty(t, set.Project)
 	assert.Empty(t, set.Untrusted)
 	assert.Empty(t, set.Errs)
-	assert.NoFileExists(t, trustFile)
 
 	e.writeFile(t, filepath.Join(e.workspace, ".mcp.json"), `{"mcpServers":{}}`)
-	_, err = ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
+	set, err = ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
 	require.NoError(t, err)
-	assert.NoFileExists(t, trustFile, "a file declaring no servers needs no decision")
+	assert.Equal(t, globalServers, set.Servers)
+	assert.Empty(t, set.Project)
 }
 
 func TestResolveServersTrustedProjectReplacesGlobal(t *testing.T) {
@@ -249,7 +252,7 @@ func TestResolveServersAsksAndSaves(t *testing.T) {
 		saved   func(e trustEnv) map[string]string
 	}{
 		{"folder", TrustFolder, true, func(e trustEnv) map[string]string { return map[string]string{canonical(t, e.workspace): "trusted"} }},
-		{"parent", TrustParent, true, func(e trustEnv) map[string]string { return map[string]string{canonical(t, e.root): "trusted"} }},
+		{"run", TrustRun, true, func(trustEnv) map[string]string { return nil }},
 		{"deny", TrustDeny, false, func(e trustEnv) map[string]string { return map[string]string{canonical(t, e.workspace): "untrusted"} }},
 		{"cancel", TrustCancelled, false, func(trustEnv) map[string]string { return nil }},
 	} {
@@ -268,8 +271,8 @@ func TestResolveServersAsksAndSaves(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []TrustRequest{{
 				Folder:  canonical(t, e.workspace),
-				Parent:  canonical(t, e.root),
 				Servers: []string{"remote: https://example.com/mcp", "shared: npx -y docs-mcp (env: TOKEN)"},
+				Saved:   true,
 			}}, asked)
 			assert.Equal(t, tt.saved(e), trustFolders(t, trustFile))
 			assert.Equal(t, tt.trusted, set.Project["shared"])
@@ -279,29 +282,32 @@ func TestResolveServersAsksAndSaves(t *testing.T) {
 	}
 }
 
-func TestDecideTrustOffersNoParentAtHomeOrRoot(t *testing.T) {
+func TestDecideTrustSavesNoAnswerOnlyAtHomeOrRoot(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	proj := filepath.Join(home, "proj")
 	require.NoError(t, os.MkdirAll(proj, 0o755))
 	homeLink := filepath.Join(root, "home-link")
 	require.NoError(t, os.Symlink(home, homeLink))
-	for _, tt := range []struct{ name, cwd, home string }{
-		{"home", proj, home},
-		{"at home", home, home},
-		{"at home through a symlink", homeLink, home},
-		{"home with a trailing slash", proj, home + string(filepath.Separator)},
-		{"home through a symlink", proj, homeLink},
-		{"working directory through a symlinked home", filepath.Join(homeLink, "proj"), home},
-		{"root", "/", home},
-		{"directly under root", "/usr", home},
+	for _, tt := range []struct {
+		name, cwd, home string
+		saved           bool
+	}{
+		{"below home", proj, home, true},
+		{"at home", home, home, false},
+		{"at home through a symlink", homeLink, home, false},
+		{"at home with a trailing slash", home, home + string(filepath.Separator), false},
+		{"at a home given through a symlink", home, homeLink, false},
+		{"below a symlinked home", filepath.Join(homeLink, "proj"), home, true},
+		{"root", "/", home, false},
+		{"directly under root", "/usr", home, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var asked TrustRequest
 			_, err := decideTrust(nil, tt.cwd, tt.home, map[string]config.MCPServer{"a": {Command: "a"}}, nil, nil, nil, askOnce(&asked))
 			require.NoError(t, err)
 			assert.Equal(t, canonical(t, tt.cwd), asked.Folder)
-			assert.Empty(t, asked.Parent)
+			assert.Equal(t, tt.saved, asked.Saved)
 		})
 	}
 }
@@ -361,9 +367,14 @@ func TestDecideTrustAtHomeOrRootTrustsForThisRunOnly(t *testing.T) {
 			store, err := trust.Open(trustFile)
 			require.NoError(t, err)
 
-			d, err := decideTrust(store, tt.cwd, home, map[string]config.MCPServer{"a": {Command: "a"}}, nil, nil, nil, func(TrustRequest) (TrustChoice, error) { return tt.choice, nil })
+			var asked TrustRequest
+			d, err := decideTrust(store, tt.cwd, home, map[string]config.MCPServer{"a": {Command: "a"}}, nil, nil, nil, func(req TrustRequest) (TrustChoice, error) {
+				asked = req
+				return tt.choice, nil
+			})
 
 			require.NoError(t, err)
+			assert.False(t, asked.Saved)
 			assert.Equal(t, tt.want, d)
 			assert.Equal(t, tt.saved, trustFolders(t, trustFile))
 		})
@@ -383,7 +394,7 @@ func TestDecideTrustResolvesASymlinkedWorkingDirectory(t *testing.T) {
 	var asked TrustRequest
 	ask := func(req TrustRequest) (TrustChoice, error) {
 		asked = req
-		return TrustParent, nil
+		return TrustFolder, nil
 	}
 
 	d, err := decideTrust(store, link, e.home, map[string]config.MCPServer{"a": {Command: "a"}}, nil, nil, nil, ask)
@@ -391,8 +402,7 @@ func TestDecideTrustResolvesASymlinkedWorkingDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, trust.Trusted, d)
 	assert.Equal(t, canonical(t, real), asked.Folder)
-	assert.Equal(t, canonical(t, filepath.Dir(real)), asked.Parent, "the parent of the real folder, not of the link")
-	assert.Equal(t, map[string]string{asked.Parent: "trusted"}, trustFolders(t, trustFile), "exactly the path shown is saved")
+	assert.Equal(t, map[string]string{asked.Folder: "trusted"}, trustFolders(t, trustFile), "exactly the path shown is saved")
 	again, err := trust.Open(trustFile)
 	require.NoError(t, err)
 	got, ok, err := again.Lookup(link)
@@ -451,7 +461,7 @@ func TestResolveServersMalformedProjectFileIsANotice(t *testing.T) {
 	trustFile := filepath.Join(e.kopiHome, "trust.json")
 	e.writeFile(t, filepath.Join(e.workspace, ".mcp.json"), `{"mcpServers":`)
 
-	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
+	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, nil, false)
 
 	require.NoError(t, err)
 	assert.Equal(t, globalServers, set.Servers)
@@ -473,7 +483,7 @@ func TestResolveServersAsksForInstructionFiles(t *testing.T) {
 	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, files, nil, ask, false)
 
 	require.NoError(t, err)
-	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Parent: canonical(t, e.root), Instructions: files}}, asked)
+	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Instructions: files, Saved: true}}, asked)
 	assert.True(t, set.Trusted)
 	assert.Equal(t, globalServers, set.Servers)
 	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted"}, trustFolders(t, trustFile))
@@ -515,28 +525,110 @@ func TestResolveServersMalformedProjectFileStillAsksForInstructionFiles(t *testi
 	assert.ErrorContains(t, set.Errs[0], "skipped this folder's MCP servers: failed to parse MCP config")
 }
 
-func TestResolveServersWithoutServersOrInstructionsLeavesTheTrustFileAlone(t *testing.T) {
-	e := newTrustEnv(t)
-	trustFile := filepath.Join(e.kopiHome, "trust.json")
-	e.writeFile(t, trustFile, `{"version":1,"folders":{"/x":"maybe"}}`)
+func TestResolveServersWithNothingToGateFollowsASavedDecisionOrTrustRun(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		saved     map[string]string
+		trustRun  bool
+		print     bool
+		want      bool
+		undecided bool
+		err       error
+	}{
+		{name: "saved trusted", saved: map[string]string{"ws": "trusted"}, want: true},
+		{name: "saved trusted above", saved: map[string]string{"": "trusted"}, want: true},
+		{name: "saved untrusted", saved: map[string]string{"ws": "untrusted"}},
+		{name: "trust run", trustRun: true, want: true},
+		{name: "print undecided", print: true, undecided: true},
+		{name: "saved untrusted against trust run", saved: map[string]string{"ws": "untrusted"}, trustRun: true, err: ErrSavedUntrusted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTrustEnv(t)
+			trustFile := filepath.Join(e.kopiHome, "trust.json")
+			if tc.saved != nil {
+				folders := map[string]string{}
+				for dir, decision := range tc.saved {
+					folders[canonical(t, filepath.Join(e.root, dir))] = decision
+				}
+				b, err := json.Marshal(map[string]any{"version": 1, "folders": folders})
+				require.NoError(t, err)
+				e.writeFile(t, trustFile, string(b))
+			}
+			ask := noAsk(t)
+			if tc.print {
+				ask = nil
+			}
 
-	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
+			set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, ask, tc.trustRun)
 
-	require.NoError(t, err, "an invalid trust file is not opened")
-	assert.False(t, set.Trusted)
-	assert.False(t, set.Undecided)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, set.Trusted)
+			assert.Equal(t, tc.undecided, set.Undecided)
+			assert.Equal(t, globalServers, set.Servers)
+			if tc.saved == nil {
+				assert.NoFileExists(t, trustFile)
+			}
+		})
+	}
 }
 
-func TestResolveServersInvalidTrustFileIsFatal(t *testing.T) {
+func TestResolveServersAsksInAFolderWithNothingToGate(t *testing.T) {
+	e := newTrustEnv(t)
+	trustFile := filepath.Join(e.kopiHome, "trust.json")
+	var asked []TrustRequest
+	ask := func(req TrustRequest) (TrustChoice, error) {
+		asked = append(asked, req)
+		return TrustFolder, nil
+	}
+
+	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, ask, false)
+
+	require.NoError(t, err)
+	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Saved: true}}, asked)
+	assert.True(t, set.Trusted)
+	assert.Equal(t, globalServers, set.Servers)
+	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted"}, trustFolders(t, trustFile))
+}
+
+func TestResolveServersTrustRunNeverAsks(t *testing.T) {
 	e := newTrustEnv(t)
 	trustFile := filepath.Join(e.kopiHome, "trust.json")
 	e.writeFile(t, filepath.Join(e.workspace, ".mcp.json"), projectMCP)
-	e.writeFile(t, trustFile, `{"version":1,"folders":{"/x":"maybe"}}`)
 
-	_, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
+	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, []string{filepath.Join(e.workspace, "AGENTS.md")}, nil, noAsk(t), true)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), trustFile)
+	require.NoError(t, err)
+	assert.True(t, set.Trusted)
+	assert.Equal(t, map[string]bool{"shared": true, "remote": true}, set.Project)
+	assert.NoFileExists(t, trustFile)
+}
+
+func TestResolveServersInvalidTrustFileIsFatal(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		mcp  string
+	}{
+		{"with something to gate", projectMCP},
+		{"with nothing to gate", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newTrustEnv(t)
+			trustFile := filepath.Join(e.kopiHome, "trust.json")
+			if tt.mcp != "" {
+				e.writeFile(t, filepath.Join(e.workspace, ".mcp.json"), tt.mcp)
+			}
+			e.writeFile(t, trustFile, `{"version":1,"folders":{"/x":"maybe"}}`)
+
+			_, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), trustFile)
+		})
+	}
 }
 
 func TestResolveServersAsksForSkillFolders(t *testing.T) {
@@ -552,7 +644,7 @@ func TestResolveServersAsksForSkillFolders(t *testing.T) {
 	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, folders, ask, false)
 
 	require.NoError(t, err)
-	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Parent: canonical(t, e.root), Skills: folders}}, asked)
+	assert.Equal(t, []TrustRequest{{Folder: canonical(t, e.workspace), Skills: folders, Saved: true}}, asked)
 	assert.True(t, set.Trusted)
 	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted"}, trustFolders(t, trustFile))
 }

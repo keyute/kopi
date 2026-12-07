@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/instruction"
+	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 	"github.com/keyute/kopi/internal/trust"
 )
@@ -24,8 +26,11 @@ const maxDirCandidates = 50
 // not already carry. removed marks the entry that takes dir out of the
 // workspace again.
 type addedDir struct {
-	dir     tool.Dir
-	files   []instruction.File
+	dir   tool.Dir
+	files []instruction.File
+	// trusted is set when the folder was added as trusted, whether or not it
+	// has instruction files.
+	trusted bool
 	removed bool
 }
 
@@ -248,7 +253,7 @@ func (c *Controller) applyDir(p *pendingDir, trusted bool) error {
 	// files were listed.
 	sent := c.sentFilesLocked()
 	fresh := slices.DeleteFunc(slices.Clone(p.files), func(f instruction.File) bool { return sent[f.Path] })
-	entry := addedDir{dir: p.dir}
+	entry := addedDir{dir: p.dir, trusted: trusted}
 	if trusted {
 		entry.files = p.files
 	}
@@ -543,7 +548,7 @@ func (c *Controller) dirsText(from, to int, files bool) string {
 		for _, f := range log[a].files {
 			if !held[f.Path] {
 				held[f.Path] = true
-				blocks = append(blocks, instructionText(f))
+				blocks = append(blocks, instruction.Format(f))
 			}
 		}
 	}
@@ -608,4 +613,59 @@ func (c *Controller) dirCandidates(typed string) ([]Candidate, error) {
 		}
 	}
 	return out, nil
+}
+
+// newNested is the nested instruction files of a session that opens now: it
+// sends each once, and none from a folder that is not trusted.
+func (c *Controller) newNested() *instruction.Nested {
+	return instruction.NewNested(instruction.NestedSource{
+		Roots: c.nestedRoots, Held: c.holdsFile, Untrusted: c.savedUntrusted, Refused: c.refusedFile,
+		Read: c.cfg.Files.ReadFile, Fallbacks: c.cfg.InstructionFallbacks,
+	})
+}
+
+// refusedFile reports that the rules deny a Read of the file, or would ask
+// about it; real is its path once its symlinks are resolved.
+func (c *Controller) refusedFile(path, real string) bool {
+	return c.cfg.Rules.Refuses("Read", policy.Target{Path: path, Real: real})
+}
+
+// nestedRoots is the trusted folders of the workspace as they are now: the
+// start directory and the trusted added directories, by real path.
+func (c *Controller) nestedRoots() []string {
+	var roots []string
+	if c.cfg.Trusted {
+		roots = append(roots, c.cfg.Files.RealDir())
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, d := range liveDirs(c.dirs) {
+		if d.trusted {
+			roots = append(roots, d.dir.Real)
+		}
+	}
+	return roots
+}
+
+// holdsFile reports that the system prompt or an added directory carries path.
+func (c *Controller) holdsFile(path string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sentFilesLocked()[path]
+}
+
+// savedUntrusted reports that the closest saved trust decision for dir is
+// untrusted. A trust file that cannot be read counts as one.
+func (c *Controller) savedUntrusted(dir string) bool {
+	store, err := trust.Open(c.cfg.TrustFile)
+	if err != nil {
+		slog.Warn("failed to read the trust decisions; skipping nested instruction files", "error", err)
+		return true
+	}
+	decision, decided, err := store.Lookup(dir)
+	if err != nil {
+		slog.Warn("failed to look up the trust decision; skipping nested instruction files", "dir", dir, "error", err)
+		return true
+	}
+	return decided && decision == trust.Untrusted
 }

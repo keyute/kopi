@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/agent"
@@ -14,13 +15,26 @@ import (
 	"github.com/MichaelKinsy/PiG/coding/extension"
 	"github.com/MichaelKinsy/PiG/coding/extension/host/subprocess"
 
+	"github.com/keyute/kopi/internal/instruction"
 	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 )
 
+// Nested supplies the instruction files a session's tool call reaches, each
+// once until Reset.
+type Nested interface {
+	// Take returns the files the call's resolved target reaches that the
+	// session has not been sent.
+	Take(path string) []instruction.File
+	// Reset makes every file due again.
+	Reset()
+}
+
 type agentTool struct {
 	tool tool.Tool
 	gate *policy.Gate
+	// nested is nil for a session that is sent no nested files.
+	nested Nested
 }
 
 func (a agentTool) Name() string  { return a.tool.Name }
@@ -39,12 +53,17 @@ func (a agentTool) Execute(ctx context.Context, toolCallID string, params json.R
 
 func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMessage, onUpdate agent.ToolUpdateCallback) agent.AgentToolResult {
 	defer a.gate.Finish(toolCallID)
+	// reached is the resolved path a tool that delivers nested files was admitted on.
+	var reached string
 	admit := func(target policy.Target) (policy.Mode, error) {
 		var path *policy.Target
 		if a.tool.Target != nil {
 			path = &target
 		}
 		mode, err := a.gate.Admit(toolCallID, a.tool.Name, params, path)
+		if err == nil && a.tool.Nested {
+			reached = target.Real
+		}
 		if err == nil && onUpdate != nil {
 			// PiG v0.9.0 emits a call's start event before its before-tool hook
 			// runs, so it cannot time the call; an update that carries the time
@@ -89,8 +108,33 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 		}
 		images = append(images, ai.ImageContent{Data: data, MimeType: img.MimeType})
 	}
-	return agent.AgentToolResult{Content: append([]ai.ToolResultMessageContent{ai.TextContent{Text: text}}, images...)}
+	result := agent.AgentToolResult{}
+	if a.nested != nil && reached != "" {
+		var loaded []string
+		appended := 0
+		for _, f := range a.nested.Take(reached) {
+			// A block that is not UTF-8 would change in the session file's JSON, and
+			// the count with it.
+			block := strings.ToValidUTF8("\n\n"+instruction.Format(f), "\uFFFD")
+			text += block
+			appended += len(block)
+			loaded = append(loaded, f.Path)
+		}
+		if appended > 0 {
+			result.Details = map[string]any{loadedKey: loaded, loadedLengthKey: appended}
+		}
+	}
+	result.Content = append([]ai.ToolResultMessageContent{ai.TextContent{Text: text}}, images...)
+	return result
 }
+
+// loadedKey and loadedLengthKey name the Details of a result that carries
+// nested instruction files after the tool's own text: their paths and the
+// bytes they add, which toolEnd cuts off again.
+const (
+	loadedKey       = "kopiLoaded"
+	loadedLengthKey = "kopiLoadedLength"
+)
 
 // registration is t as the runtime's extension holds it, for a tool that is
 // not always callable or that joins a session after it opens. A call runs

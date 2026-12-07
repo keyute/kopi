@@ -37,6 +37,7 @@ func NewWrite(ws *Workspace) Tool {
 		},
 		Capability: policy.Write,
 		Target:     pathTarget(ws),
+		Nested:     true,
 		Run: func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
 			args, err := decodeWriteArgs(raw)
 			if err != nil {

@@ -59,6 +59,21 @@ func TestGroupSentenceCountsUnsandboxed(t *testing.T) {
 	assert.Equal(t, "Read 1 file, ran 3 commands (1 unsandboxed)", g.Sentence())
 }
 
+func TestGroupSentenceCountsDistinctLoadedInstructionFiles(t *testing.T) {
+	ran := tool.Action{Verb: "Ran", One: "command", Many: "commands"}
+	g := Group{Calls: []Call{
+		{Action: readAction, Subject: "a.go", Loaded: []string{"AGENTS.md"}, State: OK},
+		{Action: readAction, Subject: "b.go", Loaded: []string{"AGENTS.md", "a/AGENTS.md"}, State: OK},
+		{Action: readAction, Subject: "c.go", State: OK},
+		{Action: readAction, Subject: "d.go", Loaded: []string{"b/AGENTS.md"}, State: Failed},
+		{Action: ran, State: OK},
+	}}
+	assert.Equal(t, "Read 3 files (loaded 2 instruction files), ran 1 command", g.Sentence())
+
+	one := Group{Calls: []Call{{Action: readAction, Loaded: []string{"AGENTS.md"}, State: OK}, {Action: readAction, State: OK}}}
+	assert.Equal(t, "Read 2 files (loaded 1 instruction file)", one.Sentence())
+}
+
 func TestGroupSentenceCountsOnlySucceededCalls(t *testing.T) {
 	g := Group{Calls: []Call{
 		{Action: readAction, State: OK},

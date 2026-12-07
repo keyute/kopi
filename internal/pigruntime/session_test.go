@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/instruction"
 	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 	"github.com/keyute/kopi/internal/transcript"
@@ -1961,4 +1962,56 @@ func TestRecallBeforeTheSendsOwnPromptDoesNotReadItsModeLine(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, compacted, drain(notices), "the compaction ran before the prompt")
 	assert.Equal(t, []string{recallType, modeType, "read"}, seen)
+}
+
+func TestSessionDeliversNestedInstructionsAndRestoresTheirRows(t *testing.T) {
+	r, faux := newTestRuntime(t, newSandbox(t))
+	requests := make(chan []ai.Message, 1)
+	faux.SetResponses([]ai.FauxResponseStep{callTool("Touch", "call-1"), captureRequest(requests, "done")})
+	nested := &nestedFake{files: []instruction.File{{Path: "/w/a/AGENTS.md", Text: "rule"}}}
+	sess, err := r.Open(t.Context(), OpenOptions{Model: fauxModel, SystemPrompt: kopiPrompt, Tools: []tool.Tool{nestedTool("contents", nil)}, Authority: policy.NewAuthority(), Nested: nested})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
+
+	_, err = sess.Send(t.Context(), Prompt{Text: "touch"}, nil, nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, []ai.ToolResultMessageContent{ai.TextContent{Text: "contents\n\nInstructions from /w/a/AGENTS.md:\nrule"}}, toolResultContent(<-requests))
+	want := event.ToolEnd{CallID: "call-1", Name: "Touch", Args: "{}", Output: "contents", Loaded: []string{"/w/a/AGENTS.md"}}
+	assert.Contains(t, sess.History(), want)
+	saved, err := r.SavedHistory(sess.Saved())
+	require.NoError(t, err)
+	assert.Contains(t, saved, want, "PiG keeps the details of a successful result")
+}
+
+func TestCompactionMakesNestedInstructionsDueAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		responses []ai.FauxResponseStep
+		want      int
+	}{
+		{"succeeded", []ai.FauxResponseStep{reply("first"), reply("second"), reply("the summary")}, 1},
+		{"failed", []ai.FauxResponseStep{
+			reply("first"), reply("second"),
+			ai.FauxAssistantMessage(ai.FauxContentString(""), ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonError), ErrorMessage: "invalid request: bad thing"}),
+		}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, faux := newTestRuntime(t, newSandbox(t))
+			faux.SetResponses(tc.responses)
+			nested := &nestedFake{reset: make(chan struct{}, 4)}
+			sess, err := r.Open(t.Context(), OpenOptions{Model: fauxModel, SystemPrompt: kopiPrompt, Authority: policy.NewAuthority(), Nested: nested})
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
+			notices := recordNotices(t, sess)
+
+			for _, prompt := range []string{oldPrompt, keptPrompt} {
+				_, err = sess.Send(t.Context(), Prompt{Text: prompt}, nil, nil)
+				require.NoError(t, err)
+			}
+			require.Len(t, drain(notices), 2)
+
+			assert.Len(t, nested.reset, tc.want)
+		})
+	}
 }

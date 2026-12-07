@@ -600,3 +600,32 @@ func TestRetryIsLiveOnlyWhileLast(t *testing.T) {
 	tr.Apply(event.TextDelta{Text: "x"})
 	assert.False(t, tr.Live())
 }
+
+func TestToolEndSummaryEndsWithTheLoadedInstructionFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		change        string
+		summary       string
+		loaded        []string
+		isError       bool
+		want          string
+		wantLoadedSet bool
+	}{
+		{"one file", "", "120 lines", []string{"internal/tui/AGENTS.md"}, false, "120 lines · loaded internal/tui/AGENTS.md", true},
+		{"two files", "", "80 lines", []string{"AGENTS.md", "internal/AGENTS.md"}, false, "80 lines · loaded 2 instruction files", true},
+		{"after a change", "+3 -1", "", []string{"internal/tui/AGENTS.md"}, false, "+3 -1 · loaded internal/tui/AGENTS.md", true},
+		{"alone", "", "", []string{"AGENTS.md"}, false, "loaded AGENTS.md", true},
+		{"none", "", "120 lines", nil, false, "120 lines", false},
+		{"a failed call", "", "failed", []string{"AGENTS.md"}, true, "failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tr Transcript
+			tr.Apply(event.ToolStart{CallID: "a", Change: tc.change})
+			tr.Apply(event.ToolEnd{CallID: "a", Summary: tc.summary, Loaded: tc.loaded, IsError: tc.isError})
+
+			call := tr.Blocks()[0].(Row).Call
+			assert.Equal(t, tc.want, call.Summary)
+			assert.Equal(t, tc.wantLoadedSet, call.Loaded != nil)
+		})
+	}
+}

@@ -156,6 +156,16 @@ func (s *Session) recallAfterCompaction(text func() string) {
 	})
 }
 
+// forgetNestedAfterCompaction makes the instruction files due again after every
+// compaction that succeeded: the model no longer has them.
+func (s *Session) forgetNestedAfterCompaction(nested Nested) {
+	s.inner.Subscribe(func(ev agent.AgentEvent) {
+		if end, ok := ev.(agent.CompactionEndEvent); ok && !end.Aborted && end.ErrorMessage == "" {
+			nested.Reset()
+		}
+	})
+}
+
 // Notice is input Kopi gives the model on its own behalf, not the human's. The
 // model reads Text as user input; the transcript draws Shown where the model
 // reads it, live and on resume. Shown is an event.TaskEnded or an

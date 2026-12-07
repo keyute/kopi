@@ -95,7 +95,7 @@ func rootCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&cont, "continue", "c", false, "continue the most recent session in this directory")
 	cmd.Flags().StringVarP(&resumeID, "resume", "r", "", "resume the session with this id")
 	cmd.Flags().BoolVarP(&printOnly, "print", "p", false, "print the response to one prompt and exit")
-	cmd.Flags().BoolVar(&trustRun, "trust", false, "trust the start directory for this run (print mode only)")
+	cmd.Flags().BoolVar(&trustRun, "trust", false, "trust the start directory for this run")
 	cmd.PersistentFlags().String("mode", "", "mode sessions start in: plan or execute (overrides the config file)")
 	cmd.PersistentFlags().String("effort", "", "reasoning effort: off, minimal, low, medium, high, xhigh or max (overrides the config file)")
 	cmd.Flags().StringArrayVar(&allowed, "allowed-tools", nil, "permission rules to allow, comma-separated or repeated, e.g. \"Edit(docs/**)\"")
@@ -437,9 +437,6 @@ func (s *rootStart) resolve(args []string) error {
 		return err
 	}
 	s.fullscreen = !s.flags.printOnly && isTerminal(s.cmd.InOrStdin()) && isTerminal(s.cmd.OutOrStdout())
-	if s.fullscreen && s.flags.trustRun {
-		return errors.New("--trust works only in print mode: the fullscreen interface asks instead")
-	}
 	if s.fullscreen {
 		if len(args) > 0 {
 			return fmt.Errorf("unexpected argument %q: pass -p to print the response to a prompt", args[0])
@@ -503,7 +500,9 @@ func (s *rootStart) decideTrust(ctx context.Context) error {
 		if len(s.projectSkills) > 0 {
 			parts = append(parts, "its skills")
 		}
-		slog.Warn("this folder is not trusted, so " + skippedList(parts) + " skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run")
+		if len(parts) > 0 {
+			slog.Warn("this folder is not trusted, so " + skippedList(parts) + " skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run")
+		}
 	}
 	s.instructions, s.instructionErrs = instruction.Load(s.paths.InstructionFile, []instruction.Root{{Dir: instructionDir, Trusted: s.set.Trusted}}, s.resolved.Config.InstructionFallbacks)
 	return nil
@@ -596,7 +595,7 @@ func (s *rootStart) buildConfig(rt *pigruntime.Runtime, servers *pigruntime.Serv
 	out := app.Config{
 		Model: cfg.Model, SmallModel: cfg.SmallModel, Workspace: s.cwd, Tools: tools, JoinTimeout: joinTimeout, Rules: s.rules, Unattended: !s.fullscreen, Mode: s.mode, Effort: s.effort, Files: s.ws,
 		SandboxDirs: setDirs, ValidateSandboxDirs: validateDirs, TrustFile: s.paths.TrustFile, Home: tool.Dir{Given: s.userHome, Real: s.canonicalHome}, InstructionFallbacks: cfg.InstructionFallbacks,
-		Errors: slices.Concat(s.set.Errs, s.instructionErrs, skillErrs), Instructions: s.instructions, Tasks: s.tasks, Wake: s.fullscreen, Classifier: s.review, Outputs: s.outputs,
+		Errors: slices.Concat(s.set.Errs, s.instructionErrs, skillErrs), Instructions: s.instructions, Trusted: s.set.Trusted, Tasks: s.tasks, Wake: s.fullscreen, Classifier: s.review, Outputs: s.outputs,
 		Skills: skills, SkillPrefix: cfg.Skills.Prefix,
 		WorkflowModel: cfg.Workflows.Model, MaxWorkflows: cfg.Workflows.MaxWorkflows, MaxAgents: cfg.Workflows.MaxAgents,
 		Title: s.fullscreen && cfg.Terminal.Title,

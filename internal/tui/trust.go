@@ -61,8 +61,8 @@ func newTrustModel(req app.TrustRequest, keys map[string][]string, themes Themes
 		m.choices = append(m.choices, c)
 	}
 	add("Yes, trust this folder", app.TrustFolder)
-	if req.Parent != "" {
-		add("Yes, trust the parent folder ("+oneLine(req.Parent)+")", app.TrustParent)
+	if req.Saved {
+		add("Yes, for this run only", app.TrustRun)
 	}
 	add("No, don't trust", app.TrustDeny)
 	return m
@@ -137,6 +137,14 @@ func (m *trustModel) rows() []string {
 		list("Its .mcp.json declares MCP servers that Kopi would start. They run with your permissions.", m.req.Servers)
 		list("Kopi would add these instruction files to the model's instructions:", m.req.Instructions)
 		list("Kopi would load the skills in these folders:", m.req.Skills)
+		say := func(sentence string) {
+			m.body = append(m.body, blank())
+			m.body = append(m.body, hangLines("", text, sentence, text, width)...)
+		}
+		say("Trusting it also covers the instruction files in its subfolders and anything the folder adds later.")
+		if !m.req.Saved {
+			say("The answer holds for this run only.")
+		}
 		m.bodyWidth, m.bodyTheme = m.width, m.th
 	}
 	m.dialog.body, m.dialog.scrollHint = m.body, scrollHint(&m.keys)

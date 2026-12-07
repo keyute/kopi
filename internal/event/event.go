@@ -129,6 +129,10 @@ type ToolEnd struct {
 	// Subject is what a successful call acted on, "" when a group counts the
 	// call itself.
 	Subject string
+	// Loaded are the instruction files the call delivered to the model after its
+	// result, which Output leaves out: their paths as the runtime has them, and
+	// as the transcript shows them once displayed.
+	Loaded []string
 }
 
 // ToolBegan reports that the call was admitted, after any approval, and began

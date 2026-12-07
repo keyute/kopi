@@ -25,7 +25,7 @@ The root command takes these flags:
 | `--allowed-tools` | | `<rules>` | Permission rules to allow, comma-separated or repeated, see [rules](permissions.md#rules) |
 | `--disallowed-tools` | | `<rules>` | Permission rules to deny, comma-separated or repeated |
 | `--add-dir` | | `<path>` | Add a directory to the [workspace](tools.md#file-tools) like [`/add-dir`](#commands); repeatable |
-| `--trust` | | | Trust the start directory for one print-mode run, see [trust](trust.md#folder-trust) |
+| `--trust` | | | Trust the start directory for one run, see [trust](trust.md#folder-trust) |
 | `--log-level` | | `<level>` | Level of `kopi.log` and, in print mode, stderr: `debug`, `info`, `warn` (default) or `error` |
 
 - With stdin and stdout both terminals and no `-p`, Kopi opens the fullscreen interface; otherwise it prints one response and exits.
@@ -210,6 +210,7 @@ Each tool call is a row with a `↳` summary line. Paths are relative to the sta
 - A call that has run for 2 seconds shows `↳ running 12s`; a foreground `Bash` call in the main view adds `· ctrl+b to background`. A call waiting for your approval shows `↳ waiting for approval`, and one the classifier is reviewing `↳ under review`, each once the wait has lasted 2 seconds.
 - A running `Bash` also shows its newest 5 rows of output under that line, with `… N earlier lines` above when there are more; `N` counts lines within the newest 15000 bytes of output. When the command succeeds the row is as below and shows no output until opened.
 - A succeeded command run outside the [sandbox](sandbox.md#outside-the-sandbox) ends its row `· unsandboxed`.
+- A succeeded `Read`, `Edit` or `Write` that sent [nested instruction files](trust.md#nested-instruction-files) ends its row `· loaded internal/tui/AGENTS.md`, or `· loaded 2 instruction files`; a group adds `(loaded 2 instruction files)` to the action's count. An opened row shows the call's own result only.
 
 A call that did not succeed is one of:
 

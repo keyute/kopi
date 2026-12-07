@@ -27,7 +27,7 @@ Report file paths and line numbers.
 | `effort` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; default `medium`, or the nearest level the model has |
 | `tools` | List of tool names; default: every tool a subagent can have. MCP tools go by their full `mcp__…` name |
 | `mode` | `plan` keeps the subagent in plan mode whatever the session's mode; omitted, it follows the session's mode |
-| `instructions` | `false` leaves the instruction files out of the subagent's prompt; default `true` |
+| `instructions` | `false` leaves the instruction files out of the subagent's prompt and its [nested ones](trust.md#nested-instruction-files) out of its tool results; default `true` |
 
 ## Loading
 

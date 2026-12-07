@@ -68,6 +68,9 @@ type Config struct {
 	// Instructions are added to the system prompt in order: the global
 	// file's group first, then each root's.
 	Instructions []instruction.Group
+	// Trusted reports that the start directory is trusted, so the instruction
+	// files below it reach the model as its tools touch them.
+	Trusted bool
 	// Errors are reported once as Error events, after the first session
 	// opens, before those about the MCP servers.
 	Errors []error
@@ -155,7 +158,9 @@ const Main = ""
 // queue held, and Tasks.List, which Status calls with queue held. That is
 // safe only because tool.Tasks calls nothing back while holding its own locks:
 // OnChange and the stop function run without them, and the stop function takes
-// queue. The mutex of limits is a leaf: nothing is called with it held.
+// queue. The mutex of limits is a leaf: nothing is called with it held. A
+// session's instruction.Nested holds its own mutex while it calls functions that
+// take mu, so it comes before mu.
 // The offer takes no lock: rebuild stores a new one whole with life held, and
 // a reader loads it once per operation.
 type Controller struct {
@@ -1298,7 +1303,7 @@ func (c *Controller) startSwitch(ctx context.Context, req OpenRequest, op *sessi
 	later := c.attempted
 	c.attempted = true
 	o := c.offer.Load()
-	d := newDisplay(o.tools)
+	d := c.newDisplay(o.tools)
 	var rec *classifier.Record
 	if c.cfg.Classifier != nil {
 		rec = &classifier.Record{}
@@ -1390,6 +1395,7 @@ func (c *Controller) openSession(ctx context.Context, req OpenRequest, o *offer,
 		Review:       c.reviewer(rec),
 		Waiting:      c.waiting(c.main),
 		Recall:       c.recall,
+		Nested:       c.newNested(),
 	})
 	if err != nil {
 		return nil, err
