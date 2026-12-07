@@ -6,7 +6,7 @@
 >
 > Send a prompt, go for a kopi, come back to click approve.
 
-Kopi is a terminal coding agent in Go, one binary, built on [PiG](https://github.com/MichaelKinsy/PiG). PiG runs the agent loop, sessions, providers, compaction, the MCP client and skill parsing; Kopi owns the interface, tools, subagents, workflows, permissions and the OS sandbox.
+Kopi is a terminal coding agent in Go, one binary, built on [PiG](https://github.com/MichaelKinsy/PiG), with subagents, workflows, permission rules and an OS sandbox.
 It starts in plan mode and asks before acting outside the sandbox.
 
 ## Install
@@ -17,14 +17,7 @@ With [Homebrew](https://brew.sh/) on macOS or Linux:
 brew install keyute/tap/kopi
 ```
 
-To build from source instead:
-
-- Needs Go (version in `go.mod`) and [Task](https://taskfile.dev/) to build; the built binary needs nothing else at runtime.
-- Builds for macOS, Linux and Windows; releases and CI cover macOS and Linux.
-
-```sh
-task build    # writes bin/kopi
-```
+Or [build from source](docs/development.md#build).
 
 ## Quick start
 
@@ -33,7 +26,7 @@ kopi login                 # list providers
 kopi login <provider>
 ```
 
-Setting a model is optional. Without `model`, Kopi uses the default model of a provider with a credential, and with none the fullscreen interface asks which provider to log in to (see [configuration](docs/configuration.md#model)). To pick one, set it in `~/.kopi/config.json` (`$KOPI_HOME` overrides the home):
+Kopi picks a [default model](docs/configuration.md#model). To choose one, set `model` in `~/.kopi/config.json`:
 
 ```json
 { "version": 1, "model": "openai-codex/gpt-5.6-luna" }
@@ -67,9 +60,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
-Built on [PiG](https://github.com/MichaelKinsy/PiG) by Michael Kinsy (MIT). Other dependencies are listed in `go.mod`.
-
-The Seatbelt policy in `internal/sandbox/codex/` is adapted from [OpenAI Codex](https://github.com/openai/codex) (Apache-2.0); its `LICENSE` and `NOTICE` are in that directory. The Linux listener handoff in `internal/sandbox/handoff_linux.go` follows Codex's design; no code is copied. The Linux sandbox's mount plan in `internal/sandbox/bwrap.go` is adapted from Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (Apache-2.0); its `LICENSE` is in `internal/sandbox/srt/`. The domain entry syntax and matching in `internal/sandbox/domain.go` and the proxy environment variables follow the same project (same licence and `LICENSE`).
+- Built on [PiG](https://github.com/MichaelKinsy/PiG) by Michael Kinsy (MIT).
+- The macOS sandbox policy is adapted from [OpenAI Codex](https://github.com/openai/codex) (Apache-2.0); its `LICENSE` and `NOTICE` are in `internal/sandbox/codex/`.
+- The Linux sandbox and domain rules are adapted from Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (Apache-2.0); its `LICENSE` is in `internal/sandbox/srt/`.
 
 ## License
 
