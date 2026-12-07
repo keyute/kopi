@@ -31,6 +31,7 @@ Kopi is a terminal coding agent in Go, built on PiG. `docs/` says what it does f
 
 - Kopi writes its own state only under `$KOPI_HOME` (default `~/.kopi`) and never writes `config.json`. Never touch another tool's store (`~/.pi`, `~/.pig`, `~/.claude`), in tests too. Shared places such as `~/.agents/skills` are read only.
 - A saved session supplies no setting. Every session opens with the config and its flags; what the human typed (`/model`, `/effort`, `/add-dir`) lasts until Kopi exits; what they granted a session (mode, edits, `Workflow`) ends with it.
+- There is always a session, except during the first-run login. Opening one never waits for MCP servers.
 - Trust answers and sign-ins are saved; `--trust` is not.
 
 ## Print mode
@@ -68,12 +69,12 @@ Kopi is a terminal coding agent in Go, built on PiG. `docs/` says what it does f
 - State read far more often than written is one immutable value, swapped whole.
 - The package that calls an interface declares it.
 - Wrap errors with `%w`, worded `failed to …`; sentinels go in `errors.go`. Log with `log/slog`.
+- Comments carry only what the code cannot say.
 - Never use `//nolint`. A rule a linter can hold goes in `.golangci.yml`, not here.
 - Tests use testify, hand-written fakes, `t.TempDir()` and no network or real credentials. They synchronise on channels; timing uses `synctest`, never a real sleep. Each test file pairs with its source; shared helpers go in `<pkg>test`.
 
 ## Docs
 
-- README is a landing page. `docs/` is the user guide, not a spec: tests hold exact behaviour. A page says what a user types or sets, what can run or leave the machine, and what they would try that fails.
-- A change to one of those updates its page in the same change, by rewriting the section, not adding a bullet. A bug fix or an edge case usually changes no doc.
-- Each fact is on one page; others link to it. Use tables for flags, keys and limits.
-- An `AGENTS.md` rule guides a decision not yet made. How existing code behaves goes in its comment or a test. A rule for one package goes in that package's `AGENTS.md`.
+- This file holds rules that apply anywhere. A package's rules go in its own `AGENTS.md`. Add a rule only for a choice a later change could undo without failing a test.
+- README and `docs/` are for users; README is a landing page. A page says what a user types or sets, what can run or leave the machine, and what they would try that fails. It leaves out edge cases, unless not knowing one costs the user data, money or privacy.
+- A change to any of that updates its page in the same change, by rewriting the section, not adding a bullet. Each fact is on one page; others link to it.

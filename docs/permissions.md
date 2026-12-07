@@ -53,7 +53,7 @@ Two built-ins sit above the defaults. `Edit` and `Write` under any `.git` direct
 
 - `*` matches any text, spaces included. With no `*` the command must match exactly. A trailing ` *` also matches the bare command: `Bash(git status *)` matches `git status` and `git status -s`, not `git statusx`.
 - Whitespace in the pattern collapses to one space, and matching is case-sensitive.
-- A command is read as a shell script. Each simple command is its words with literal quotes removed, joined by single spaces. Globs, `~` and braces are plain words, matched as written (except `~name`, read as that user's home directory).
+- A command is read as a shell script. Each simple command is its words joined by single spaces, with literal quotes removed except around a word with a space in it. Globs, `~` and braces are plain words, matched as written (except `~name`, read as that user's home directory).
 
 A `Bash(pattern)` allow rule applies only when the whole command is plain words joined by `&&`, `||`, `|`, `;` or newlines and every simple command matches an allow rule. Anything else never matches such a rule, so the default applies unless a bare `Bash` or `*` allows it: redirects, command and process substitution, `$` outside single quotes, assignments, `&`, `!`, subshells, compound commands such as `if`, `time`, `let`, declarations (`export`, `declare`, `local`, `readonly`, `typeset`), `|&`, and a command that does not parse.
 
@@ -130,6 +130,6 @@ Only your own prompts count as what you asked for, never a prompt one agent give
 - Under a Shift_JIS, Big5, GBK or GB18030 locale, a command an allow pattern matched can run another. Run Kopi under a UTF-8 locale.
 - A command you type with `!` is your action: no rule or approval applies, and plan mode does not restrict it. See [your own commands](usage.md#your-own-commands).
 - Kopi refuses no credential locations outside its home. Deny them with rules, such as `*(~/.ssh)`, and to `Bash` with `sandbox.denyRead`.
-- Symlinks in rule paths, the start directory and the home directory are resolved at start; an added directory's, when it is added.
+- Symlinks in rule paths, the start directory, the home directory and, on macOS, sandbox paths are resolved at start; an added directory's, when it is added.
 - A call waiting for your answer when a directory is added is judged by the earlier rules. A file call waiting when its directory is removed with [`/remove-dir`](usage.md#add-dir-and-remove-dir) is refused when it runs, unless the path lies in the start directory or another added directory.
 - With `classifier.enabled`, the classifier can be wrong either way.

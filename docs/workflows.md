@@ -14,7 +14,7 @@ A workflow is a JavaScript script the main agent writes to start agents and comb
 
 The agent writes the script; its launch row opens to it. A script starts agents with `agent()`, runs them together with `parallel()` or in stages with `pipeline()`, and groups them in the [progress dialog](#progress-dialog) with `phase()`. An agent can be made to return a value of a given shape, through the `StructuredOutput` tool; denying that tool fails those agents.
 
-The script itself has no files, network, timers or imports. It is limited to 128 MiB of memory and 1000 agents. What it returns reaches the model with no length limit.
+The script itself has no files, network, timers or imports. It is limited to 128 MiB of memory and 1000 `agent()` calls in all. What it returns reaches the model with no length limit.
 
 ## Workflow agents
 
@@ -42,7 +42,7 @@ A workflow is a [background task](tools.md#background-tasks): `/tasks` lists it 
 
 ### Footer row
 
-While a workflow runs, a row shows with the [agent rows](subagents.md#agent-rows): its description, the latest phase, a progress bar, completed/total, failures and elapsed time. [`rows.workflow`](configuration.md#rowsworkflow) sets the entries. Enter opens the progress dialog and `stop-agent` stops the workflow.
+While a workflow runs, it has a row with the [agent rows](subagents.md#agent-rows); [`rows.workflow`](configuration.md#rowsworkflow) sets what it shows. Enter opens the progress dialog and `stop-agent` stops the workflow.
 
 ### Progress dialog
 
