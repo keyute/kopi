@@ -6,7 +6,7 @@
 >
 > Send a prompt, go for a kopi, come back to click approve.
 
-Kopi is a terminal coding agent in Go, one binary, built on [PiG](https://github.com/MichaelKinsy/PiG). PiG runs the agent loop, sessions, providers, compaction, the MCP client and skill parsing; Kopi owns the interface, tools, subagents, workflows, permissions and the OS sandbox.
+Kopi is a terminal coding agent in Go, one binary, built on [PiG](https://github.com/MichaelKinsy/PiG), with subagents, workflows, permission rules and an OS sandbox.
 It starts in plan mode and asks before acting outside the sandbox.
 
 ## Install
@@ -17,14 +17,7 @@ With [Homebrew](https://brew.sh/) on macOS or Linux:
 brew install keyute/tap/kopi
 ```
 
-To build from source instead:
-
-- Needs Go (version in `go.mod`) and [Task](https://taskfile.dev/) to build; the built binary needs nothing else at runtime.
-- Builds for macOS, Linux and Windows; releases and CI cover macOS and Linux.
-
-```sh
-task build    # writes bin/kopi
-```
+Or [build from source](docs/development.md#build).
 
 ## Quick start
 

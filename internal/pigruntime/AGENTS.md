@@ -3,12 +3,9 @@
 ## Sessions
 
 - Create every PiG session with every input explicit: agent dir, in-memory settings, `coding.NoResources`, the system prompt as sections, `SkipBuiltinTools`, and explicit tool names for both `AllowedTools` and `InitialActiveToolNames`. A nil there turns on ambient discovery, PiG's stock prompt or stock tools.
-- The one exception is the session `Runtime.DefaultModel` opens to read PiG's default model. It is never prompted.
 - Never name a prompt part `tools` or `rules`; PiG rewrites those.
-- The runtime has one PiG extension of Kopi's own, which holds tool registrations only: no handlers, commands, flags or resources.
-- A root session's tools that are not always callable (MCP tools, `WebSearch`, `Workflow`) are registered there with deferred exposure, so a tool can join an open session and only Kopi makes a tool callable. Their calls go through `Gate.Before` and `Gate.Admit` like any other.
+- A root session's tool that is not always callable (an MCP tool, `WebSearch`, `Workflow`) is registered in Kopi's one PiG extension with deferred exposure, so only Kopi makes it callable. That extension holds nothing else.
 - A subagent's or workflow agent's session takes every tool at open and none later.
-- Skills are loaded by a PiG resource loader that is never attached to a session and is created with every input explicit and the project untrusted; sessions keep `coding.NoResources`.
 - Model-written scripts run only through `RunScript`, over PiG's `codemode`.
 
 ## MCP
