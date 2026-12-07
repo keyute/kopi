@@ -118,25 +118,38 @@ func (w *Workspace) Open(path string) (*os.File, error) {
 // preparation and checks, so a link that leaves the directory, a protected path
 // and a file that is not regular are refused.
 func (w *Workspace) ReadFile(path string) ([]byte, error) {
-	w = w.in(path)
-	dest, err := w.prepare(path)
+	dest, f, err := w.openRead(path)
 	if err != nil {
 		return nil, err
 	}
 	defer dest.parent.Close()
-	f, err := dest.open()
-	if err != nil {
-		return nil, err
-	}
 	defer f.Close()
-	if err := w.checkRead(dest, f, path); err != nil {
-		return nil, err
-	}
 	b, err := io.ReadAll(f)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read %s: %w", path, err)
 	}
 	return b, nil
+}
+
+// openRead prepares path, opens it and runs the checks a Read passes. On
+// success the caller closes both the file and dest.parent.
+func (w *Workspace) openRead(path string) (*writeDestination, *os.File, error) {
+	w = w.in(path)
+	dest, err := w.prepare(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := dest.open()
+	if err != nil {
+		dest.parent.Close()
+		return nil, nil, err
+	}
+	if err := w.checkRead(dest, f, path); err != nil {
+		f.Close()
+		dest.parent.Close()
+		return nil, nil, err
+	}
+	return dest, f, nil
 }
 
 // RealDir is the start directory with its symlinks resolved, the prefix of

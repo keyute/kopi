@@ -932,6 +932,23 @@ func TestToolResultCarriesNestedInstructionsAfterItsText(t *testing.T) {
 	assert.Equal(t, []event.Event{live}, history([]agent.AgentMessage{restored}))
 }
 
+func TestToolResultNestedInstructionsThatAreNotUTF8SurviveTheSessionFile(t *testing.T) {
+	nested := &nestedFake{files: []instruction.File{{Path: "/w/AGENTS.md", Text: "bad\xffrule"}}}
+
+	res := executeTouch(t, nestedTool("contents", nil), nested)
+
+	text := ai.ContentText(res.Content)
+	assert.Equal(t, "contents\n\nInstructions from /w/AGENTS.md:\nbad\uFFFDrule", text)
+	live, ok := translate(agent.ToolExecutionEndEvent{ToolCallID: "c1", ToolName: "Touch", Result: res})
+	require.True(t, ok)
+	encoded, err := json.Marshal(agent.AgentMessage{ToolResult: &agent.ToolResultMessage{ToolCallID: "c1", ToolName: "Touch", Content: res.Content, Details: res.Details}})
+	require.NoError(t, err)
+	var restored agent.AgentMessage
+	require.NoError(t, json.Unmarshal(encoded, &restored))
+	assert.Equal(t, text, ai.ContentText(restored.ToolResult.Content))
+	assert.Equal(t, []event.Event{live}, history([]agent.AgentMessage{restored}))
+}
+
 func TestToolResultCarriesNoNestedInstructionsUnlessTheCallSucceededOnAMarkedTool(t *testing.T) {
 	files := []instruction.File{{Path: "/w/AGENTS.md", Text: "one"}}
 	unmarked := nestedTool("contents", nil)

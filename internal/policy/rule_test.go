@@ -893,7 +893,7 @@ func TestRefusesCountsDenyAndAskRulesBareOnesIncluded(t *testing.T) {
 		{"path deny elsewhere", Source{Name: "config", Deny: []string{"Read(b.go)"}}, false},
 		{"another tool", Source{Name: "config", Deny: []string{"Edit"}}, false},
 		{"allow", Source{Name: "config", Allow: []string{"Read"}}, false},
-		{"exception", Source{Name: "config", Deny: []string{"Read", "Read(a.go)"}}, true},
+		{"exception", Source{Name: "config", Deny: []string{"Read", "Read(!a.go)"}}, false},
 		{"none", Source{Name: "config"}, false},
 	} {
 		assert.Equal(t, tc.want, d.rules(t, tc.source).Refuses("Read", file), tc.name)

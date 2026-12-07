@@ -110,42 +110,41 @@ func NewNested(src NestedSource) *Nested {
 // Take returns the files not sent yet of each directory strictly below a root
 // down to path's directory, outermost first, and marks them sent. path is
 // resolved. A directory's file is the first of its names that is present,
-// whatever it links to: a link that is broken, leaves the roots it was found
-// under or is refused yields nothing, never the next name. A file that is path
-// itself is marked sent and not returned: the model reads it already. A file
-// that is left out is not marked; one that cannot be read is also logged.
+// whatever it links to: a link that is broken, leaves the root it was found
+// under, lands in an untrusted directory or is refused yields nothing, never
+// the next name. A file that is path itself is left out of this call only: the
+// model reads it already, but an edit or a partial read may not have shown it
+// whole. A file that is left out is not marked; one that cannot be read is
+// also logged.
 func (n *Nested) Take(path string) []File {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var dirs, found []string
-	for _, root := range n.src.Roots() {
-		below := false
-		for d := filepath.Dir(path); d != root && filepath.IsLocal(relTo(root, d)); d = filepath.Dir(d) {
-			dirs = append(dirs, d)
-			below = true
-		}
-		if below {
-			found = append(found, root)
+	dir := filepath.Dir(path)
+	var root string
+	for _, r := range n.src.Roots() {
+		if filepath.IsLocal(relTo(r, dir)) && (root == "" || len(r) < len(root)) {
+			root = r
 		}
 	}
-	// Every directory is an ancestor of path's, so a parent sorts before its
-	// children.
-	slices.Sort(dirs)
+	if root == "" {
+		return nil
+	}
+	var dirs []string
+	for d := dir; d != root; d = filepath.Dir(d) {
+		dirs = append(dirs, d)
+	}
+	slices.Reverse(dirs)
 	var files []File
-	for _, d := range slices.Compact(dirs) {
+	for _, d := range dirs {
 		file := pick(d, n.src.Fallbacks, isRegularOrLink)
 		if file == "" || n.sent[file] || n.src.Held(file) || n.src.Untrusted(d) {
 			continue
 		}
 		real, err := filepath.EvalSymlinks(file)
-		if err != nil {
+		if err != nil || real == path {
 			continue
 		}
-		if real == path {
-			n.sent[file] = true
-			continue
-		}
-		if !slices.ContainsFunc(found, func(root string) bool { return filepath.IsLocal(relTo(root, real)) }) || n.src.Refused(file, real) {
+		if !filepath.IsLocal(relTo(root, real)) || n.src.Untrusted(filepath.Dir(real)) || n.src.Refused(file, real) {
 			continue
 		}
 		b, err := n.src.Read(real)

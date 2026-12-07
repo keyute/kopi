@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/agent"
@@ -112,7 +113,9 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 		var loaded []string
 		appended := 0
 		for _, f := range a.nested.Take(reached) {
-			block := "\n\n" + instruction.Format(f)
+			// A block that is not UTF-8 would change in the session file's JSON, and
+			// the count with it.
+			block := strings.ToValidUTF8("\n\n"+instruction.Format(f), "\uFFFD")
 			text += block
 			appended += len(block)
 			loaded = append(loaded, f.Path)
@@ -157,7 +160,7 @@ func registration(t tool.Tool) (extension.RegisteredTool, error) {
 			if !ok {
 				return errorResult(fmt.Errorf("failed to call %s: %w", t.Name, ErrNoTurn)), nil
 			}
-			return agentTool{tool: t, gate: s.gate, nested: s.nested}.run(ctx, toolCallID, params, onUpdate), nil
+			return agentTool{tool: t, gate: s.gate}.run(ctx, toolCallID, params, onUpdate), nil
 		},
 	}}, nil
 }

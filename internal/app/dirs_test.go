@@ -1236,18 +1236,26 @@ func TestNestedInstructionsLeaveOutAFileARealReadWouldRefuse(t *testing.T) {
 	d := newDirHarness(t, Config{Trusted: true}, false)
 	start, err := trust.Canonical(d.sb.Workspace)
 	require.NoError(t, err)
-	secret := filepath.Join(d.sb.KopiHome, "secret")
+	// The protected home lies inside the trusted folder, so only the read can
+	// refuse a link to it.
+	home := filepath.Join(start, "kopi-home")
+	require.NoError(t, os.Mkdir(home, 0o700))
+	secret := filepath.Join(home, "secret")
 	require.NoError(t, os.WriteFile(secret, []byte("kopi home"), 0o600))
+	ws, err := tool.NewWorkspace(d.sb.Workspace, []string{home})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	d.c.cfg.Files = ws
 	require.NoError(t, os.WriteFile(filepath.Join(start, ".env"), []byte("denied by a rule"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(start, "shared.md"), []byte("shared"), 0o600))
-	for name, target := range map[string]string{"out": secret, "rule": "../.env", "absolute": filepath.Join(start, "shared.md"), "inside": "../shared.md"} {
+	for name, target := range map[string]string{"home": secret, "rule": "../.env", "absolute": filepath.Join(start, "shared.md"), "inside": "../shared.md"} {
 		dir := filepath.Join(start, name)
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 		require.NoError(t, os.Symlink(target, filepath.Join(dir, "AGENTS.md")))
 	}
 	nested := d.c.newNested()
 
-	for _, name := range []string{"out", "rule"} {
+	for _, name := range []string{"home", "rule"} {
 		assert.Empty(t, nested.Take(filepath.Join(start, name, "file.go")), name)
 	}
 	for _, name := range []string{"inside", "absolute"} {

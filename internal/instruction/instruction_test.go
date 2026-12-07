@@ -225,7 +225,7 @@ func TestNestedSendsEachFileOnceUntilReset(t *testing.T) {
 	assert.Equal(t, []File{{Path: a, Text: "a"}}, n.Take(target))
 }
 
-func TestNestedSkipsHeldAndTheTargetItself(t *testing.T) {
+func TestNestedSkipsHeldAndLeavesOutTheTargetItself(t *testing.T) {
 	root := resolvedTemp(t)
 	held := write(t, filepath.Join(root, "a", "AGENTS.md"), "held")
 	target := write(t, filepath.Join(root, "a", "b", "AGENTS.md"), "target")
@@ -233,8 +233,8 @@ func TestNestedSkipsHeldAndTheTargetItself(t *testing.T) {
 	n := nested([]string{root}, map[string]bool{held: true}, nil)
 
 	assert.Empty(t, n.Take(target))
-	assert.Equal(t, []File{{Path: inner, Text: "inner"}}, n.Take(filepath.Join(root, "a", "b", "c", "file.go")))
-	assert.Empty(t, n.Take(filepath.Join(root, "a", "b", "other.go")), "the target counts as sent")
+	assert.Equal(t, []File{{Path: target, Text: "target"}, {Path: inner, Text: "inner"}}, n.Take(filepath.Join(root, "a", "b", "c", "file.go")), "the target was not marked sent")
+	assert.Empty(t, n.Take(filepath.Join(root, "a", "b", "other.go")))
 }
 
 func TestNestedLoadsNothingOutsideATrustedRoot(t *testing.T) {
@@ -254,6 +254,26 @@ func TestNestedSkipsAnUntrustedDirectory(t *testing.T) {
 	n := nested([]string{root}, nil, map[string]bool{filepath.Join(root, "a"): true})
 
 	assert.Equal(t, []File{{Path: b, Text: "b"}}, n.Take(filepath.Join(root, "a", "b", "file.go")))
+}
+
+func TestNestedLeavesOutALinkIntoAnUntrustedDirectory(t *testing.T) {
+	root := resolvedTemp(t)
+	write(t, filepath.Join(root, "vendor", "AGENTS.md"), "vendor")
+	dir := filepath.Join(root, "pkg")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.Symlink(filepath.Join(root, "vendor", "AGENTS.md"), filepath.Join(dir, "AGENTS.md")))
+	n := nested([]string{root}, nil, map[string]bool{filepath.Join(root, "vendor"): true})
+
+	assert.Empty(t, n.Take(filepath.Join(dir, "file.go")))
+}
+
+func TestNestedWorksFromTheFilesystemRoot(t *testing.T) {
+	dir := resolvedTemp(t)
+	a := write(t, filepath.Join(dir, "a", "AGENTS.md"), "a")
+	n := nested([]string{string(filepath.Separator)}, nil, nil)
+	n.src.Held = func(path string) bool { return path != a }
+
+	assert.Equal(t, []File{{Path: a, Text: "a"}}, n.Take(filepath.Join(dir, "a", "file.go")))
 }
 
 func TestNestedDoesNotMarkAnUnreadableFile(t *testing.T) {
@@ -325,7 +345,7 @@ func TestNestedLeavesOutALinkToTheFileTheCallReads(t *testing.T) {
 	n := nested([]string{root}, nil, nil)
 
 	assert.Empty(t, n.Take(target))
-	assert.Empty(t, n.Take(filepath.Join(root, "a", "file.go")), "it counts as sent")
+	assert.Equal(t, []File{{Path: filepath.Join(root, "a", "AGENTS.md"), Text: "a"}}, n.Take(filepath.Join(root, "a", "file.go")), "the call that read it did not mark it sent")
 }
 
 func TestNestedChoosesTheNameThatIsPresentWhateverALinkPointsTo(t *testing.T) {

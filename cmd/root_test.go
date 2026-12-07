@@ -2246,6 +2246,36 @@ func TestRootPrintTrustLoadsInstructionFilesOfAnUndecidedFolder(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(e.kopiHome, "trust.json"))
 }
 
+func TestRootPrintTrustSendsNestedInstructionFilesOfAnUndecidedFolder(t *testing.T) {
+	for _, trust := range []bool{true, false} {
+		t.Run(fmt.Sprintf("trust=%t", trust), func(t *testing.T) {
+			e := newTestEnv(t)
+			file := filepath.Join(e.workspace, "sub", "file.go")
+			e.writeFile(t, file, "package sub\n")
+			e.writeFile(t, filepath.Join(e.workspace, "sub", "AGENTS.md"), "nested rule 4d2a")
+			var calls atomic.Int32
+			server := newMockProvider(t, func(w http.ResponseWriter) {
+				if calls.Add(1) == 1 {
+					streamReads(w, file)
+					return
+				}
+				streamText(w, "done")
+			})
+			e.writeMockModels(t, server.URL)
+			args := []string{"--model", mockModel, "-p", "hi"}
+			if trust {
+				args = append(args, "--trust")
+			}
+
+			_, _, err := execute(t, "", args...)
+
+			require.NoError(t, err)
+			server.next(t)
+			assert.Equal(t, trust, strings.Contains(fmt.Sprint(server.next(t).body["messages"]), "nested rule 4d2a"))
+		})
+	}
+}
+
 func TestRootPrintTrustFailsOnASavedUntrustedFolder(t *testing.T) {
 	for _, tt := range []struct {
 		name         string

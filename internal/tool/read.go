@@ -89,20 +89,12 @@ func NewRead(ws *Workspace) Tool {
 			if err := ctx.Err(); err != nil {
 				return Result{}, err
 			}
-			ws := ws.in(args.FilePath)
-			dest, err := ws.prepare(args.FilePath)
+			dest, f, err := ws.openRead(args.FilePath)
 			if err != nil {
 				return Result{}, err
 			}
-			defer func() { dest.parent.Close() }()
-			f, err := dest.open()
-			if err != nil {
-				return Result{}, err
-			}
+			defer dest.parent.Close()
 			defer f.Close()
-			if err := ws.checkRead(dest, f, args.FilePath); err != nil {
-				return Result{}, err
-			}
 			if _, err := admit(dest.target); err != nil {
 				return Result{}, err
 			}

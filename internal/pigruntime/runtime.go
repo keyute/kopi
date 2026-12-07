@@ -333,7 +333,7 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 	// active (PiG v0.9.0 coding/session_loadout.go ExtensionToolStartsActive;
 	// recheck on a bump).
 	sess.SetActiveToolsByName(names)
-	s := &Session{inner: sess, own: own, gate: gate, nested: o.Nested, parts: slices.Clone(o.SystemPrompt)}
+	s := &Session{inner: sess, own: own, gate: gate, parts: slices.Clone(o.SystemPrompt)}
 	if o.Parent == nil {
 		s.joining = &r.joining
 	}
@@ -409,7 +409,7 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 		s.recallAfterCompaction(o.Recall)
 	}
 	if o.Nested != nil {
-		s.forgetNestedAfterCompaction()
+		s.forgetNestedAfterCompaction(o.Nested)
 	}
 	s.asked = level
 	return s, nil
