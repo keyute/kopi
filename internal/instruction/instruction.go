@@ -137,12 +137,15 @@ func (n *Nested) Take(path string) []File {
 		if file == "" || n.sent[file] || n.src.Held(file) || n.src.Untrusted(d) {
 			continue
 		}
-		if file == path {
+		real, err := filepath.EvalSymlinks(file)
+		if err != nil {
+			continue
+		}
+		if real == path {
 			n.sent[file] = true
 			continue
 		}
-		real, err := filepath.EvalSymlinks(file)
-		if err != nil || !slices.ContainsFunc(found, func(root string) bool { return filepath.IsLocal(relTo(root, real)) }) || n.src.Refused(file, real) {
+		if !slices.ContainsFunc(found, func(root string) bool { return filepath.IsLocal(relTo(root, real)) }) || n.src.Refused(file, real) {
 			continue
 		}
 		b, err := n.src.Read(real)

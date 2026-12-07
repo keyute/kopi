@@ -318,6 +318,16 @@ func TestNestedLoadsAFileThatLinksInsideItsRoot(t *testing.T) {
 	assert.Equal(t, []string{filepath.Join(root, "shared", "rules.md")}, read, "the resolved path that was judged is the one read")
 }
 
+func TestNestedLeavesOutALinkToTheFileTheCallReads(t *testing.T) {
+	root := resolvedTemp(t)
+	target := write(t, filepath.Join(root, "a", "CLAUDE.md"), "a")
+	require.NoError(t, os.Symlink("CLAUDE.md", filepath.Join(root, "a", "AGENTS.md")))
+	n := nested([]string{root}, nil, nil)
+
+	assert.Empty(t, n.Take(target))
+	assert.Empty(t, n.Take(filepath.Join(root, "a", "file.go")), "it counts as sent")
+}
+
 func TestNestedChoosesTheNameThatIsPresentWhateverALinkPointsTo(t *testing.T) {
 	root, outside := resolvedTemp(t), resolvedTemp(t)
 	existing := write(t, filepath.Join(outside, "exists"), "exists")
