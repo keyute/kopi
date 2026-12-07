@@ -108,7 +108,7 @@ Unix sockets (ssh-agent, Docker) stay blocked. On Linux so do VM sockets, Unix d
 - With `sandbox.allowLocalBinding`, a command reaches services on every address of this machine (LAN, VPN and VM bridge addresses too), not only loopback. Addresses of other machines stay refused.
 - With `sandbox.allowLocalBinding`, a server a command starts on `0.0.0.0` or on a network address accepts connections from other machines, as far as the firewall lets them in.
 - With `sandbox.allowLocalBinding`, a command reaches every service listening on this machine, other commands' proxy ports and any forwarding proxy you run there included, which gets it past `sandbox.allowDomains`.
-- Without `sandbox.allowLocalBinding`, a command cannot listen on a port or reach a server it started itself.
+- Without `sandbox.allowLocalBinding`, a command cannot reach a server it started itself.
 - Without `sandbox.allowLocalBinding`, a command can connect to the proxy's port number on any address of this machine, so a service listening on that number on another address is reachable.
 - Any local process can use a running command's proxy port. A process a command leaves running keeps access to that port number and reaches whatever listens there later.
 - With `sandbox.allowDomains` or `sandbox.network`, a command also reaches the system services that commands with network access get: the keychain, trust, directory and network-configuration services, system control sockets and the routing table.
@@ -138,8 +138,9 @@ While a sandboxed command runs, an empty file or directory can appear for each d
 ### macOS and Linux
 
 - Sandboxed commands inherit Kopi's environment, including provider API keys, and can read any file outside Kopi's home and `sandbox.denyRead`.
-- With `sandbox.network` true, or for `sandbox.allowDomains` hosts, commands reach the network without asking, in plan mode too.
+- With `sandbox.network` or `sandbox.allowLocalBinding` true, or for `sandbox.allowDomains` hosts, commands reach the network those settings allow without asking, in plan mode too.
 - Programs that ignore the proxy variables cannot use Kopi's proxy under `sandbox.allowDomains`. Node's built-in `fetch` needs `NODE_USE_ENV_PROXY=1`.
+- The proxy takes HTTP and `CONNECT`, not SOCKS: `ssh` and git over ssh fail unless set up to use it. A host listed without a port is reachable on any port, with any protocol.
 - Kopi does not inspect TLS, so a listed host that fronts other sites relays to them.
 - Listed hosts receive whatever a command sends, including inherited provider API keys.
 - Behind a mandatory outbound proxy, listed hosts are unreachable.
@@ -160,15 +161,6 @@ While a sandboxed command runs, an empty file or directory can appear for each d
 - In execute mode, commands can write anything else in the start directory or an added one, so starting Kopi in a directory holding files other programs run, such as the home directory, lets commands change them.
 - Plan mode's read-only workspace ([modes](tools.md#modes)) holds only for sandboxed commands:
   - A command that runs outside the sandbox after approval, an allow rule or the classifier's review can write anywhere you can. The classifier is told the mode and its [plan-mode rule](permissions.md#classifier-rules).
-  - Commands can still write `/tmp`, the temp directory and `sandbox.allowWrite` paths outside it, and use the network where allowed.
+  - Commands can still write `/tmp`, the temp directory and `sandbox.allowWrite` paths outside it.
   - `kopi -p` runs sandboxed `Bash` without asking in plan mode.
   - Commands started in execute mode, background tasks and processes they leave running included, keep their access after a switch to plan mode.
-
-## Not implemented
-
-- Approving an unlisted host while a command runs.
-- SOCKS5 (so `ssh`, git over ssh and other non-HTTP protocols cannot pass the proxy).
-- TLS inspection and rules by URL path.
-- Proxy authentication.
-- Sending the proxy's traffic through another proxy.
-- Allowing chosen Unix sockets.

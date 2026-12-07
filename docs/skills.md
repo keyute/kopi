@@ -35,11 +35,4 @@
 - Sandboxed `Bash` cannot read `$KOPI_HOME/skills`, so scripts bundled there do not run; those in `~/.agents/skills` and project skills do.
 - The model can write a trusted folder's `.agents/skills`, like its instruction files.
 - A top-level `.md` file with a description in a skills directory loads as a skill, and nothing below a directory with a `SKILL.md` is searched.
-
-## Not implemented
-
-- Turning off one skill.
-- A skill menu for a `/` typed mid-prompt.
-- Reloading skills during a run.
-- `allowed-tools` and other frontmatter fields.
-- Argument placeholders.
+- Frontmatter fields other than the ones above, `allowed-tools` included, are ignored.

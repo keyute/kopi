@@ -59,6 +59,7 @@ Report file paths and line numbers.
 - `No` without a reason stops that subagent only; Esc on its dialog answers that way.
 - `Yes, allow all edits this session` covers the main agent and its subagents.
 - In print mode a call that would ask is [denied](usage.md#print-mode).
+- A bare `Agent` in `deny` removes the subagent tools.
 
 ## What you see
 

@@ -306,6 +306,6 @@ Defaults: left `workflow › $description`, `$phase`; right `$bar  $progress`, `
   - `auto` sends OSC 9 when `TERM_PROGRAM` is `ghostty`, `iTerm.app`, `WarpTerminal` or `WezTerm`, or `TERM` is `xterm-kitty` or `xterm-ghostty`; the bell otherwise, including under tmux.
 - Any other value stops Kopi at start.
 
-## Not implemented
+## Limitations
 
-- A project `config.json`.
+- There is no project `config.json`; only the one in Kopi's home is read.

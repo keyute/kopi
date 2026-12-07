@@ -39,12 +39,15 @@ The root command takes these flags:
 
 ## Print mode
 
-Print mode is the fullscreen interface with no one at the terminal and one prompt to run. Tools, rules, the sandbox, subagents, workflows and MCP servers are the same; what differs falls in four kinds.
+Print mode is the fullscreen interface with no one at the terminal and one prompt to run. Tools, rules, the sandbox, subagents, workflows and MCP servers are the same.
 
-- Answers: nothing waits for you. A call that would ask is denied, a tool that only asks (`AskUserQuestion`, `ExitPlanMode`) is not offered, an undecided folder stays untrusted unless `--trust` is passed, and a missing credential fails the start. The [classifier](permissions.md#classifier), where enabled, still answers.
-- Typed input: the prompt is the text you give, sent as written. No command, `!` line, `/btw`, `ultracode` or `ultrathink` in it has an effect; set the mode, effort, directories and rules with `mode`, `effort` or `--effort`, `--add-dir` and `--allowed-tools`, which a typed command would otherwise set. A [skill](skills.md) it names is loaded.
-- The screen: no status line, title, drawn diagrams or log file.
-- The run: it waits for the [MCP servers](mcp.md#startup) before the prompt (at most 10 seconds), and ends once the turn has ended and no subagent or workflow it started still runs. A background command does not hold the run: its end starts no turn, and one still running is stopped.
+- A call that would ask is denied, including one an ask rule matches and one the [classifier](permissions.md#classifier) leaves to you. The classifier, where enabled, still answers.
+- `AskUserQuestion` and `ExitPlanMode`, which only ask, are not offered.
+- An undecided folder stays untrusted unless `--trust` is passed, and a missing credential fails the start.
+- The prompt is the text you give, sent as written. No command, `!` line, `/btw`, `ultracode` or `ultrathink` in it has an effect; set the mode, effort, directories and rules with `mode`, `effort` or `--effort`, `--add-dir` and `--allowed-tools`. A [skill](skills.md) it names is loaded.
+- There is no status line, title, drawn diagram or log file.
+- It waits for the [MCP servers](mcp.md#startup) before the prompt (at most 10 seconds).
+- It ends once the turn has ended and no subagent or workflow it started still runs. A background command does not hold the run: its end starts no turn, and one still running is stopped.
 
 ## Commands
 
@@ -192,7 +195,7 @@ A turn ends with `κ Brewed for 41s`, `κ Interrupted after 12s` or `κ Failed a
 
 ## Transcript
 
-Each tool call is a row, named by the tool while it runs, waits for approval or did not succeed, and by a past-tense verb (`Ran go test ./...`) once it succeeded, with a `↳` summary line. Paths are relative to the start directory; the plan file shows as `plan`, a saved output file as `output <name>`.
+Each tool call is a row with a `↳` summary line. Paths are relative to the start directory; the plan file shows as `plan`, a saved output file as `output <name>`.
 
 ```text
 • Ran go test ./...
@@ -203,15 +206,10 @@ Each tool call is a row, named by the tool while it runs, waits for approval or 
   ↳ 50 lines
 ```
 
-- Calls form a group (`Read 3 files, ran 2 commands`) from the second call once one has succeeded; click it or press Ctrl+O to list them. A group lists its calls in the order they started, running ones included, and stays open while one runs. A call that does not succeed leaves the group as a row of its own.
-- A call that has run for 2 seconds shows `↳ running 12s`, counted from when it began to run, after any approval; a foreground `Bash` call in the main view adds `· ctrl+b to background`. A call waiting for your approval shows `↳ waiting for approval`, and one the classifier is reviewing `↳ under review`, each once the wait has lasted 2 seconds. In a group the same text ends the call's line.
+- Several calls fold into a group (`Read 3 files, ran 2 commands`); click it or press Ctrl+O to list them.
+- A call that has run for 2 seconds shows `↳ running 12s`; a foreground `Bash` call in the main view adds `· ctrl+b to background`. A call waiting for your approval shows `↳ waiting for approval`, and one the classifier is reviewing `↳ under review`, each once the wait has lasted 2 seconds.
 - A running `Bash` also shows its newest 5 rows of output under that line, with `… N earlier lines` above when there are more; `N` counts lines within the newest 15000 bytes of output. When the command succeeds the row is as below and shows no output until opened.
-- A group counts a file, agent, shell or workflow once however many calls touched it; commands, searches and launches count each call, and commands outside the [sandbox](sandbox.md#outside-the-sandbox) are counted (`ran 9 commands (1 unsandboxed)`). A succeeded command's own row ends `· unsandboxed`.
-- A [command of yours](#your-own-commands), an answered question and a plan decision (`↳ approved`, `↳ revision requested`, `↳ dismissed`) never join a group; the last two show your answer under them.
-- Rows for background work name the agent, command or workflow, not a task id, unless the row is running, awaiting approval, failed or denied.
-- A row says what happened when the usual verb would be untrue: `Moved go test ./... to background` (a timeout adds `↳ after 2m`), a `TaskStop` on a finished task (`↳ already completed (exit code 0)`), a `WebFetch` that only got a redirect (`↳ redirected`).
-- A background command's end is a row: `• shell finished · npm run dev · 12s`, or `failed`, `stopped`.
-- A `SendMessage` row ends `↳ queued`, `↳ continued` (it restarted an ended subagent) or `↳ ended` (the report is pending; not delivered).
+- A succeeded command run outside the [sandbox](sandbox.md#outside-the-sandbox) ends its row `· unsandboxed`.
 
 A call that did not succeed is one of:
 
@@ -234,7 +232,6 @@ The bullet is green for success, yellow for a call you or a rule refused, interr
   - An end row: the final reply; a failed one shows its reason on the `↳` line.
   - A shell's end row: the last output lines sent to the model.
   - A plan decision: the plan as presented.
-- Feedback on a plan sent back or dismissed, and on a dismissed question, shows under the row.
 
 In a reply:
 
@@ -331,14 +328,9 @@ Focus comes from the terminal's focus reports; a terminal that sends none counts
 - A short terminal gives its rows out in order: with a dialog open, to the dialog, then the working row and queued input; otherwise to the input's text, the status line, the input's frame, the working row, the menu, queued input and the agent and workflow rows. The transcript gets what is left.
 - A dialog short of rows gives up its body before its options, so in a terminal of a few rows an approval can offer its choices without showing what it asks about.
 
-## Not implemented
+## Limitations
 
-- `/usage` in print mode, and a `kopi usage` subcommand.
-- In `/usage`: a per-model split of tokens into input, output and cache, the context by item (each instruction file, MCP server, skill or subagent), a subagent's context, compactions and time, and wall-clock duration.
+- An added directory supplies no skills, `.mcp.json` or `@` completion, and the status line's branch, changes and directory segments stay the start directory's.
+- A `cd` in one of [your commands](#your-own-commands) does not reach the next, and your shell's aliases and functions are not loaded.
+- A restart drops added directories, though the resumed conversation still mentions them: pass `--add-dir` again.
 - After a resume, `/usage` keeps only the main session's earlier usage.
-- Keeping the prompt cache warm, a progress percentage, and a status record per workflow agent.
-- Naming a session by hand, a title that follows the topic, and titles in the resume list.
-- A `cd` that outlasts one of your commands, completing from earlier commands, and your shell's aliases and functions.
-- Starting a `!` command in the background, keeping its output from the agent, and self-update.
-- Restoring added directories after a restart: pass `--add-dir` again. The resumed conversation still mentions the directory.
-- From an added directory: skills, `.mcp.json`, `@` completion, and the status line's branch, changes and directory segments, which stay the start directory's.

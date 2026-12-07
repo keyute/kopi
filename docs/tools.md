@@ -88,7 +88,7 @@
 | Size of a file | 64 MiB; past that the notice says `first <n> bytes of output` and the end is only in the result |
 | Age | files older than a week are removed at start |
 
-- `Read` (with `offset` and `limit`) and `Grep` (when `path` names the file) reach the session's own files, one at a time, read only. `Write`, `Edit` and the rest of Kopi's home, the `outputs/` folder included, stay refused.
+- `Read` (with `offset` and `limit`) and `Grep` (when `path` names the file) reach the session's own files, one at a time, read only, in both modes and without asking by default; rules apply as to any `Read`. `Write`, `Edit` and the rest of Kopi's home, the `outputs/` folder included, stay refused.
 - The root session, its [subagents](subagents.md) and [workflow agents](workflows.md#workflow-agents) share one folder. A resumed session keeps its folder.
 
 ## Background tasks
@@ -133,21 +133,16 @@
 
 | Where | Key | Action |
 |---|---|---|
-| Options | Up, Down | Move; Down from the last option focuses the `Type something.` row |
 | Options | a number | Single-select: choose that option and go on. Multi-select: toggle it. The `Type something.` number focuses its field |
 | Options | Space | Toggle the focused option (multi-select) |
-| Options | Enter | Single-select: choose the focused option and go on. Multi-select: go on |
 | Options | Tab | Open a note on the focused option |
 | Options | Left, Right | Previous or next question; Right from the last opens the review |
 | `Type something.` | Enter | Answer with the typed text and go on; blank text asks you to answer unless a multi-select question already has an option chosen, which goes on |
-| `Type something.` | Up on the first row | Back to the options |
 | `Type something.` | Left, Right | Switch questions while the field is empty, else move the cursor |
 | Note | Enter or Tab | Save the note; a blank note removes it |
 | Note | Esc or Ctrl+C | Discard the edit and close the note; the questions stay open |
 | Review | Enter | Submit; with a gap, jump to the first unanswered question |
-| Review | Left | Back to the last question |
-| Any | PgUp, PgDn | Scroll a cut preview or review, in a note too (the mouse wheel over the dialog does too); they do not move the cursor in a text field |
-| Any | Esc | Dismiss the questions (in a note, close the note) |
+| Any | Esc | Dismiss the questions and stop the turn (in a note, close the note) |
 
 ## ExitPlanMode
 
@@ -165,16 +160,12 @@
 
 | Where | Key | Action |
 | --- | --- | --- |
-| Options | Up, Down | Move between `Yes` and `No` |
-| Options | Enter | Choose the focused option |
 | Options | 1 | Approve at once |
 | Options | 2 | Move to `No` to type the feedback |
 | `No` | Enter | Send the typed feedback; blank dismisses the plan and stops the turn |
-| `No` | Up on the first row | Back to `Yes` |
 | `No` | `newline`, `paste` and terminal paste | Start a line, insert clipboard or pasted text; digits are text |
 | Any | `edit-plan` (default Ctrl+G) | Open the plan file in your editor |
 | Any | Esc | Dismiss the plan and stop the turn |
-| Any | PgUp, PgDn | Scroll the transcript |
 
 ## WebFetch
 
@@ -188,7 +179,7 @@
 | Page text sent to the model | up to 100,000 characters, from the optional `offset` (default 0) |
 | Redirects followed | 5, on the same host (`www.` and http to https count as the same) |
 
-- HTML becomes markdown from its main content. Text, JSON and XML pass through. Other content types are refused.
+- HTML becomes markdown from its main content. Text, JSON and XML pass through. Other content types, PDFs and images included, are refused.
 - Pages are fetched without JavaScript or a cache.
 - When more remains, the result says so and gives the `offset` to continue from.
 - A redirect to another host is returned for the model to fetch anew.
@@ -223,15 +214,3 @@
 - Outside the Linux sandbox, a process a command leaves running (`cmd &`) can outlive the call and its task, and a running command keeps running if Kopi is killed. In the Linux sandbox everything a command started ends with it or with Kopi.
 - Background tasks live in memory and do not survive a restart; a command's [saved output](#saved-output) stays on disk for a week.
 - A saved output that is one long line stays mostly unreachable, as `Read` cuts lines at 2000 characters. One with a NUL in its first 8 KiB is refused as binary. The file holds raw bytes; the inline text has invalid UTF-8 replaced.
-
-## Not implemented
-
-- Live output for tools other than `Bash`, and MCP servers' progress messages.
-- Thinking shown while it streams, and a row while the model is still writing a call.
-- An exact line count past 15000 bytes of running output.
-- Holding a selection in the rows below the transcript.
-- Scrolling a dialog by dragging a selection to its edge.
-- Domain rules for `WebFetch`; domain filters, citation markers and other backends for `WebSearch` (an MCP server can provide one); PDF and image pages.
-- Typed questions for `AskUserQuestion` (yes/no, text only, number), questions in print mode, and MCP elicitation.
-- Clearing the context when a plan is approved, `/plan <task>`, a tool that lets the model enter plan mode, and plan approval in print mode.
-- `Glob` and `LS` on saved output, and searching the `outputs/` folder as a whole.

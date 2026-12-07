@@ -26,7 +26,8 @@ func (w *Workspace) CanAdd(dir string) error {
 	return w.canAdd(dir)
 }
 
-// Dir is a directory under its two names.
+// Dir is a directory under its two names. An added directory is resolved once;
+// the rules, the sandbox, trust and the model text take both names from here.
 type Dir struct {
 	Given string // absolute, as it was spelled
 	Real  string // canonical: symlinks resolved, names as on disk

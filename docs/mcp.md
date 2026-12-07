@@ -68,11 +68,4 @@
 
 - MCP servers run outside the [sandbox](sandbox.md), with your permissions and Kopi's environment, including provider API keys.
 - An MCP tool an allow rule covers can change `.mcp.json` and `.git` files without asking, as MCP rules take no path.
-
-## Not implemented
-
-- OAuth for remote servers.
-- The SSE transport.
-- Resources and prompts.
-- `tools/list_changed`.
-- Sandboxing servers or giving them a restricted environment.
+- Remote servers cannot sign in with OAuth, and the `sse` transport is not supported.

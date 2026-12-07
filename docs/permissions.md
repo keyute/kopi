@@ -31,8 +31,8 @@ Permission rules in `config.json` allow, ask about or deny calls:
 
 ### Precedence
 
-- The session's [plan file](tools.md#exitplanmode) is the one Kopi-home file `Read`, `Write` and `Edit` reach, in both modes, without asking by default. Deny and ask rules apply to it first; plan mode's refusal of `Write` and `Edit` does not.
-- The session's [saved output](tools.md#saved-output) files are the other Kopi-home files `Read` and `Grep` reach, one at a time, in both modes, without asking by default. Rules apply as to any `Read`. `Write` and `Edit` refuse them.
+- The session's [plan file](tools.md#exitplanmode) is reachable without asking by default; deny and ask rules still apply to it first, and plan mode's refusal of `Write` and `Edit` does not.
+- The session's [saved output](tools.md#saved-output) files are reachable by `Read` and `Grep` without asking by default; deny and ask rules still apply as to any `Read`.
 - Plan mode refuses `Write`, `Edit` and MCP tools not marked read-only, before any rule. It never refuses `Bash`: rules and approval apply to it the same in both modes.
 - Deny beats ask, and ask beats allow.
 - With no rule matching:
@@ -117,15 +117,7 @@ The fullscreen interface asks before a call that needs approval.
 - Allowing all edits never overrides a deny or ask rule, never covers `Bash`, and lasts until the session ends.
 - When the [classifier](#classifier) left a call to you, the dialog shows why (`the classifier would deny this: <reason>` or `the classifier could not decide`, with `: <reason>` when it gave one) and omits `Yes, allow all edits this session`.
 - Interrupting during a review stops it without asking.
-- [Print mode](usage.md#print-mode) cannot ask, so it denies a call that would ask, including one an ask rule matches and one the classifier leaves to you. A call no rule matched, or the classifier could not decide, is refused with a hint to add an allow rule, such as `--allowed-tools Bash`, except for a `Bash` call that sets `unsandboxed`.
-
-## Subagents
-
-A [subagent](subagents.md#permissions)'s calls follow the main agent's rules, confinement and sandbox. A bare `Agent` in `deny` removes the subagent tools.
-
-## Workflows
-
-A [workflow](workflows.md#permissions-and-approvals) agent's calls follow the main agent's rules, confinement and sandbox. A bare `Workflow` or `*` in `allow` makes the tool callable from the start of the session, without the `ultracode` word and in `kopi -p`; a bare `Workflow` in `deny` removes the tool and wins over `allow`. A bare `StructuredOutput` deny makes an `agent()` with a `schema` reject at once.
+- In [print mode](usage.md#print-mode) a call that would ask because no rule matched, or the classifier could not decide, is refused with a hint to add an allow rule, such as `--allowed-tools Bash`, except for a `Bash` call that sets `unsandboxed`.
 
 ## Classifier
 
@@ -205,14 +197,7 @@ Only your own prompts count as what you asked for, never a prompt one agent give
   - in sandbox paths, at start on macOS and before each command on Linux
 - A call waiting for your answer when a directory is added is judged by the earlier rules.
 - A file call waiting when its directory is removed with [`/remove-dir`](usage.md#commands) is refused when it runs (`path is outside the workspace`), unless the path lies in the start directory or another added directory.
+- An approval answers one call: Kopi saves nothing to allow it later, except `Yes, allow all edits this session` for the session. Add an allow rule to keep one.
 - A preview needs 3 or more rows to scroll; on a shorter screen the rest is unreachable.
 - With `classifier.enabled`, the classifier can be wrong either way.
 - A classifier review can hold the turn for up to a minute.
-
-## Not implemented
-
-- Saved approvals.
-- A `/permissions` command.
-- Approving a call the classifier denied after the fact.
-- Review of sandboxed `Bash` commands.
-- A separate figure for classifier requests (their cost is in `total`).

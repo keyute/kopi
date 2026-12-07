@@ -75,11 +75,5 @@
 - PiG's built-in providers use ambient credentials: environment API keys, Google application-default credentials, and the AWS profile and credential chain.
 - `runtime/models.json` is trusted configuration: its `apiKey` can run a shell command.
 - Requests to a provider identify as PiG, not Kopi. Kopi's own requests (titles, `WebFetch`, `WebSearch`, the approval classifier, `/btw`) carry no PiG identification.
+- There is no `/compact`: compaction runs on its own, see [models](#models).
 - Codex and xAI name windows by length; one that is not five hours, a week or a month has no segment. Naming a window the provider lacks still makes Kopi call it.
-
-## Not implemented
-
-- Plan limits for `anthropic` (extra usage has no figure; read `cost` and `total`), `openai`, `meta`, and a subagent's or workflow agent's provider.
-- Kimi's `limits[]` and `usage` counts: only `usages` ratios are read, so a plan whose ratios read 0 shows 0%.
-- On-demand plan-limit reads, a model-list refresh command, and a key for the four-hour window.
-- A compaction setting apart from the context window, `/compact`, a shown summary, mode- or plan-dependent compaction, and restored read files or loaded skills.

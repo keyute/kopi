@@ -54,7 +54,3 @@ A folder added with [`/add-dir` or `--add-dir`](usage.md#commands) follows the s
 ## Limitations
 
 - A `.mcp.json` changed outside Kopi, such as by `git pull` or an editor, starts its servers without asking again.
-
-## Not implemented
-
-- A command or flag to save or change a folder's trust.
