@@ -971,7 +971,7 @@ func TestHistoryRestoresLoadedInstructionsAndCutsThemFromTheOutput(t *testing.T)
 	}{
 		{"cut", stored("1\tline\n"+appended, details, false), event.ToolEnd{CallID: "c", Name: "Read", Output: "1\tline\n", Loaded: []string{"/w/AGENTS.md"}}},
 		{"longer than the output", stored("short", details, false), event.ToolEnd{CallID: "c", Name: "Read", Output: "short"}},
-		{"a failed call", stored("boom", details, true), event.ToolEnd{CallID: "c", Name: "Read", Output: "boom", IsError: true}},
+		{"a failed call", stored("boom"+appended, details, true), event.ToolEnd{CallID: "c", Name: "Read", Output: "boom" + appended, IsError: true}},
 		{"no marker", stored("plain", nil, false), event.ToolEnd{CallID: "c", Name: "Read", Output: "plain"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

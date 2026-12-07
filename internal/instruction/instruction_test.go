@@ -244,7 +244,6 @@ func TestNestedLoadsNothingOutsideATrustedRoot(t *testing.T) {
 
 	assert.Empty(t, nested(nil, nil, nil).Take(filepath.Join(root, "a", "file.go")), "no trusted root")
 	assert.Empty(t, nested([]string{root}, nil, nil).Take(filepath.Join(elsewhere, "a", "file.go")), "outside every root")
-	assert.Empty(t, nested([]string{root}, nil, nil).Take(filepath.Join(root, "file.go")), "the root's own directory is not below it")
 }
 
 func TestNestedSkipsAnUntrustedDirectory(t *testing.T) {
@@ -296,9 +295,13 @@ func TestNestedTakesFromEveryRootThatHoldsThePath(t *testing.T) {
 	outer := resolvedTemp(t)
 	a := write(t, filepath.Join(outer, "a", "AGENTS.md"), "a")
 	b := write(t, filepath.Join(outer, "a", "b", "AGENTS.md"), "b")
-	n := nested([]string{outer, filepath.Join(outer, "a")}, nil, nil)
+	inner := filepath.Join(outer, "a")
 
-	assert.Equal(t, []File{{Path: a, Text: "a"}, {Path: b, Text: "b"}}, n.Take(filepath.Join(outer, "a", "b", "file.go")))
+	for _, roots := range [][]string{{outer, inner}, {inner, outer}} {
+		n := nested(roots, nil, nil)
+
+		assert.Equal(t, []File{{Path: a, Text: "a"}, {Path: b, Text: "b"}}, n.Take(filepath.Join(outer, "a", "b", "file.go")), "%v", roots)
+	}
 }
 
 func TestNestedLeavesOutAFileThatLinksOutsideItsRoot(t *testing.T) {

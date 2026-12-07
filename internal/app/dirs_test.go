@@ -1158,6 +1158,17 @@ func TestNestedInstructionsSkipADirectorySavedAsUntrusted(t *testing.T) {
 	assert.Equal(t, []instruction.File{{Path: inner, Text: "nested rule"}}, nested.Take(innerFile), "the closest decision wins")
 }
 
+func TestNestedInstructionsSkipEverythingWhenTheTrustFileCannotBeRead(t *testing.T) {
+	d := newDirHarness(t, Config{Trusted: true}, false)
+	start, err := trust.Canonical(d.sb.Workspace)
+	require.NoError(t, err)
+	_, file := writeNested(t, start, "a")
+	require.NoError(t, os.MkdirAll(filepath.Dir(d.c.cfg.TrustFile), 0o700))
+	require.NoError(t, os.WriteFile(d.c.cfg.TrustFile, []byte("not json"), 0o600))
+
+	assert.Empty(t, d.c.newNested().Take(file))
+}
+
 func TestNestedInstructionsOfAnAddedDirectoryFollowItsTrust(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -1222,6 +1233,7 @@ func TestMainSessionIsSentNestedInstructionsOnceAndAgainInANewSession(t *testing
 	read := pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "Read", ID: "r", Args: map[string]any{"file_path": file}})
 	text := "Instructions from " + rule + ":\nnested rule"
 	requests := make(chan pigruntimetest.Request, 1)
+	ends := subscribeTo[event.ToolEnd](d.c)
 	ask := func() []string {
 		d.faux.SetResponses([]ai.FauxResponseStep{read, pigruntimetest.Capture(t, requests, "done")})
 		w, err := d.c.Submit(t.Context(), Main, "look")
@@ -1233,6 +1245,7 @@ func TestMainSessionIsSentNestedInstructionsOnceAndAgainInANewSession(t *testing
 	first := ask()
 	require.Len(t, first, 1)
 	assert.Contains(t, first[0], text)
+	assert.Equal(t, []string{filepath.Join("pkg", "AGENTS.md")}, receiveEvent(t, ends).Loaded, "the row shows the path from the start directory")
 	second := ask()
 	require.Len(t, second, 2)
 	assert.NotContains(t, second[1], text, "sent once in the session")
