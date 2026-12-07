@@ -2247,15 +2247,39 @@ func TestRootPrintTrustLoadsInstructionFilesOfAnUndecidedFolder(t *testing.T) {
 }
 
 func TestRootPrintTrustFailsOnASavedUntrustedFolder(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		instructions bool
+	}{
+		{"with instruction files", true},
+		{"with nothing to gate", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			if tt.instructions {
+				e.writeFile(t, filepath.Join(e.workspace, "AGENTS.md"), "project rule 8e07")
+			}
+			e.writeTrust(t, e.workspace, "untrusted")
+
+			_, _, err := execute(t, "", "--model", mockModel, "-p", "--trust", "hi")
+
+			require.ErrorIs(t, err, app.ErrSavedUntrusted)
+			assert.ErrorContains(t, err, "failed to use --trust: ")
+			assert.ErrorContains(t, err, " is saved as not trusted")
+		})
+	}
+}
+
+func TestRootPrintInAnUndecidedFolderWithNothingToSkipIsQuiet(t *testing.T) {
 	e := newTestEnv(t)
-	e.writeFile(t, filepath.Join(e.workspace, "AGENTS.md"), "project rule 8e07")
-	e.writeTrust(t, e.workspace, "untrusted")
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
+	e.writeMockModels(t, server.URL)
 
-	_, _, err := execute(t, "", "--model", mockModel, "-p", "--trust", "hi")
+	_, stderr, err := execute(t, "", "--model", mockModel, "-p", "hi")
 
-	require.ErrorIs(t, err, app.ErrSavedUntrusted)
-	assert.ErrorContains(t, err, "failed to use --trust: ")
-	assert.ErrorContains(t, err, " is saved as not trusted")
+	require.NoError(t, err)
+	assert.NotContains(t, stderr, "not trusted")
+	assert.NoFileExists(t, filepath.Join(e.kopiHome, "trust.json"))
 }
 
 func TestRootPrintTrustLeavesAnAddedFolderToItsSavedDecision(t *testing.T) {

@@ -19,7 +19,6 @@ A successful `Read`, `Edit` or `Write` in a trusted folder also sends the instru
 - They follow the call's result, in the same wording as the other instruction files.
 - A file the system prompt or an added directory already holds, the file the call itself reads or writes, and any directory whose closest saved decision is `untrusted` are left out.
 - A directory's file is the first of its names that is present. It is not sent when it links outside its trusted folder, is broken, or when a `Read` of it would be refused or asked about: a [deny or ask rule](permissions.md) covers it, or it is in Kopi's home. The next name is not tried.
-- A folder with no `.mcp.json`, no instruction file down from `.git` and no skills is never asked about: only a saved decision or `--trust` trusts it. An undecided or untrusted folder sends none.
 - Each session, a [subagent](subagents.md) and a [workflow](workflows.md) agent included, is sent a file once. A compaction that succeeds makes them due again at the next touch; a new session, or any resumed one, starts with none sent.
 - A subagent with `instructions: false` is sent none.
 
@@ -31,7 +30,7 @@ Trust gates three things a folder can add:
 - project instruction files ([above](#project-instruction-files))
 - project skills ([skills](skills.md))
 
-The fullscreen interface asks before the session opens when you have not decided about the folder and it has any of them (for servers, the start directory's `.mcp.json`). The dialog lists them, with these answers:
+The fullscreen interface asks before the session opens when you have not decided about the folder, even when it has none of them. The dialog lists the ones it has at start (for servers, the start directory's `.mcp.json`) and says that trusting also covers the instruction files in its subfolders and anything the folder adds later, with these answers:
 
 - `Yes, trust this folder`
 - `Yes, trust the parent folder` (not offered when the parent is the root or your home directory)
@@ -40,12 +39,11 @@ The fullscreen interface asks before the session opens when you have not decided
 When the lists do not fit, `page-up` and `page-down` scroll them with the answers in view. With one row left for them only a count of hidden lines shows; with none they are left out.
 
 - An answer is saved in `trust.json` and covers the folders below it; the closest saved folder decides.
-- In your home directory or the root the answer holds for this run only.
+- In your home directory or the root the answer holds for this run only, so each start there asks, and the dialog says so.
 - Cancelling saves nothing and skips all three for this run.
-- Print mode never asks. In an undecided folder it skips them and warns on stderr.
-- `kopi -p --trust` trusts the start directory for that run only. Its servers, instruction files and skills load, nothing is saved in `trust.json`, and the warning does not appear.
-- With `--trust`, a saved `untrusted` for the folder or a folder above it fails the start when the folder has any of the three.
-- Fullscreen fails with `--trust`, since it asks.
+- Print mode never asks. In an undecided folder it skips them and warns on stderr when the folder has any of the three at start.
+- `kopi --trust` trusts the start directory for that run only, in either interface. Its servers, instruction files and skills load, nothing is asked or saved in `trust.json`, and the warning does not appear.
+- With `--trust`, a saved `untrusted` for the folder or a folder above it fails the start.
 - [Added directories](#added-directories) keep following saved decisions.
 - To change a saved answer, remove the folder's entry from `trust.json`.
 

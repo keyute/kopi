@@ -2309,7 +2309,7 @@ func TestScreenProperties(t *testing.T) {
 		t.Run(s.name, func(t *testing.T) { sweep(t, s.build(t)) })
 	}
 	t.Run("trust", func(t *testing.T) {
-		tm := newTrustModel(app.TrustRequest{Folder: "/home/u/projects/some-folder", Parent: "/home/u/projects", Servers: []string{"db: npx db-server --port 5432"}}, config.DefaultKeys(), testThemes)
+		tm := newTrustModel(app.TrustRequest{Folder: "/home/u/projects/some-folder", Parent: "/home/u/projects", Servers: []string{"db: npx db-server --port 5432"}, Saved: true}, config.DefaultKeys(), testThemes)
 		var bad []string
 		for _, h := range heights {
 			for _, w := range widths {

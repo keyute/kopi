@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/keyute/kopi/internal/app"
 	"github.com/keyute/kopi/internal/history"
 	"github.com/keyute/kopi/internal/pigruntime/pigruntimetest"
 )
@@ -269,8 +270,9 @@ func TestRootTerminalDispatch(t *testing.T) {
 	}
 }
 
-func TestRootFullscreenRefusesTrust(t *testing.T) {
-	newTestEnv(t)
+func TestRootFullscreenTrustFailsOnASavedUntrustedFolder(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeTrust(t, e.workspace, "untrusted")
 	master, slave := openTestTerminal(t)
 	t.Cleanup(func() {
 		_ = slave.Close()
@@ -283,11 +285,217 @@ func TestRootFullscreenRefusesTrust(t *testing.T) {
 
 	err := root.ExecuteContext(t.Context())
 
-	require.EqualError(t, err, "--trust works only in print mode: the fullscreen interface asks instead")
+	require.ErrorIs(t, err, app.ErrSavedUntrusted)
+	assert.ErrorContains(t, err, "failed to use --trust: ")
+}
+
+func TestRootFullscreenTrustRunOpensWithoutAskingInAnUndecidedFolder(t *testing.T) {
+	e := newTestEnv(t)
+	t.Setenv("TERM", "xterm-256color")
+	logger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(logger) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "trusted-response") })
+	e.writeMockModels(t, server.URL)
+	// A title request would race the turn's request; TestRootFullscreenTitleRequest covers titles.
+	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"terminal":{"title":false}}`)
+	e.writeFile(t, filepath.Join(e.workspace, "AGENTS.md"), "project rule 8e07")
+	master, slave := openTestTerminal(t)
+	ready, answered, drained := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var result terminalDrainResult
+	go func() {
+		var output strings.Builder
+		buf := make([]byte, 4096)
+		var sawReady, sawAnswer bool
+		for {
+			n, err := master.Read(buf)
+			output.Write(buf[:n])
+			plain := ansi.Strip(output.String())
+			// The main interface's status line names the model; the trust
+			// prompt never does.
+			if !sawReady && strings.Contains(plain, "mock-1") {
+				sawReady = true
+				close(ready)
+			}
+			if !sawAnswer && strings.Contains(plain, "trusted-response") {
+				sawAnswer = true
+				close(answered)
+			}
+			if err != nil {
+				result = terminalDrainResult{text: output.String(), err: err}
+				close(drained)
+				return
+			}
+		}
+	}()
+	root := newRoot()
+	root.SetIn(slave)
+	root.SetOut(slave)
+	var stderr bytes.Buffer
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"--model", mockModel, "--trust"})
+	done := make(chan error, 1)
+	stopped := make(chan struct{})
+	go func() {
+		done <- root.ExecuteContext(ctx)
+		close(stopped)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-stopped:
+		case <-time.After(waitLimit):
+			t.Error("timed out cleaning up fullscreen command")
+			return
+		}
+		// Close the last slave first: closing a master with a blocked read can hang on Darwin.
+		_ = slave.Close()
+		select {
+		case <-drained:
+		case <-time.After(waitLimit):
+			t.Error("timed out cleaning up fullscreen terminal drain")
+			return
+		}
+		_ = master.Close()
+	})
+	waitFor := func(name string, ch <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-drained:
+			t.Fatalf("terminal drain ended before %s: %v; output: %q", name, result.err, result.text)
+		case err := <-done:
+			t.Fatalf("fullscreen exited before %s: %v; stderr: %s", name, err, stderr.String())
+		case <-time.After(waitLimit):
+			t.Fatalf("timed out waiting for %s", name)
+		}
+	}
+	waitFor("the main interface", ready)
+	_, err := io.WriteString(master, "hello\r")
+	require.NoError(t, err)
+	assert.Contains(t, systemText(t, server.next(t)), "project rule 8e07")
+	waitFor("the rendered response", answered)
+	_, err = master.Write([]byte{4}) // ctrl-d quits with an empty composer.
+	require.NoError(t, err)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(waitLimit):
+		t.Fatal("timed out waiting for fullscreen exit")
+	}
+	require.NoError(t, slave.Close())
+	select {
+	case <-drained:
+		assert.NotContains(t, ansi.Strip(result.text), "Do you trust this folder?")
+	case <-time.After(waitLimit):
+		t.Fatal("timed out draining fullscreen terminal")
+	}
+	assert.NoFileExists(t, filepath.Join(e.kopiHome, "trust.json"))
+}
+
+func TestRootFullscreenAsksInAFolderWithNothingToGate(t *testing.T) {
+	e := newTestEnv(t)
+	t.Setenv("TERM", "xterm-256color")
+	logger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(logger) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
+	e.writeMockModels(t, server.URL)
+	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), `{"terminal":{"title":false}}`)
+	master, slave := openTestTerminal(t)
+	asked, ready, drained := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var result terminalDrainResult
+	go func() {
+		var output strings.Builder
+		buf := make([]byte, 4096)
+		var sawAsk, sawReady bool
+		askedAt := 0
+		for {
+			n, err := master.Read(buf)
+			output.Write(buf[:n])
+			plain := ansi.Strip(output.String())
+			if !sawAsk {
+				if i := strings.Index(plain, "Do you trust this folder?"); i >= 0 {
+					sawAsk, askedAt = true, i
+					close(asked)
+				}
+			}
+			// The main interface's status line names the model; the trust
+			// prompt, whose paths may contain "kopi", never does.
+			if sawAsk && !sawReady && strings.Contains(plain[askedAt:], "mock-1") {
+				sawReady = true
+				close(ready)
+			}
+			if err != nil {
+				result = terminalDrainResult{text: output.String(), err: err}
+				close(drained)
+				return
+			}
+		}
+	}()
+	root := newRoot()
+	root.SetIn(slave)
+	root.SetOut(slave)
+	var stderr bytes.Buffer
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"--model", mockModel})
+	done := make(chan error, 1)
+	stopped := make(chan struct{})
+	go func() {
+		done <- root.ExecuteContext(ctx)
+		close(stopped)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-stopped:
+		case <-time.After(waitLimit):
+			t.Error("timed out cleaning up fullscreen command")
+			return
+		}
+		// Close the last slave first: closing a master with a blocked read can hang on Darwin.
+		_ = slave.Close()
+		select {
+		case <-drained:
+		case <-time.After(waitLimit):
+			t.Error("timed out cleaning up fullscreen terminal drain")
+			return
+		}
+		_ = master.Close()
+	})
+	waitFor := func(name string, ch <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-drained:
+			t.Fatalf("terminal drain ended before %s: %v; output: %q", name, result.err, result.text)
+		case err := <-done:
+			t.Fatalf("fullscreen exited before %s: %v; stderr: %s", name, err, stderr.String())
+		case <-time.After(waitLimit):
+			t.Fatalf("timed out waiting for %s", name)
+		}
+	}
+	waitFor("the trust prompt", asked)
+	_, err := io.WriteString(master, "1") // Yes, trust this folder
+	require.NoError(t, err)
+	waitFor("the main interface", ready)
+	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted"}, trustFolders(t, filepath.Join(e.kopiHome, "trust.json")))
+
+	_, err = master.Write([]byte{4}) // ctrl-d quits with an empty composer.
+	require.NoError(t, err)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(waitLimit):
+		t.Fatal("timed out waiting for fullscreen exit")
+	}
 }
 
 func TestRootFullscreenStartupSubmitExit(t *testing.T) {
 	e := newTestEnv(t)
+	e.writeTrust(t, e.workspace, "trusted")
 	t.Setenv("TERM", "xterm-256color")
 	logger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(logger) })
@@ -449,6 +657,7 @@ func TestRootFullscreenSameProviderModelWithoutCredentialReachesLogin(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestEnv(t)
+			e.writeTrust(t, e.workspace, "trusted")
 			t.Setenv("TERM", "xterm-256color")
 			t.Setenv("MISTRAL_API_KEY", "")
 			logger := slog.Default()
@@ -536,6 +745,7 @@ func TestRootFullscreenSameProviderModelWithoutCredentialReachesLogin(t *testing
 func TestRootFullscreenWithoutModelOrCredentialAsksWhichProvider(t *testing.T) {
 	pigruntimetest.ClearEnv(t)
 	e := newTestEnv(t)
+	e.writeTrust(t, e.workspace, "trusted")
 	t.Setenv("TERM", "xterm-256color")
 	logger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(logger) })
@@ -613,6 +823,7 @@ func TestRootFullscreenWithoutModelOrCredentialAsksWhichProvider(t *testing.T) {
 
 func TestRootFullscreenDifferentProviderSmallModelWithoutCredentialFailsAtStart(t *testing.T) {
 	e := newTestEnv(t)
+	e.writeTrust(t, e.workspace, "trusted")
 	t.Setenv("MISTRAL_API_KEY", "")
 	logger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(logger) })
@@ -643,6 +854,7 @@ func TestRootFullscreenDifferentProviderSmallModelWithoutCredentialFailsAtStart(
 // config as config.json and returns the error of start.
 func startFullscreenWithConfig(t *testing.T, e testEnv, config string) error {
 	t.Helper()
+	e.writeTrust(t, e.workspace, "trusted")
 	logger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(logger) })
 	e.writeFile(t, filepath.Join(e.kopiHome, "config.json"), config)
@@ -816,6 +1028,7 @@ func TestRootFullscreenTrustPromptStartsTheProjectServers(t *testing.T) {
 
 func TestRootFullscreenAddDirAsksAboutAnUndecidedDirectoryAtLaunch(t *testing.T) {
 	e := newTestEnv(t)
+	e.writeTrust(t, e.workspace, "trusted")
 	t.Setenv("TERM", "xterm-256color")
 	logger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(logger) })
@@ -902,7 +1115,7 @@ func TestRootFullscreenAddDirAsksAboutAnUndecidedDirectoryAtLaunch(t *testing.T)
 	_, err := io.WriteString(master, "1") // Yes, and trust this folder
 	require.NoError(t, err)
 	waitFor("the notice that the directory was added", added)
-	assert.Equal(t, map[string]string{canonical(t, other): "trusted"}, trustFolders(t, filepath.Join(e.kopiHome, "trust.json")))
+	assert.Equal(t, map[string]string{canonical(t, e.workspace): "trusted", canonical(t, other): "trusted"}, trustFolders(t, filepath.Join(e.kopiHome, "trust.json")))
 
 	_, err = master.Write([]byte{4}) // ctrl-d quits with an empty composer.
 	require.NoError(t, err)
@@ -927,6 +1140,7 @@ func TestRootFullscreenTitleRequest(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestEnv(t)
+			e.writeTrust(t, e.workspace, "trusted")
 			t.Setenv("TERM", "xterm-256color")
 			logger := slog.Default()
 			t.Cleanup(func() { slog.SetDefault(logger) })

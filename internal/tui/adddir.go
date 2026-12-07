@@ -61,6 +61,7 @@ func (a *dirDialog) lines(width int, th theme) []line {
 	} else {
 		say("It has no instruction files.")
 	}
+	say("Trusting it also covers the instruction files in its subfolders.")
 	if !a.req.Saved {
 		return out
 	}

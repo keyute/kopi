@@ -25,7 +25,7 @@ The root command takes these flags:
 | `--allowed-tools` | | `<rules>` | Permission rules to allow, comma-separated or repeated, see [rules](permissions.md#rules) |
 | `--disallowed-tools` | | `<rules>` | Permission rules to deny, comma-separated or repeated |
 | `--add-dir` | | `<path>` | Add a directory to the [workspace](tools.md#file-tools) like [`/add-dir`](#commands); repeatable |
-| `--trust` | | | Trust the start directory for one print-mode run, see [trust](trust.md#folder-trust) |
+| `--trust` | | | Trust the start directory for one run, see [trust](trust.md#folder-trust) |
 | `--log-level` | | `<level>` | Level of `kopi.log` and, in print mode, stderr: `debug`, `info`, `warn` (default) or `error` |
 
 - With stdin and stdout both terminals and no `-p`, Kopi opens the fullscreen interface; otherwise it prints one response and exits.
