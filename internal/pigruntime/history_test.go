@@ -954,3 +954,28 @@ func TestHistoryRestoresUserCommands(t *testing.T) {
 	assert.Equal(t, recorded.Shown, got[0])
 	assert.Contains(t, got, steered.Shown)
 }
+
+func TestHistoryRestoresLoadedInstructionsAndCutsThemFromTheOutput(t *testing.T) {
+	appended := "\n\nInstructions from /w/AGENTS.md:\nrule"
+	stored := func(output string, details any, isError bool) agent.AgentMessage {
+		return agent.AgentMessage{ToolResult: &agent.ToolResultMessage{
+			ToolCallID: "c", ToolName: "Read", IsError: isError, Details: details,
+			Content: []ai.ToolResultMessageContent{ai.TextContent{Text: output}},
+		}}
+	}
+	details := map[string]any{"kopiLoaded": []any{"/w/AGENTS.md"}, "kopiLoadedLength": float64(len(appended))}
+	for _, tc := range []struct {
+		name string
+		msg  agent.AgentMessage
+		want event.ToolEnd
+	}{
+		{"cut", stored("1\tline\n"+appended, details, false), event.ToolEnd{CallID: "c", Name: "Read", Output: "1\tline\n", Loaded: []string{"/w/AGENTS.md"}}},
+		{"longer than the output", stored("short", details, false), event.ToolEnd{CallID: "c", Name: "Read", Output: "short"}},
+		{"a failed call", stored("boom", details, true), event.ToolEnd{CallID: "c", Name: "Read", Output: "boom", IsError: true}},
+		{"no marker", stored("plain", nil, false), event.ToolEnd{CallID: "c", Name: "Read", Output: "plain"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, []event.Event{tc.want}, history([]agent.AgentMessage{tc.msg}))
+		})
+	}
+}

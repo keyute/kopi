@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/keyute/kopi/internal/event"
@@ -17,6 +18,8 @@ var fallbackAction = tool.Action{Verb: "Ran", One: "tool", Many: "tools"}
 // display fills the transcript fields of tool events from each tool's Display.
 type display struct {
 	tools map[string]tool.Tool
+	// shown names a path as the transcript does; nil leaves it as it is.
+	shown func(path string) string
 }
 
 func newDisplay(tools []tool.Tool) *display {
@@ -76,6 +79,12 @@ func (d *display) apply(ev event.Event) event.Event {
 		if e.IsError {
 			e.Kind, e.Summary, e.Body = d.failure(e.Name, e.Output)
 			return e
+		}
+		if d.shown != nil {
+			e.Loaded = slices.Clone(e.Loaded)
+			for i, path := range e.Loaded {
+				e.Loaded[i] = d.shown(path)
+			}
 		}
 		display := d.tool(e.Name).Display
 		if display.Refused != nil && display.Refused(e.Output) {
@@ -154,4 +163,14 @@ func lineCount(output string) string {
 		return "1 line"
 	}
 	return fmt.Sprintf("%d lines", n)
+}
+
+// newDisplay is a display that names paths relative to the start directory
+// when the Controller has a workspace.
+func (c *Controller) newDisplay(tools []tool.Tool) *display {
+	d := newDisplay(tools)
+	if c.cfg.Files != nil {
+		d.shown = c.cfg.Files.Shown
+	}
+	return d
 }

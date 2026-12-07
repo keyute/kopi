@@ -192,6 +192,10 @@ type OpenOptions struct {
 	// Recall returns what the model is told again once its context has been
 	// compacted; nil or "" tells it nothing. It runs on PiG's event executor.
 	Recall func() string
+	// Nested, when not nil, supplies the instruction files a Read, Edit or
+	// Write reaches; they follow the call's result, and the session forgets
+	// what it sent once a compaction succeeds. Nil delivers none.
+	Nested Nested
 }
 
 // PromptPart is one named piece of the system prompt. Parts are sent in
@@ -265,7 +269,7 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 		if t.Deferred && o.Parent == nil {
 			deferred = append(deferred, t)
 		} else {
-			tools = append(tools, agentTool{tool: t, gate: gate})
+			tools = append(tools, agentTool{tool: t, gate: gate, nested: o.Nested})
 		}
 		if !t.Deferred {
 			names = append(names, t.Name)
@@ -329,7 +333,7 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 	// active (PiG v0.9.0 coding/session_loadout.go ExtensionToolStartsActive;
 	// recheck on a bump).
 	sess.SetActiveToolsByName(names)
-	s := &Session{inner: sess, own: own, gate: gate, parts: slices.Clone(o.SystemPrompt)}
+	s := &Session{inner: sess, own: own, gate: gate, nested: o.Nested, parts: slices.Clone(o.SystemPrompt)}
 	if o.Parent == nil {
 		s.joining = &r.joining
 	}
@@ -403,6 +407,9 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 	}
 	if o.Recall != nil {
 		s.recallAfterCompaction(o.Recall)
+	}
+	if o.Nested != nil {
+		s.forgetNestedAfterCompaction()
 	}
 	s.asked = level
 	return s, nil

@@ -522,9 +522,49 @@ func TestResolveServersWithoutServersOrInstructionsLeavesTheTrustFileAlone(t *te
 
 	set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), false)
 
-	require.NoError(t, err, "an invalid trust file is not opened")
+	require.NoError(t, err, "an invalid trust file does not fail a folder with nothing to decide")
 	assert.False(t, set.Trusted)
 	assert.False(t, set.Undecided)
+}
+
+func TestResolveServersWithNothingToGateUsesASavedDecisionOrTrustRunAndNeverAsks(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		saved    map[string]string
+		trustRun bool
+		want     bool
+	}{
+		{"saved trusted", map[string]string{"ws": "trusted"}, false, true},
+		{"saved trusted above", map[string]string{"": "trusted"}, false, true},
+		{"trust run", nil, true, true},
+		{"undecided", nil, false, false},
+		{"saved untrusted", map[string]string{"ws": "untrusted"}, false, false},
+		{"saved untrusted against trust run", map[string]string{"ws": "untrusted"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTrustEnv(t)
+			trustFile := filepath.Join(e.kopiHome, "trust.json")
+			if tc.saved != nil {
+				folders := map[string]string{}
+				for dir, decision := range tc.saved {
+					folders[canonical(t, filepath.Join(e.root, dir))] = decision
+				}
+				b, err := json.Marshal(map[string]any{"version": 1, "folders": folders})
+				require.NoError(t, err)
+				e.writeFile(t, trustFile, string(b))
+			}
+
+			set, err := ResolveServers(globalServers, trustFile, e.workspace, e.home, nil, nil, noAsk(t), tc.trustRun)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, set.Trusted)
+			assert.False(t, set.Undecided, "nothing to gate warns about nothing")
+			assert.Equal(t, globalServers, set.Servers)
+			if tc.saved == nil {
+				assert.NoFileExists(t, trustFile)
+			}
+		})
+	}
 }
 
 func TestResolveServersInvalidTrustFileIsFatal(t *testing.T) {

@@ -2105,3 +2105,33 @@ func TestChildReviewUsesDeliveredPromptAuthorship(t *testing.T) {
 	a.untilStatus(t, id, tool.TaskCompleted)
 	assert.Equal(t, "human task", a.c.main.rec.Conversation("").Task)
 }
+
+func TestSubagentsAreSentNestedInstructionsEachWithItsOwnSet(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	cfg, _, _ := dirConfig(t, sb, Config{Trusted: true})
+	cfg.AgentTools = slices.Clone(cfg.Tools)
+	blind := agentDef("blind")
+	blind.Instructions = false
+	a := newAgentHarness(t, sb, cfg, agentDef("explorer"), blind)
+	start, err := trust.Canonical(sb.Workspace)
+	require.NoError(t, err)
+	_, file := writeNested(t, start, "pkg")
+	require.NoError(t, os.WriteFile(file, []byte("package pkg\n"), 0o600))
+	read := pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "Read", ID: "r", Args: map[string]any{"file_path": file}})
+	rule := inJSON(t, "\n\nInstructions from "+filepath.Join(start, "pkg", "AGENTS.md")+":\nnested rule")
+
+	for _, tc := range []struct {
+		agent string
+		want  int
+	}{{"explorer", 1}, {"blind", 0}, {"explorer", 1}} {
+		requests := make(chan childRequest, 1)
+		a.child.SetResponses([]ai.FauxResponseStep{read, captureChild(requests, nil, "done")})
+		a.rootAcks(1)
+
+		id := a.launch(t, tc.agent, "look", "go")
+		req := receiveChild(t, requests)
+		a.untilStatus(t, id, tool.TaskCompleted)
+
+		assert.Equal(t, tc.want, strings.Count(req.raw, rule), tc.agent)
+	}
+}

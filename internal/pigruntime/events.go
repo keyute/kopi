@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,17 +23,37 @@ const abortedCall = "Operation aborted"
 // toolEnd builds a ToolEnd from a PiG result, live or stored. A call PiG
 // aborted before it ran is marked interrupted, as a cancelled call is.
 func toolEnd(callID, name string, content []ai.ToolResultMessageContent, isError bool, details any) event.ToolEnd {
-	end := event.ToolEnd{CallID: callID, Name: name, Output: ai.ContentText(content), IsError: isError}
 	var marker struct {
-		Interrupted bool `json:"kopiInterrupted"`
+		Interrupted bool     `json:"kopiInterrupted"`
+		Loaded      []string `json:"kopiLoaded"`
+		Length      int      `json:"kopiLoadedLength"`
 	}
 	if raw, err := json.Marshal(details); err == nil {
 		_ = json.Unmarshal(raw, &marker)
 	}
+	end := event.ToolEnd{CallID: callID, Name: name, IsError: isError}
+	// The instruction files end the first text block, which is the tool's own;
+	// PiG may add blocks after it, such as a hint after an image.
+	if first, ok := firstText(content); ok && !isError && len(marker.Loaded) > 0 && marker.Length > 0 && marker.Length <= len(first.Text) {
+		content = slices.Clone(content)
+		first.Text = first.Text[:len(first.Text)-marker.Length]
+		content[0] = first
+		end.Loaded = marker.Loaded
+	}
+	end.Output = ai.ContentText(content)
 	if isError && (end.Output == abortedCall || name == "Bash" && marker.Interrupted) {
 		end.Kind = event.EndInterrupted
 	}
 	return end
+}
+
+// firstText is content's first block when it is text.
+func firstText(content []ai.ToolResultMessageContent) (ai.TextContent, bool) {
+	if len(content) == 0 {
+		return ai.TextContent{}, false
+	}
+	text, ok := content[0].(ai.TextContent)
+	return text, ok
 }
 
 func translate(ev agent.AgentEvent) (event.Event, bool) {

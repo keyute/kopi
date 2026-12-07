@@ -1,6 +1,7 @@
 package instruction
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -180,4 +181,183 @@ func TestLoadReportsUnreadableFile(t *testing.T) {
 	require.ErrorIs(t, errs[0], os.ErrPermission)
 	assert.Contains(t, errs[0].Error(), "failed to read instruction file "+unreadable)
 	assert.Equal(t, []Group{{Dir: dir, Files: []File{{Path: top, Text: "top"}}}}, groups)
+}
+
+// resolvedTemp is a temporary directory whose symlinks are resolved, as a root
+// is.
+func resolvedTemp(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	return dir
+}
+
+func nested(roots []string, held, untrusted map[string]bool, fallbacks ...string) *Nested {
+	return NewNested(NestedSource{
+		Roots: func() []string { return roots }, Held: func(p string) bool { return held[p] }, Untrusted: func(d string) bool { return untrusted[d] },
+		Refused: func(string, string) bool { return false }, Read: os.ReadFile, Fallbacks: fallbacks,
+	})
+}
+
+func TestNestedTakesOneFilePerDirectoryBelowRootOutermostFirst(t *testing.T) {
+	root := resolvedTemp(t)
+	write(t, filepath.Join(root, "AGENTS.md"), "root")
+	a := write(t, filepath.Join(root, "a", "AGENTS.md"), "  a  \n")
+	b := write(t, filepath.Join(root, "a", "b", "CLAUDE.md"), "b")
+	write(t, filepath.Join(root, "a", "b", "AGENTS.md.bak"), "ignored")
+	write(t, filepath.Join(root, "a", "other", "AGENTS.md"), "sibling")
+	target := write(t, filepath.Join(root, "a", "b", "c", "file.go"), "")
+
+	got := nested([]string{root}, nil, nil, "CLAUDE.md").Take(target)
+
+	assert.Equal(t, []File{{Path: a, Text: "a"}, {Path: b, Text: "b"}}, got)
+}
+
+func TestNestedSendsEachFileOnceUntilReset(t *testing.T) {
+	root := resolvedTemp(t)
+	a := write(t, filepath.Join(root, "a", "AGENTS.md"), "a")
+	target := filepath.Join(root, "a", "file.go")
+	n := nested([]string{root}, nil, nil)
+
+	assert.Equal(t, []File{{Path: a, Text: "a"}}, n.Take(target))
+	assert.Empty(t, n.Take(target))
+	n.Reset()
+	assert.Equal(t, []File{{Path: a, Text: "a"}}, n.Take(target))
+}
+
+func TestNestedSkipsHeldAndTheTargetItself(t *testing.T) {
+	root := resolvedTemp(t)
+	held := write(t, filepath.Join(root, "a", "AGENTS.md"), "held")
+	target := write(t, filepath.Join(root, "a", "b", "AGENTS.md"), "target")
+	inner := write(t, filepath.Join(root, "a", "b", "c", "AGENTS.md"), "inner")
+	n := nested([]string{root}, map[string]bool{held: true}, nil)
+
+	assert.Empty(t, n.Take(target))
+	assert.Equal(t, []File{{Path: inner, Text: "inner"}}, n.Take(filepath.Join(root, "a", "b", "c", "file.go")))
+	assert.Empty(t, n.Take(filepath.Join(root, "a", "b", "other.go")), "the target counts as sent")
+}
+
+func TestNestedLoadsNothingOutsideATrustedRoot(t *testing.T) {
+	root, elsewhere := resolvedTemp(t), resolvedTemp(t)
+	write(t, filepath.Join(root, "a", "AGENTS.md"), "a")
+	write(t, filepath.Join(elsewhere, "a", "AGENTS.md"), "elsewhere")
+
+	assert.Empty(t, nested(nil, nil, nil).Take(filepath.Join(root, "a", "file.go")), "no trusted root")
+	assert.Empty(t, nested([]string{root}, nil, nil).Take(filepath.Join(elsewhere, "a", "file.go")), "outside every root")
+	assert.Empty(t, nested([]string{root}, nil, nil).Take(filepath.Join(root, "file.go")), "the root's own directory is not below it")
+}
+
+func TestNestedSkipsAnUntrustedDirectory(t *testing.T) {
+	root := resolvedTemp(t)
+	write(t, filepath.Join(root, "a", "AGENTS.md"), "a")
+	b := write(t, filepath.Join(root, "a", "b", "AGENTS.md"), "b")
+	n := nested([]string{root}, nil, map[string]bool{filepath.Join(root, "a"): true})
+
+	assert.Equal(t, []File{{Path: b, Text: "b"}}, n.Take(filepath.Join(root, "a", "b", "file.go")))
+}
+
+func TestNestedDoesNotMarkAnUnreadableFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads files regardless of mode")
+	}
+	root := resolvedTemp(t)
+	dir := filepath.Join(root, "a")
+	path := write(t, filepath.Join(dir, "AGENTS.md"), "a")
+	n := nested([]string{root}, nil, nil)
+	require.NoError(t, os.Chmod(path, 0))
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+	assert.Empty(t, n.Take(filepath.Join(dir, "file.go")))
+	require.NoError(t, os.Chmod(path, 0o600))
+	assert.Equal(t, []File{{Path: path, Text: "a"}}, n.Take(filepath.Join(dir, "file.go")))
+}
+
+func TestNestedTakesFromEveryRootThatHoldsThePath(t *testing.T) {
+	outer := resolvedTemp(t)
+	a := write(t, filepath.Join(outer, "a", "AGENTS.md"), "a")
+	b := write(t, filepath.Join(outer, "a", "b", "AGENTS.md"), "b")
+	n := nested([]string{outer, filepath.Join(outer, "a")}, nil, nil)
+
+	assert.Equal(t, []File{{Path: a, Text: "a"}, {Path: b, Text: "b"}}, n.Take(filepath.Join(outer, "a", "b", "file.go")))
+}
+
+func TestNestedLeavesOutAFileThatLinksOutsideItsRoot(t *testing.T) {
+	root, outside := resolvedTemp(t), resolvedTemp(t)
+	secret := write(t, filepath.Join(outside, "secret"), "secret")
+	dir := filepath.Join(root, "a")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	link := filepath.Join(dir, "AGENTS.md")
+	require.NoError(t, os.Symlink(secret, link))
+	n := nested([]string{root}, nil, nil)
+
+	assert.Empty(t, n.Take(filepath.Join(dir, "file.go")))
+
+	require.NoError(t, os.Remove(link))
+	write(t, link, "own")
+	assert.Equal(t, []File{{Path: link, Text: "own"}}, n.Take(filepath.Join(dir, "file.go")), "a refused file is not marked sent")
+}
+
+func TestNestedLoadsAFileThatLinksInsideItsRoot(t *testing.T) {
+	root := resolvedTemp(t)
+	write(t, filepath.Join(root, "shared", "rules.md"), "shared")
+	dir := filepath.Join(root, "a")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	link := filepath.Join(dir, "CLAUDE.md")
+	require.NoError(t, os.Symlink(filepath.Join(root, "shared", "rules.md"), link))
+
+	n := nested([]string{root}, nil, nil, "CLAUDE.md")
+	var read []string
+	n.src.Read = func(path string) ([]byte, error) {
+		read = append(read, path)
+		return os.ReadFile(path)
+	}
+
+	got := n.Take(filepath.Join(dir, "file.go"))
+
+	assert.Equal(t, []File{{Path: link, Text: "shared"}}, got)
+	assert.Equal(t, []string{filepath.Join(root, "shared", "rules.md")}, read, "the resolved path that was judged is the one read")
+}
+
+func TestNestedChoosesTheNameThatIsPresentWhateverALinkPointsTo(t *testing.T) {
+	root, outside := resolvedTemp(t), resolvedTemp(t)
+	existing := write(t, filepath.Join(outside, "exists"), "exists")
+	for _, target := range []string{existing, filepath.Join(outside, "missing")} {
+		dir := filepath.Join(root, "a")
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		link := filepath.Join(dir, "AGENTS.md")
+		require.NoError(t, os.Symlink(target, link))
+		write(t, filepath.Join(dir, "CLAUDE.md"), "fallback")
+
+		assert.Empty(t, nested([]string{root}, nil, nil, "CLAUDE.md").Take(filepath.Join(dir, "file.go")), target)
+
+		require.NoError(t, os.Remove(link))
+		require.NoError(t, os.Remove(filepath.Join(dir, "CLAUDE.md")))
+	}
+}
+
+func TestNestedLeavesOutAFileTheSourceRefusesAndDoesNotMarkIt(t *testing.T) {
+	root := resolvedTemp(t)
+	dir := filepath.Join(root, "a")
+	rule := write(t, filepath.Join(dir, "AGENTS.md"), "a")
+	for _, tc := range []struct {
+		name    string
+		refused bool
+		read    func(string) ([]byte, error)
+	}{
+		{"refused by a rule", true, os.ReadFile},
+		{"refused by the read", false, func(string) ([]byte, error) { return nil, errors.New("refused") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refused := tc.refused
+			n := NewNested(NestedSource{
+				Roots: func() []string { return []string{root} }, Held: func(string) bool { return false }, Untrusted: func(string) bool { return false },
+				Refused: func(path, real string) bool { return refused && path == rule && real == rule }, Read: tc.read,
+			})
+
+			assert.Empty(t, n.Take(filepath.Join(dir, "file.go")))
+
+			n.src.Read, refused = os.ReadFile, false
+			assert.Equal(t, []File{{Path: rule, Text: "a"}}, n.Take(filepath.Join(dir, "file.go")))
+		})
+	}
 }

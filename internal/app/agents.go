@@ -238,6 +238,10 @@ func (c *Controller) openChild(ctx context.Context, spec agentSpec, tools []tool
 	if spec.def.Plan {
 		authority = policy.NewAuthority()
 	}
+	var nested pigruntime.Nested
+	if !spec.noFiles {
+		nested = c.newNested()
+	}
 	sess, err := c.rt.Open(ctx, pigruntime.OpenOptions{
 		Model:        run.model,
 		Effort:       spec.effort,
@@ -249,6 +253,7 @@ func (c *Controller) openChild(ctx context.Context, spec agentSpec, tools []tool
 		Approve:      c.approver(run.d, run),
 		Review:       c.reviewer(run.rec),
 		Waiting:      c.waiting(run),
+		Nested:       nested,
 	})
 	if err != nil {
 		return err
@@ -293,7 +298,7 @@ func (c *Controller) launch(ctx context.Context, agent, description, prompt stri
 	if model == "" {
 		model = c.Model()
 	}
-	r := &runner{c: c, name: spec.def.Name, d: newDisplay(spec.tools), model: model, noFiles: spec.noFiles}
+	r := &runner{c: c, name: spec.def.Name, d: c.newDisplay(spec.tools), model: model, noFiles: spec.noFiles}
 	role := &subagentRole{r: r, parent: parent}
 	r.role = role
 	if err := c.openChild(ctx, spec, spec.tools, parent, r); err != nil {

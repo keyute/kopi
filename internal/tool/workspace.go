@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -111,6 +112,40 @@ func (w *Workspace) Open(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// ReadFile returns the content of the file at path, an absolute path in the
+// start directory or an added one, as a Read of it would: through the same
+// preparation and checks, so a link that leaves the directory, a protected path
+// and a file that is not regular are refused.
+func (w *Workspace) ReadFile(path string) ([]byte, error) {
+	w = w.in(path)
+	dest, err := w.prepare(path)
+	if err != nil {
+		return nil, err
+	}
+	defer dest.parent.Close()
+	f, err := dest.open()
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := w.checkRead(dest, f, path); err != nil {
+		return nil, err
+	}
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read %s: %w", path, err)
+	}
+	return b, nil
+}
+
+// RealDir is the start directory with its symlinks resolved, the prefix of
+// every Real path a target in it carries.
+func (w *Workspace) RealDir() string { return w.realDir }
+
+// Shown is path as a transcript names it: relative to the start directory when
+// inside it, else as written.
+func (w *Workspace) Shown(path string) string { return w.shown(path) }
 
 // absolute is path resolved against the directory the workspace was given.
 func (w *Workspace) absolute(path string) string {

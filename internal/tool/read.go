@@ -80,6 +80,7 @@ func NewRead(ws *Workspace) Tool {
 		},
 		Capability: policy.Read,
 		Target:     pathTarget(ws),
+		Nested:     true,
 		Run: func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
 			args, err := decodeReadArgs(raw)
 			if err != nil {

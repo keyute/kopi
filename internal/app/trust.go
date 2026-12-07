@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -60,13 +61,14 @@ type ServerSet struct {
 type AskTrust func(TrustRequest) (TrustChoice, error)
 
 // ResolveServers decides whether the folder is trusted and merges the
-// project's servers over global ones when it is. The trust file is opened
-// only when the project declares a server or has instruction files or skill
-// folders, which instructions and skills list; an undecided folder is asked
-// about through ask and the answer saved, and without ask it is untrusted for
-// this run, unless trustRun makes it trusted for this run with nothing saved.
-// trustRun fails with ErrSavedUntrusted when cwd or a folder above it is saved
-// as not trusted.
+// project's servers over global ones when it is. An undecided folder is asked
+// about through ask and the answer saved, only when the project declares a
+// server or has instruction files or skill folders, which instructions and
+// skills list; without ask it is untrusted for this run, unless trustRun makes
+// it trusted for this run with nothing saved. trustRun fails with
+// ErrSavedUntrusted when cwd or a folder above it is saved as not trusted. A
+// folder with none of them is never asked about and never fails: it is trusted
+// by a saved decision, or by trustRun when none is saved.
 func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome string, instructions, skills []string, ask AskTrust, trustRun bool) (ServerSet, error) {
 	s := ServerSet{Servers: maps.Clone(global), Project: map[string]bool{}}
 	if s.Servers == nil {
@@ -82,6 +84,12 @@ func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome
 		project[name] = config.MCPServer{}
 	}
 	if len(project) == 0 && len(instructions) == 0 && len(skills) == 0 {
+		// Nothing here needs a decision, so none is asked or warned about, but
+		// the instruction files below the folder are loaded as tools reach them
+		// when it is trusted.
+		if s.Trusted, err = trustedWithoutAsking(trustFile, cwd, trustRun); err != nil {
+			slog.Warn("failed to read the trust decision; treating the folder as not trusted", "error", err)
+		}
 		return s, nil
 	}
 	store, err := trust.Open(trustFile)
@@ -120,6 +128,20 @@ func ResolveServers(global map[string]config.MCPServer, trustFile, cwd, userHome
 		s.Servers[name] = p
 	}
 	return s, nil
+}
+
+// trustedWithoutAsking reports whether a saved decision trusts cwd, or trustRun
+// does for want of one; a saved decision of not trusting stands against trustRun.
+func trustedWithoutAsking(trustFile, cwd string, trustRun bool) (bool, error) {
+	store, err := trust.Open(trustFile)
+	if err != nil {
+		return false, err
+	}
+	d, ok, err := store.Lookup(cwd)
+	if err != nil {
+		return false, err
+	}
+	return ok && d == trust.Trusted || !ok && trustRun, nil
 }
 
 // decideTrust asks about cwd and saves the answer; a cancelled prompt saves

@@ -571,6 +571,26 @@ func TestGroupSentenceCountsUnsandboxedCalls(t *testing.T) {
 	assert.Equal(t, []string{"", "▸ Ran 2 commands (1 unsandboxed)", "", "Done."}, body(m))
 }
 
+func TestRowsAndGroupsShowLoadedInstructionFiles(t *testing.T) {
+	read := tool.Action{Verb: "Read", One: "file", Many: "files"}
+	start := func(id, title string) event.Event {
+		return event.ToolStart{CallID: id, Name: "Read", Title: "Read " + title, Done: "Read " + title, Action: read}
+	}
+	m, _ := newTestModel(t, 100, 20)
+	send(m, start("a", "internal/tui/view.go"), event.ToolEnd{CallID: "a", Name: "Read", Summary: "120 lines", Loaded: []string{"internal/tui/AGENTS.md"}})
+	assert.Equal(t, []string{"", "• Read internal/tui/view.go", "  ↳ 120 lines · loaded internal/tui/AGENTS.md"}, body(m))
+
+	send(m, start("b", "internal/tui/widgets/list.go"), event.ToolEnd{CallID: "b", Name: "Read", Summary: "80 lines", Loaded: []string{"a/AGENTS.md", "b/AGENTS.md"}})
+	assert.Equal(t, []string{
+		"", "• Read 2 files (loaded 3 instruction files)",
+		"  ↳ Read internal/tui/view.go · 120 lines · loaded internal/tui/AGENTS.md",
+		"  ↳ Read internal/tui/widgets/list.go · 80 lines · loaded 2 instruction files",
+	}, body(m))
+
+	send(m, event.TextDelta{Text: "Done."})
+	assert.Equal(t, []string{"", "▸ Read 2 files (loaded 3 instruction files)", "", "Done."}, body(m))
+}
+
 func TestGroupSentenceFollowsItsRowsVerbs(t *testing.T) {
 	plan := tool.Action{Verb: "Read", One: "the plan"}
 	web := tool.Action{Verb: "Searched", One: "the web"}

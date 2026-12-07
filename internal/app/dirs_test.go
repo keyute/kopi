@@ -1115,3 +1115,180 @@ func TestAddDirsAddsAFolderNamedTwiceOrThroughASymlinkOnce(t *testing.T) {
 	}
 	assert.Zero(t, d.c.dirCount(), "nothing joins before the answer")
 }
+
+// writeNested writes an instruction file in dir/sub, which is a directory below dir, and
+// returns the path of a file there.
+func writeNested(t *testing.T, dir, sub string) (rule, file string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o700))
+	rule = filepath.Join(dir, sub, "AGENTS.md")
+	require.NoError(t, os.WriteFile(rule, []byte("nested rule"), 0o600))
+	return rule, filepath.Join(dir, sub, "file.go")
+}
+
+func TestNestedInstructionsFollowTheTrustOfTheStartDirectory(t *testing.T) {
+	for _, trusted := range []bool{true, false} {
+		d := newDirHarness(t, Config{Trusted: trusted}, false)
+		start, err := trust.Canonical(d.sb.Workspace)
+		require.NoError(t, err)
+		rule, file := writeNested(t, start, "a")
+
+		got := d.c.newNested().Take(file)
+
+		if trusted {
+			assert.Equal(t, []instruction.File{{Path: rule, Text: "nested rule"}}, got)
+		} else {
+			assert.Empty(t, got, "an undecided or untrusted start directory loads none")
+		}
+	}
+}
+
+func TestNestedInstructionsSkipADirectorySavedAsUntrusted(t *testing.T) {
+	d := newDirHarness(t, Config{Trusted: true}, false)
+	start, err := trust.Canonical(d.sb.Workspace)
+	require.NoError(t, err)
+	_, file := writeNested(t, start, "a")
+	inner, innerFile := writeNested(t, start, "a/b")
+	decide(t, d.c, filepath.Join(start, "a"), trust.Untrusted)
+	decide(t, d.c, filepath.Join(start, "a", "b"), trust.Trusted)
+
+	nested := d.c.newNested()
+
+	assert.Empty(t, nested.Take(file))
+	assert.Equal(t, []instruction.File{{Path: inner, Text: "nested rule"}}, nested.Take(innerFile), "the closest decision wins")
+}
+
+func TestNestedInstructionsOfAnAddedDirectoryFollowItsTrust(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		decision trust.Decision
+		files    bool
+		want     bool
+	}{
+		{"trusted", trust.Trusted, true, true},
+		{"trusted with no file of its own", trust.Trusted, false, true},
+		{"untrusted", trust.Untrusted, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDirHarness(t, Config{}, true)
+			dir := canonicalTemp(t)
+			if tc.files {
+				dir = otherDir(t)
+			}
+			rule, file := writeNested(t, dir, "sub")
+			decide(t, d.c, dir, tc.decision)
+			require.NoError(t, d.c.addDir(dir))
+
+			got := d.c.newNested().Take(file)
+
+			if tc.want {
+				assert.Equal(t, []instruction.File{{Path: rule, Text: "nested rule"}}, got)
+			} else {
+				assert.Empty(t, got)
+			}
+		})
+	}
+}
+
+func TestNestedInstructionsLeaveOutWhatAnAddedDirectoryHolds(t *testing.T) {
+	d := newDirHarness(t, Config{Trusted: true}, true)
+	dir := canonicalTemp(t)
+	rule, file := writeNested(t, dir, "sub")
+	decide(t, d.c, dir, trust.Trusted)
+	d.c.mu.Lock()
+	d.c.dirs = []addedDir{{dir: tool.Dir{Real: dir}, trusted: true, files: []instruction.File{{Path: rule, Text: "nested rule"}}}}
+	d.c.mu.Unlock()
+
+	assert.Empty(t, d.c.newNested().Take(file))
+}
+
+func TestMainSessionIsSentNestedInstructionsOnceAndAgainInANewSession(t *testing.T) {
+	d := newDirHarness(t, Config{Trusted: true}, true)
+	start, err := trust.Canonical(d.sb.Workspace)
+	require.NoError(t, err)
+	rule, file := writeNested(t, start, "pkg")
+	require.NoError(t, os.WriteFile(file, []byte("package pkg\n"), 0o600))
+	read := pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "Read", ID: "r", Args: map[string]any{"file_path": file}})
+	text := "Instructions from " + rule + ":\nnested rule"
+	requests := make(chan pigruntimetest.Request, 1)
+	ask := func() []string {
+		d.faux.SetResponses([]ai.FauxResponseStep{read, pigruntimetest.Capture(t, requests, "done")})
+		w, err := d.c.Submit(t.Context(), Main, "look")
+		require.NoError(t, err)
+		wait(t, w.Done())
+		return receive(t, requests).ToolResults
+	}
+
+	first := ask()
+	require.Len(t, first, 1)
+	assert.Contains(t, first[0], text)
+	second := ask()
+	require.Len(t, second, 2)
+	assert.NotContains(t, second[1], text, "sent once in the session")
+
+	require.NoError(t, d.c.Open(t.Context(), OpenRequest{}))
+	fresh := ask()
+	require.Len(t, fresh, 1)
+	assert.Contains(t, fresh[0], text, "a new session starts with none sent")
+}
+
+func TestNestedInstructionsLeaveOutAFileARealReadWouldRefuse(t *testing.T) {
+	d := newDirHarness(t, Config{Trusted: true}, false)
+	start, err := trust.Canonical(d.sb.Workspace)
+	require.NoError(t, err)
+	secret := filepath.Join(d.sb.KopiHome, "secret")
+	require.NoError(t, os.WriteFile(secret, []byte("kopi home"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(start, ".env"), []byte("denied by a rule"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(start, "shared.md"), []byte("shared"), 0o600))
+	for name, target := range map[string]string{"out": secret, "rule": "../.env", "absolute": filepath.Join(start, "shared.md"), "inside": "../shared.md"} {
+		dir := filepath.Join(start, name)
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, os.Symlink(target, filepath.Join(dir, "AGENTS.md")))
+	}
+	nested := d.c.newNested()
+
+	for _, name := range []string{"out", "rule"} {
+		assert.Empty(t, nested.Take(filepath.Join(start, name, "file.go")), name)
+	}
+	for _, name := range []string{"inside", "absolute"} {
+		assert.Equal(t, []instruction.File{{Path: filepath.Join(start, name, "AGENTS.md"), Text: "shared"}}, nested.Take(filepath.Join(start, name, "file.go")), name)
+	}
+}
+
+func TestNestedInstructionsLeaveOutAFileWhenARuleDeniesOrAsksWithoutAPath(t *testing.T) {
+	for _, source := range []policy.Source{{Deny: []string{"Read"}}, {Ask: []string{"Read"}}, {Ask: []string{"*"}}} {
+		d := newDirHarness(t, Config{Trusted: true}, false)
+		start, err := trust.Canonical(d.sb.Workspace)
+		require.NoError(t, err)
+		_, file := writeNested(t, start, "a")
+		source.Name = "test"
+		rules, err := policy.NewRules(d.sb.Workspace, d.sb.Home, tool.Specs([]tool.Tool{tool.NewRead(d.ws)}), source)
+		require.NoError(t, err)
+		d.c.cfg.Rules = rules
+
+		assert.Empty(t, d.c.newNested().Take(file), "%+v", source)
+	}
+}
+
+func TestNestedInstructionsRootIsTheWorkspacesOwnStartDirectory(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	dir := filepath.Join(base, "CaseDir")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	typed := filepath.Join(base, "casedir")
+	ws, err := tool.NewWorkspace(typed, nil)
+	if err != nil {
+		t.Skip("the volume tells names apart by case")
+	}
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "pkg"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "pkg", "AGENTS.md"), []byte("nested rule"), 0o600))
+	c := &Controller{cfg: Config{Trusted: true, Files: ws}}
+	target, err := ws.Target(filepath.Join(typed, "pkg", "file.go"))
+	require.NoError(t, err)
+
+	got := c.newNested().Take(target.Real)
+
+	require.Len(t, got, 1, "the root matches the prefix of Target.Real however the directory was typed")
+	assert.Equal(t, "nested rule", got[0].Text)
+}

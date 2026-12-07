@@ -596,7 +596,7 @@ func (s *rootStart) buildConfig(rt *pigruntime.Runtime, servers *pigruntime.Serv
 	out := app.Config{
 		Model: cfg.Model, SmallModel: cfg.SmallModel, Workspace: s.cwd, Tools: tools, JoinTimeout: joinTimeout, Rules: s.rules, Unattended: !s.fullscreen, Mode: s.mode, Effort: s.effort, Files: s.ws,
 		SandboxDirs: setDirs, ValidateSandboxDirs: validateDirs, TrustFile: s.paths.TrustFile, Home: tool.Dir{Given: s.userHome, Real: s.canonicalHome}, InstructionFallbacks: cfg.InstructionFallbacks,
-		Errors: slices.Concat(s.set.Errs, s.instructionErrs, skillErrs), Instructions: s.instructions, Tasks: s.tasks, Wake: s.fullscreen, Classifier: s.review, Outputs: s.outputs,
+		Errors: slices.Concat(s.set.Errs, s.instructionErrs, skillErrs), Instructions: s.instructions, Trusted: s.set.Trusted, Tasks: s.tasks, Wake: s.fullscreen, Classifier: s.review, Outputs: s.outputs,
 		Skills: skills, SkillPrefix: cfg.Skills.Prefix,
 		WorkflowModel: cfg.Workflows.Model, MaxWorkflows: cfg.Workflows.MaxWorkflows, MaxAgents: cfg.Workflows.MaxAgents,
 		Title: s.fullscreen && cfg.Terminal.Title,

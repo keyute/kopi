@@ -272,7 +272,7 @@ func (r *workflowRun) call(ctx context.Context, raw json.RawMessage) (result jso
 		head += " › " + label
 		name += " " + label
 	}
-	agent := &runner{c: c, name: name, id: r.task.ID(), d: newDisplay(tools), model: c.workflowModel(spec), noFiles: spec.noFiles, bound: r.bound}
+	agent := &runner{c: c, name: name, id: r.task.ID(), d: c.newDisplay(tools), model: c.workflowModel(spec), noFiles: spec.noFiles, bound: r.bound}
 	agent.emit = func(ev event.Event) {
 		agent.rec.Observe(ev)
 		r.bound(event.Session{ID: agent.sess.ID(), Event: agent.d.apply(ev)})

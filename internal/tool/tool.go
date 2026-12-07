@@ -40,6 +40,9 @@ type Tool struct {
 	Deferred bool
 	// Exclusive runs each call alone: no other call of the same response runs alongside it.
 	Exclusive bool
+	// Nested reports that a successful call delivers the instruction files of
+	// the directories its target is in, which its Target names.
+	Nested bool
 	// Run must acquire a nonmutating operation, call admit with its bound
 	// target before reading content or modifying files, and use that operation.
 	// admit returns the mode the call is admitted under.

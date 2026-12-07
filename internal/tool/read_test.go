@@ -460,3 +460,20 @@ func TestReadReachesAnAddedDirectory(t *testing.T) {
 	_, err = runRead(t, tool, `{"file_path":"a.txt"}`)
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
+
+func TestOnlyFileToolsDeliverNestedInstructions(t *testing.T) {
+	ws := newWorkspace(t, t.TempDir(), nil)
+	for _, tc := range []struct {
+		tool Tool
+		want bool
+	}{
+		{NewRead(ws), true},
+		{NewEdit(ws), true},
+		{NewWrite(ws), true},
+		{NewGlob(ws, nil), false},
+		{NewGrep(ws, nil), false},
+		{NewLS(ws, nil), false},
+	} {
+		assert.Equal(t, tc.want, tc.tool.Nested, tc.tool.Name)
+	}
+}

@@ -652,3 +652,46 @@ func realPath(t *testing.T, dir string) string {
 	require.NoError(t, err)
 	return real
 }
+
+func TestReadFileRefusesWhatOpenRefuses(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	store := filepath.Join(dir, "store")
+	writeFile(t, filepath.Join(store, "key"), "protected")
+	writeFile(t, filepath.Join(outside, "secret"), "outside")
+	writeFile(t, filepath.Join(dir, "plain"), "plain")
+	require.NoError(t, os.Symlink("plain", filepath.Join(dir, "inside")))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "plain"), filepath.Join(dir, "absolute")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret"), filepath.Join(dir, "out")))
+	require.NoError(t, os.Symlink(filepath.Join(store, "key"), filepath.Join(dir, "toStore")))
+	ws := newWorkspace(t, dir, []string{store})
+	realDir := ws.realDir
+
+	got, err := ws.ReadFile(filepath.Join(realDir, "plain"))
+	require.NoError(t, err)
+	assert.Equal(t, "plain", string(got))
+	got, err = ws.ReadFile(filepath.Join(realDir, "inside"))
+	require.NoError(t, err)
+	assert.Equal(t, "plain", string(got), "a link that stays inside reads")
+	_, err = ws.ReadFile(filepath.Join(realDir, "out"))
+	assert.ErrorIs(t, err, ErrOutsideWorkspace)
+	_, err = ws.ReadFile(filepath.Join(realDir, "absolute"))
+	assert.Error(t, err, "a Read refuses an absolute link, as os.Root does")
+	_, err = ws.ReadFile(filepath.Join(realDir, "toStore"))
+	assert.ErrorIs(t, err, ErrProtected)
+	_, err = ws.ReadFile(filepath.Join(realDir, "store", "key"))
+	assert.ErrorIs(t, err, ErrProtected)
+}
+
+func TestReadFileReadsInsideAnAddedDirectory(t *testing.T) {
+	dir, added := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(added, "f"), "added")
+	ws := newWorkspace(t, dir, nil)
+	real, err := filepath.EvalSymlinks(added)
+	require.NoError(t, err)
+	require.NoError(t, ws.Add(Dir{Given: added, Real: real}))
+
+	got, err := ws.ReadFile(filepath.Join(real, "f"))
+
+	require.NoError(t, err)
+	assert.Equal(t, "added", string(got))
+}

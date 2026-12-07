@@ -33,6 +33,8 @@ type Session struct {
 	// gate admits the session's tool calls; joining is the runtime's extension.
 	gate    *policy.Gate
 	joining *extension.Extension
+	// nested is nil for a session with none.
+	nested Nested
 	// partsMu guards parts, the system prompt as it is now.
 	partsMu        sync.Mutex
 	parts          []PromptPart
@@ -152,6 +154,16 @@ func (s *Session) recallAfterCompaction(text func() string) {
 		}
 		if err := s.inner.SendCustomMessage(context.Background(), recallMessage(line), &extension.SendMessageOptions{TriggerTurn: &passive}); err != nil {
 			slog.Warn("failed to recall after compaction", "error", err)
+		}
+	})
+}
+
+// forgetNestedAfterCompaction makes the instruction files due again after every
+// compaction that succeeded: the model no longer has them.
+func (s *Session) forgetNestedAfterCompaction() {
+	s.inner.Subscribe(func(ev agent.AgentEvent) {
+		if end, ok := ev.(agent.CompactionEndEvent); ok && !end.Aborted && end.ErrorMessage == "" {
+			s.nested.Reset()
 		}
 	})
 }

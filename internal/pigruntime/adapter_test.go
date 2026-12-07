@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/instruction"
 	"github.com/keyute/kopi/internal/pigruntime/pigruntimetest/mcpfake"
 	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
@@ -864,4 +868,159 @@ func TestBashCancellationDetailsLiveAndRestored(t *testing.T) {
 	var restored agent.AgentMessage
 	require.NoError(t, json.Unmarshal(encoded, &restored))
 	assert.Equal(t, []event.Event{live}, history([]agent.AgentMessage{restored}))
+}
+
+// nestedTool is a tool that delivers nested instruction files for the path it
+// is admitted on.
+func nestedTool(text string, err error) tool.Tool {
+	t := probeTool(nil)
+	t.Name, t.Nested = "Touch", true
+	t.Run = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (tool.Result, error) {
+		if _, admitErr := admit(policy.Target{Path: "a.go", Real: "/w/a/a.go"}); admitErr != nil {
+			return tool.Result{}, admitErr
+		}
+		return tool.Result{Text: text}, err
+	}
+	return t
+}
+
+type nestedFake struct {
+	taken []string
+	files []instruction.File
+	// reset, when not nil, receives once for each Reset.
+	reset chan struct{}
+}
+
+func (n *nestedFake) Take(path string) []instruction.File {
+	n.taken = append(n.taken, path)
+	return n.files
+}
+
+func (n *nestedFake) Reset() {
+	if n.reset != nil {
+		n.reset <- struct{}{}
+	}
+}
+
+func executeTouch(t *testing.T, touch tool.Tool, nested Nested) agent.AgentToolResult {
+	t.Helper()
+	gate := policy.NewGate(policy.NewAuthority(), tool.Specs([]tool.Tool{touch}), nil, nil, nil)
+	args := json.RawMessage(`{}`)
+	require.NoError(t, gate.Before(t.Context(), "call-1", touch.Name, args))
+	res, err := (agentTool{tool: touch, gate: gate, nested: nested}).Execute(t.Context(), "call-1", args, nil)
+	require.NoError(t, err)
+	return res
+}
+
+func TestToolResultCarriesNestedInstructionsAfterItsText(t *testing.T) {
+	nested := &nestedFake{files: []instruction.File{{Path: "/w/AGENTS.md", Text: "one"}, {Path: "/w/a/AGENTS.md", Text: "two"}}}
+
+	res := executeTouch(t, nestedTool("contents", nil), nested)
+
+	require.False(t, res.IsError)
+	assert.Equal(t, []string{"/w/a/a.go"}, nested.taken, "the path the tool was admitted on")
+	assert.Equal(t, "contents\n\nInstructions from /w/AGENTS.md:\none\n\nInstructions from /w/a/AGENTS.md:\ntwo", ai.ContentText(res.Content))
+
+	live, ok := translate(agent.ToolExecutionEndEvent{ToolCallID: "c1", ToolName: "Touch", Result: res})
+	require.True(t, ok)
+	assert.Equal(t, event.ToolEnd{CallID: "c1", Name: "Touch", Output: "contents", Loaded: []string{"/w/AGENTS.md", "/w/a/AGENTS.md"}}, live)
+
+	encoded, err := json.Marshal(agent.AgentMessage{ToolResult: &agent.ToolResultMessage{ToolCallID: "c1", ToolName: "Touch", Content: res.Content, Details: res.Details}})
+	require.NoError(t, err)
+	var restored agent.AgentMessage
+	require.NoError(t, json.Unmarshal(encoded, &restored))
+	assert.Equal(t, []event.Event{live}, history([]agent.AgentMessage{restored}))
+}
+
+func TestToolResultCarriesNoNestedInstructionsUnlessTheCallSucceededOnAMarkedTool(t *testing.T) {
+	files := []instruction.File{{Path: "/w/AGENTS.md", Text: "one"}}
+	unmarked := nestedTool("contents", nil)
+	unmarked.Nested = false
+	for _, tc := range []struct {
+		name      string
+		tool      tool.Tool
+		nested    *nestedFake
+		want      string
+		wantTaken int
+	}{
+		{"failed call", nestedTool("", errors.New("boom")), &nestedFake{files: files}, "boom", 0},
+		{"unmarked tool", unmarked, &nestedFake{files: files}, "contents", 0},
+		{"nothing to deliver", nestedTool("contents", nil), &nestedFake{}, "contents", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := executeTouch(t, tc.tool, tc.nested)
+
+			assert.Equal(t, tc.want, ai.ContentText(res.Content))
+			assert.Nil(t, res.Details)
+			assert.Len(t, tc.nested.taken, tc.wantTaken)
+		})
+	}
+}
+
+func TestParallelToolCallsDeliverANestedFileOnce(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	rule := filepath.Join(root, "a", "AGENTS.md")
+	require.NoError(t, os.MkdirAll(filepath.Dir(rule), 0o700))
+	require.NoError(t, os.WriteFile(rule, []byte("rule"), 0o600))
+	touch := nestedTool("contents", nil)
+	touch.Run = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (tool.Result, error) {
+		if _, err := admit(policy.Target{Real: filepath.Join(root, "a", "file.go")}); err != nil {
+			return tool.Result{}, err
+		}
+		return tool.Result{Text: "contents"}, nil
+	}
+	nested := instruction.NewNested(instruction.NestedSource{
+		Roots: func() []string { return []string{root} }, Held: func(string) bool { return false }, Untrusted: func(string) bool { return false },
+		Refused: func(string, string) bool { return false }, Read: os.ReadFile,
+	})
+	gate := policy.NewGate(policy.NewAuthority(), tool.Specs([]tool.Tool{touch}), nil, nil, nil)
+	args := json.RawMessage(`{}`)
+	const calls = 8
+	var delivered atomic.Int32
+	var wg sync.WaitGroup
+	for i := range calls {
+		id := fmt.Sprintf("call-%d", i)
+		require.NoError(t, gate.Before(t.Context(), id, touch.Name, args))
+		wg.Go(func() {
+			res, err := (agentTool{tool: touch, gate: gate, nested: nested}).Execute(t.Context(), id, args, nil)
+			assert.NoError(t, err)
+			if strings.Contains(ai.ContentText(res.Content), "Instructions from") {
+				delivered.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+
+	assert.Equal(t, int32(1), delivered.Load())
+}
+
+func TestReadResultWithNestedInstructionsDisplaysAsWithout(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.go"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "long.go"), []byte(strings.Repeat("line\n", 2500)), 0o600))
+	ws, err := tool.NewWorkspace(dir, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	read := tool.NewRead(ws)
+	gate := policy.NewGate(policy.NewAuthority(), tool.Specs([]tool.Tool{read}), nil, nil, nil)
+	run := func(file string, nested Nested) event.ToolEnd {
+		args, err := json.Marshal(map[string]string{"file_path": file})
+		require.NoError(t, err)
+		require.NoError(t, gate.Before(t.Context(), "c", "Read", args))
+		res, err := (agentTool{tool: read, gate: gate, nested: nested}).Execute(t.Context(), "c", args, nil)
+		require.NoError(t, err)
+		require.False(t, res.IsError, ai.ContentText(res.Content))
+		return toolEnd("c", "Read", res.Content, res.IsError, res.Details)
+	}
+
+	for _, file := range []string{"empty.go", "long.go"} {
+		want := run(file, nil)
+		got := run(file, &nestedFake{files: []instruction.File{{Path: "/w/AGENTS.md", Text: "rule"}}})
+
+		assert.Equal(t, want.Output, got.Output, file)
+		assert.Equal(t, []string{"/w/AGENTS.md"}, got.Loaded, file)
+		assert.Equal(t, read.Display.Summary(want.Output), read.Display.Summary(got.Output), file)
+	}
+	assert.Equal(t, "empty file", read.Display.Summary(run("empty.go", nil).Output))
 }

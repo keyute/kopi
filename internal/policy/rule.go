@@ -542,6 +542,16 @@ func (r *Rules) Hides(tool string, root, t Target) bool {
 	return false
 }
 
+// Refuses reports whether the rules alone deny a call of tool on t or make it
+// ask, a rule without a path included.
+func (r *Rules) Refuses(tool string, t Target) bool {
+	if r == nil {
+		return false
+	}
+	eff, _, _ := r.decide(tool, &t, "")
+	return eff == effectDeny || eff == effectAsk
+}
+
 func (r *Rules) listHides(rules []rule, tool string, root, t Target) bool {
 	atRoot, atT := &call{target: &root}, &call{target: &t}
 	_, rootJudged := r.listMatches(rules, tool, atRoot, true)
