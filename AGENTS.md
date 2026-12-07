@@ -7,22 +7,7 @@ Kopi is a terminal coding agent in Go, built on PiG. `docs/` says what it does f
 - Use Taskfile, never the Go tools directly: `task build`, `task test`, `task lint`, `task fmt`. For one test: `task test -- ./internal/foo -run TestX`.
 - `task test` runs with `-race`; use `task test:norace` for allocation checks.
 - Never commit, tag or push.
-- A change to what a user sees updates its doc in the same change.
-
-## Read before changing
-
-| Changing | Read |
-| --- | --- |
-| `internal/tui` | `internal/tui/AGENTS.md` |
-| `internal/pigruntime`, or use of PiG | `internal/pigruntime/AGENTS.md` |
-| Permissions, the classifier | `docs/permissions.md` |
-| The sandbox | `docs/sandbox.md` |
-| A tool, modes, background tasks | `docs/tools.md` |
-| Commands, keys, print mode | `docs/usage.md` |
-| A config key | `docs/configuration.md` |
-| Subagents, workflows | `docs/subagents.md`, `docs/workflows.md` |
-| MCP, skills, trust, instruction files | `docs/mcp.md`, `docs/skills.md`, `docs/trust.md` |
-| Models, sign-in, plan limits | `docs/providers.md` |
+- Before changing `internal/tui`, or `internal/pigruntime` and any use of PiG, read that package's `AGENTS.md`. Before changing a feature, read its page in `docs/`.
 
 ## Layout
 
@@ -46,7 +31,6 @@ Kopi is a terminal coding agent in Go, built on PiG. `docs/` says what it does f
 
 - Kopi writes its own state only under `$KOPI_HOME` (default `~/.kopi`) and never writes `config.json`. Never touch another tool's store (`~/.pi`, `~/.pig`, `~/.claude`), in tests too. Shared places such as `~/.agents/skills` are read only.
 - A saved session supplies no setting. Every session opens with the config and its flags; what the human typed (`/model`, `/effort`, `/add-dir`) lasts until Kopi exits; what they granted a session (mode, edits, `Workflow`) ends with it.
-- There is always a session, except during the first-run login.
 - Trust answers and sign-ins are saved; `--trust` is not.
 
 ## Print mode
@@ -89,6 +73,7 @@ Kopi is a terminal coding agent in Go, built on PiG. `docs/` says what it does f
 
 ## Docs
 
-- README is a landing page. `docs/<topic>.md` says what a user does and sees; each fact is in one topic and others link to it.
-- Use tables for flags, keys and limits. Describe a mechanism only where the user must act on it.
-- A rule for one package goes in that package's `AGENTS.md`. Add one here only if it crosses packages and the code cannot show it.
+- README is a landing page. `docs/` is the user guide, not a spec: tests hold exact behaviour. A page says what a user types or sets, what can run or leave the machine, and what they would try that fails.
+- A change to one of those updates its page in the same change, by rewriting the section, not adding a bullet. A bug fix or an edge case usually changes no doc.
+- Each fact is on one page; others link to it. Use tables for flags, keys and limits.
+- An `AGENTS.md` rule guides a decision not yet made. How existing code behaves goes in its comment or a test. A rule for one package goes in that package's `AGENTS.md`.

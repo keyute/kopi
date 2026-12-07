@@ -12,32 +12,12 @@ task fmt
 
 Tests use PiG's faux provider and a local HTTP mock server, never a live provider.
 
-### Manual live check
+Before a release, check by hand what they cannot reach:
 
-Basics:
-
-- [ ] `kopi login openai-codex`
-- [ ] Run with a model and ask it to read a file
-- [ ] Try `/execute`, `/plan`, Ctrl+C and `--continue`
-- [ ] `kopi -p` with an argument
-- [ ] `kopi -p` with piped input
-- [ ] `/copy` on a reply with two code blocks, then `2`, pastes the first block without its fence; on a reply without code it pastes the whole reply
-
-Sign-in, with a scratch `KOPI_HOME`:
-
-- [ ] `kopi login` lists `openai` and `openai-codex`
-- [ ] `kopi login openai-codex` opens the browser with `originator=kopi` in the URL
-- [ ] `kopi login openai` has `agent_name_hint=Kopi` and `ext_agent_host_id=urn:uuid:<installation_id>` in the URL, and OpenAI's consent screen names Kopi
-- [ ] `kopi logout openai-codex`, then a run suggests `kopi login`
-
-Background tasks:
-
-- [ ] Ask for `sleep 30; echo done` with Bash
-- [ ] Press Ctrl+B while it runs
-- [ ] The status line shows `1 shell`
-- [ ] When it ends, the `• shell finished` row appears and the model replies without a prompt
-- [ ] `/tasks` lists and stops a task
-- [ ] After quitting, `pgrep sleep` finds nothing
+- [ ] `kopi login <provider>` signs in through the browser, and the consent screen names Kopi for `openai`
+- [ ] A turn runs in the fullscreen interface and with `kopi -p`
+- [ ] `/copy` pastes into another program
+- [ ] A background command's end wakes the model
 
 ## Releasing
 
@@ -47,8 +27,4 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`: it builds four arch
 - A run uses its tag's workflow and formula, so re-running an old tag leaves a newer formula in the tap untouched.
 - `gh attestation verify <file> -R keyute/kopi` checks a downloaded archive.
 
-One-time setup:
-
-1. Create the public repository `keyute/homebrew-tap` with an initial commit. If its ruleset requires the `ci` check, list deploy keys as a bypass actor: the release pushes straight to `main`, which the check would reject.
-2. Generate a key with `ssh-keygen -t ed25519 -N "" -C kopi-release -f tap-deploy-key`. Add `tap-deploy-key.pub` to the tap as a deploy key with write access, create the environment `homebrew-release` in `keyute/kopi`, limit its deployment branches and tags to the tag pattern `v*`, add the private half as that environment's secret `HOMEBREW_TAP_DEPLOY_KEY`, then delete both files.
-3. Optionally, enable immutable releases in the settings of `keyute/kopi`.
+The formula is pushed with a write deploy key of `keyute/homebrew-tap`, held in the secret `HOMEBREW_TAP_DEPLOY_KEY` of this repository's `homebrew-release` environment. If the tap's ruleset requires the `ci` check, deploy keys must be able to bypass it.
