@@ -18,12 +18,12 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 | `plans/` | One [plan file](tools.md#exitplanmode) per session; never deleted |
 | `outputs/` | [Saved tool output](tools.md#saved-output), one folder per session; files over a week old are removed at startup |
 | `agents/` | Your [subagents](subagents.md), one Markdown file each |
-| `sandbox/` | Placeholder lock and record (Linux), see [sandbox](sandbox.md#linux-placeholders) |
+| `sandbox/` | Linux placeholders, see [sandbox](sandbox.md#linux-placeholders) |
 | `themes/` | Your [themes](#theme), `<name>.json` |
 | `kopi.log` | Fullscreen log |
 | `images/` | Pasted images, removed after a day |
-| `installation_id` | Installation UUID, created when a sign-in first asks |
-| `runtime/` | PiG's agent directory: `auth.json`, `sessions/`, `models-store.json` (see [models](providers.md#models)), an optional `models.json` and other PiG state |
+| `installation_id` | Installation UUID, created when a sign-in first asks; see [identity](providers.md#identity) |
+| `runtime/` | Credentials, sessions and the model catalog, see [models](providers.md#models) |
 
 ## Top-level keys
 
@@ -53,11 +53,16 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 - Unset, each start uses the default model of a provider with a credential, environment credentials included. Nothing is saved; a notice names the model.
 - With several providers' credentials, the runtime's order decides; set `model` to pin it.
 - With no credential, the fullscreen interface asks which provider to log in to; print mode fails with a hint to run `kopi login`.
-- Every model key (`smallModel`, `classifier.model`, `workflows.model`, a [subagent](subagents.md) definition's `model`) is checked at start. A value that is not `provider/id` always fails. An unknown model, or one whose provider has no credential, fails naming the provider, but only where the key's feature can run:
-  - `smallModel`: always.
-  - `classifier.model`: when `classifier.enabled`.
-  - `workflows.model`: in the fullscreen interface, or with a bare `Workflow` allow rule, and no `Workflow` deny rule.
-  - A definition's `model`: with no `Agent` deny rule, or where `Workflow` can become callable, as for `workflows.model`.
+
+Every model key is checked at start. A value that is not `provider/id` always fails. An unknown model, or one whose provider has no credential, fails naming the provider, but only where the key's feature can run:
+
+| Key | Picks the model of | Unset | Checked at start |
+| --- | --- | --- | --- |
+| `smallModel` | `WebFetch`, `WebSearch` and session titles | The session model | Always |
+| `classifier.model` | The [classifier](permissions.md#classifier) | The session model | When `classifier.enabled` |
+| `workflows.model` | [Workflow](workflows.md#configuration) agents without a definition `model` | The session model | In the fullscreen interface, or with a bare `Workflow` allow rule, and no `Workflow` deny rule |
+| A [subagent](subagents.md) definition's `model` | That subagent | The session model | With no `Agent` deny rule, or where `Workflow` can become callable, as for `workflows.model` |
+
 - In the fullscreen interface, a model key that shares the provider of a configured `model` without a credential gets the first-run login instead, when that provider offers a sign-in or an API key and Kopi knows the id; an unknown id fails at start with the login hint.
 
 ## `mode`
@@ -185,13 +190,7 @@ Built-in segments: `model`, `context`, `branch`, `mode`, and:
 - `cost` and `total` are list-price estimates, not what a subscription sign-in bills.
 - `total` covers the whole session in any view, omits a running workflow agent, and after a resume holds only the main session's earlier cost.
 - `<window>` is `5h`, `wk`, `mo`, `mo_code`, `premium` or `chat`; [Plan limits](providers.md#plan-limits) lists which providers have which. These segments draw no label or separator, are not in the default layout, and naming one makes Kopi call the provider's usage endpoint.
-- `changes`:
-  - Untracked files are not counted.
-  - Kopi runs a hardened `git diff` in the workspace, unsandboxed, in any folder trusted or not, only when an entry names `changes` and the workspace is in a repository at start. External diff drivers, textconv and fsmonitor hooks are off; git does not write the index.
-  - A clean or process filter from the repository's or your git config still runs on files `.gitattributes` assigns to it.
-  - A bare repository found without a `.git` is not used (git 2.38 or later).
-  - A missing object in a partial clone is not fetched (git 2.45 or later).
-  - It refreshes at start, when a turn starts and on every status refresh.
+- `changes` counts tracked files only; untracked files are not counted. Kopi runs `git diff` in the workspace, unsandboxed and in any folder trusted or not, only when an entry names `changes` and the workspace is in a repository at start. It refreshes at start, when a turn starts and on every status refresh. A clean or process filter from the repository's or your git config still runs on files `.gitattributes` assigns to it.
 
 A `segments` entry:
 
@@ -276,7 +275,20 @@ Defaults: left `workflow › $description`, `$phase`; right `$bar  $progress`, `
 - Built-in names: `catppuccin-mocha`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `gruvbox-dark`, `gruvbox-light`, `tokyonight-night`, `tokyonight-day`, `rose-pine`, `rose-pine-dawn`, `solarized-dark`, `solarized-light`, `dracula`, `ansi-dark` and `ansi-light`; the last two use the terminal's own 16 colours.
 - Any other name reads `themes/<name>.json` in Kopi's home:
   - `base`: required, a built-in theme.
-  - `colors`: optional overrides by role: `accent`, `success`, `error`, `warning`, `muted`, `dim`, `text`, `userMessageBg`, `userCommandBg`, `heading`, `link`, `code`, `frame`. `userMessageBg` shades your messages; `userCommandBg` a `!` command and the input while you type one; `code` also colours plain code-block text.
+  - `colors`: optional overrides by role:
+    - `accent`
+    - `success`
+    - `error`
+    - `warning`
+    - `muted`
+    - `dim`
+    - `text`
+    - `userMessageBg`: shades your messages
+    - `userCommandBg`: shades a `!` command and the input while you type one
+    - `heading`
+    - `link`
+    - `code`: also colours plain code-block text
+    - `frame`
   - `codeTheme`: optional Chroma style for code blocks.
 - A colour is `#rgb`, `#rrggbb` or 0 to 255.
 - Kopi follows dark/light changes where the terminal reports them (DEC mode 2031); elsewhere the start theme stays.
@@ -294,6 +306,6 @@ Defaults: left `workflow › $description`, `$phase`; right `$bar  $progress`, `
   - `auto` sends OSC 9 when `TERM_PROGRAM` is `ghostty`, `iTerm.app`, `WarpTerminal` or `WezTerm`, or `TERM` is `xterm-kitty` or `xterm-ghostty`; the bell otherwise, including under tmux.
 - Any other value stops Kopi at start.
 
-## Not implemented
+## Limitations
 
-- A project `config.json`.
+- There is no project `config.json`; only the one in Kopi's home is read.

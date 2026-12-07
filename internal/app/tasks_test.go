@@ -625,7 +625,7 @@ func TestTaskEndDuringApprovalWaitsForBoundary(t *testing.T) {
 	approvals := subscribeTo[event.ApprovalRequested](h.c)
 	requests := make(chan pigruntimetest.Request, 1)
 	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(call("Exec", "call-1")), pigruntimetest.Capture(t, requests, "ok")})
-	h.c.EnterExecute()
+	h.c.enterExecute()
 
 	w, err := h.c.Submit(t.Context(), Main, "run it")
 	require.NoError(t, err)

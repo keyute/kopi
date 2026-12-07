@@ -1937,12 +1937,12 @@ func TestChangesEventRendersInStatusLine(t *testing.T) {
 func TestPageKeyDropsAgentFocusAndScrollsTheTranscript(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	notices(m, 40)
-	require.True(t, m.focus.on)
+	require.True(t, m.rows.focus.on)
 	require.True(t, m.view().follow)
 
 	press(m, pgUp)
 
-	assert.False(t, m.focus.on)
+	assert.False(t, m.rows.focus.on)
 	assert.False(t, m.view().follow)
 }
 

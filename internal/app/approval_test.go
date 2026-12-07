@@ -40,7 +40,7 @@ func editHarness(t *testing.T, cfg Config) (*harness, pigruntimetest.Sandbox) {
 	cfg.Tools = []tool.Tool{tool.NewEdit(ws), tool.NewWrite(ws)}
 	h := newHarness(t, sb, cfg)
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	return h, sb
 }
 
@@ -113,7 +113,7 @@ func TestApprovalReadRefusesRemovedDirectory(t *testing.T) {
 	const contents = "synthetic private contents"
 	require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
 	decide(t, h.c, dir, trust.Untrusted)
-	require.NoError(t, h.c.AddDir(dir))
+	require.NoError(t, h.c.addDir(dir))
 
 	approvals := subscribeTo[event.ApprovalRequested](h.c)
 	requests := make(chan pigruntimetest.Request, 1)
@@ -125,7 +125,7 @@ func TestApprovalReadRefusesRemovedDirectory(t *testing.T) {
 	require.NoError(t, err)
 	req := receiveEvent(t, approvals)
 	assert.Equal(t, "call-1", req.CallID)
-	require.NoError(t, h.c.RemoveDir(dir))
+	require.NoError(t, h.c.removeDir(dir))
 	require.True(t, h.c.Answer(req.Token, policy.Decision{Answer: policy.Allow}))
 	wait(t, w.Done())
 
@@ -631,7 +631,7 @@ func TestApprovalReusedCallIDCannotReuseAnswer(t *testing.T) {
 					require.NoError(t, h.c.Resume(t.Context(), id))
 				}
 				assert.Equal(t, policy.Plan, h.c.Status().Mode)
-				h.c.EnterExecute()
+				h.c.enterExecute()
 				w, err = h.c.Submit(t.Context(), Main, "edit b.txt")
 				require.NoError(t, err)
 			}
@@ -678,7 +678,7 @@ func TestApprovalAllowEditsResetsAcrossSessions(t *testing.T) {
 				require.NoError(t, h.c.NewSession(t.Context()))
 			}
 			assert.Equal(t, policy.Plan, h.c.Status().Mode)
-			h.c.EnterExecute()
+			h.c.enterExecute()
 			w, err = h.c.Submit(t.Context(), Main, "edit b.txt")
 			require.NoError(t, err)
 			second := receiveEvent(t, approvals)
@@ -1128,7 +1128,7 @@ func TestEditsGrantFromAChildCoversTheRoot(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
 	edits := []tool.Tool{tool.NewEdit(ws), tool.NewWrite(ws)}
 	a := newAgentHarness(t, sb, Config{Tools: edits, AgentTools: edits}, agentDef("worker"))
-	a.c.EnterExecute()
+	a.c.enterExecute()
 	approvals := subscribeTo[event.ApprovalRequested](a.c)
 	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(editCall("c1", "a.txt")), pigruntimetest.Text("edited")})
 	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("ack"), pigruntimetest.ToolCalls(editCall("r1", "b.txt")), pigruntimetest.Text("done")})

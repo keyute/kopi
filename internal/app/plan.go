@@ -41,7 +41,7 @@ func (c *Controller) AnswerPlan(token uint64, a tool.PlanAnswer) bool {
 		if a.Approved {
 			// The call's result tells the model the mode, so no mode line follows.
 			c.main.told = modeLine(policy.Execute, "", false)
-			c.EnterExecute()
+			c.enterExecute()
 		}
 	})
 }

@@ -93,7 +93,7 @@ func TestSingleClickTogglesFoldAndCopiesNothing(t *testing.T) {
 
 	assert.Nil(t, cmd)
 	assert.Contains(t, screen(m), "▾ Read 2 files")
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 	assert.Empty(t, reversedRows(m))
 	assert.Empty(t, m.clip.(*fakeClipboard).written)
 }
@@ -144,7 +144,7 @@ func TestDoubleAndTripleClickSelectWordAndLine(t *testing.T) {
 
 		time.Sleep(300 * time.Millisecond)
 		cmd := click()
-		assert.Equal(t, "alpha beta gamma", strings.TrimRight(m.sel.text(m.view().lines), " "))
+		assert.Equal(t, "alpha beta gamma", strings.TrimRight(m.ptr.sel.text(m.view().lines), " "))
 		runCopy(t, cmd)
 
 		time.Sleep(401 * time.Millisecond)
@@ -200,7 +200,7 @@ func TestDragAnchorsViewportWhileDialogChangesGeometry(t *testing.T) {
 	assert.Equal(t, top, m.top())
 	assert.Equal(t, text, screen(m)[row])
 	moveTo(m, 5, row)
-	assert.Equal(t, point{top + row, 5}, m.sel.head)
+	assert.Equal(t, point{top + row, 5}, m.ptr.sel.head)
 	releaseAt(m, 5, row)
 	assert.Equal(t, m.maxOffset(), m.top(), "following resumes after release")
 }
@@ -218,13 +218,13 @@ func TestDragAtTopEdgeAutoScrolls(t *testing.T) {
 	tick := moveTo(m, 3, 0)
 	require.NotNil(t, tick, "holding the top row starts the auto-scroll")
 	assert.Nil(t, moveTo(m, 4, 0), "one tick chain at a time")
-	assert.Equal(t, point{top, 4}, m.sel.head)
+	assert.Equal(t, point{top, 4}, m.ptr.sel.head)
 
 	_, cmd := m.Update(autoScrollMsg{})
 	assert.NotNil(t, cmd, "it re-arms while held at the edge")
 	assert.Equal(t, top-1, m.top())
-	assert.Equal(t, point{top - 1, 4}, m.sel.head)
-	assert.Equal(t, point{top + 2, 3}, m.sel.anchor)
+	assert.Equal(t, point{top - 1, 4}, m.ptr.sel.head)
+	assert.Equal(t, point{top + 2, 3}, m.ptr.sel.anchor)
 
 	releaseAt(m, 4, 0)
 	_, cmd = m.Update(autoScrollMsg{})
@@ -243,7 +243,7 @@ func TestTranscriptDragStaysInTheTranscript(t *testing.T) {
 	moveTo(m, 30, m.composerTop())
 	cmd := releaseAt(m, 30, m.composerTop())
 
-	assert.Equal(t, point{m.top() + last, 30}, m.sel.head, "clamped to the last transcript row")
+	assert.Equal(t, point{m.top() + last, 30}, m.ptr.sel.head, "clamped to the last transcript row")
 	assert.False(t, m.composer.ta.HasSelection())
 	assert.Equal(t, "draft", m.composer.value())
 	assertCopied(t, m, cmd, "first")
@@ -254,14 +254,14 @@ func TestComposerClickReturnsFocusFromBusyAgent(t *testing.T) {
 		t.Run(fmt.Sprintf("submit %t", submit), func(t *testing.T) {
 			m, c := focused(t, explorer("t1"))
 			press(m, down)
-			require.Equal(t, "t1", m.focus.id)
+			require.Equal(t, "t1", m.rows.focus.id)
 			m.composer.paste("draft")
 			m.arrange()
 			shown := m.shown
 
 			pressAt(m, 7, m.composerTop())
 			releaseAt(m, 7, m.composerTop())
-			assert.Equal(t, agentFocus{}, m.focus)
+			assert.Equal(t, agentFocus{}, m.rows.focus)
 			if submit {
 				press(m, enter)
 				assert.Equal(t, []string{"draft"}, c.submitted)
@@ -280,13 +280,13 @@ func TestComposerClickReturnsFocusFromBusyAgent(t *testing.T) {
 func TestMouseOutsideComposerKeepsAgentFocus(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	press(m, down)
-	want := m.focus
+	want := m.rows.focus
 
 	pressAt(m, 0, 0)
 	releaseAt(m, 0, 0)
-	assert.Equal(t, want, m.focus)
+	assert.Equal(t, want, m.rows.focus)
 	m.Update(tea.MouseClickMsg{X: 0, Y: m.composerTop(), Button: tea.MouseRight})
-	assert.Equal(t, want, m.focus)
+	assert.Equal(t, want, m.rows.focus)
 }
 
 func TestComposerDragNeverSelectsTranscript(t *testing.T) {
@@ -299,7 +299,7 @@ func TestComposerDragNeverSelectsTranscript(t *testing.T) {
 	moveTo(m, 3, rowOf(t, m, "κ first"))
 	cmd := releaseAt(m, 3, 0)
 
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 	assert.Empty(t, reversedRows(m))
 	assert.True(t, m.composer.ta.HasSelection())
 	assertCopied(t, m, cmd, "hello")
@@ -359,7 +359,7 @@ func TestQueuedRowAndStatusLineCopy(t *testing.T) {
 	releaseAt(m, 4, last)
 	pressAt(m, 4, last)
 	assertCopied(t, m, releaseAt(m, 4, last), "model-1")
-	assert.True(t, m.sel.empty(), "the flash redraws the status line")
+	assert.True(t, m.ptr.sel.empty(), "the flash redraws the status line")
 
 	m.clip = &fakeClipboard{}
 	assertCopied(t, m, dragRow(m, 0, 3, rowOf(t, m, "❯ a")), "a")
@@ -372,7 +372,7 @@ func TestOneLiveSelection(t *testing.T) {
 	}
 	transcript := surface{
 		func(t *testing.T, m *model) { dragRow(m, 2, 7, rowOf(t, m, "κ first")) },
-		func(m *model) bool { return m.selIn == regionTranscript && !m.sel.empty() },
+		func(m *model) bool { return m.ptr.selIn == regionTranscript && !m.ptr.sel.empty() },
 	}
 	composer := surface{
 		func(_ *testing.T, m *model) { dragRow(m, 2, 7, m.composerTop()) },
@@ -380,7 +380,7 @@ func TestOneLiveSelection(t *testing.T) {
 	}
 	rows := surface{
 		func(t *testing.T, m *model) { dragRow(m, 0, 3, rowOf(t, m, "❯ a")) },
-		func(m *model) bool { return m.selIn == regionRows && !m.sel.empty() },
+		func(m *model) bool { return m.ptr.selIn == regionRows && !m.ptr.sel.empty() },
 	}
 	reason := surface{
 		func(_ *testing.T, m *model) { a := m.geo.fields[0]; dragRow(m, a.x, a.x+5, a.y) },
@@ -435,7 +435,7 @@ func TestReasonFieldDragCopies(t *testing.T) {
 
 	assertCopied(t, m, dragRow(m, a.x, a.x+5, a.y), "alpha")
 	assert.Equal(t, "alpha", m.frontDialog().field().ta.SelectedText())
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 }
 
 func TestReasonFieldSelectionIsReplaced(t *testing.T) {
@@ -498,7 +498,7 @@ func TestRowSelectionClearsWhenItsRowsChange(t *testing.T) {
 	send(m, event.QueueChanged{Pending: []event.Queued{{Text: "c"}, {Text: "b"}}})
 
 	require.Equal(t, row, rowOf(t, m, "❯ c"), "the rows keep their count")
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 	assert.Empty(t, reversedRows(m))
 }
 
@@ -508,13 +508,13 @@ func TestRowSelectionClearsWhenTheWorkingRowTakesItsPlace(t *testing.T) {
 	n := len(m.below)
 	y := m.transcriptHeight() + 1 + len(m.pending) - busyRows
 	dragRow(m, 0, 10, y)
-	require.Equal(t, regionRows, m.selIn)
+	require.Equal(t, regionRows, m.ptr.selIn)
 
 	send(m, event.TurnStart{Prompt: "go"})
 
 	require.Len(t, m.below, n, "the busy rows are paid for by queue rows")
 	require.True(t, strings.HasPrefix(screen(m)[y], "⠋ Working"))
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 }
 
 func TestRowSelectionSurvivesSpinnerTicks(t *testing.T) {
@@ -556,8 +556,8 @@ func TestDragStaysInItsSurface(t *testing.T) {
 		pressAt(m, 2, row)
 		moveTo(m, 1, rowOf(t, m, "κ first"))
 
-		assert.Equal(t, regionRows, m.selIn)
-		assert.Equal(t, point{0, 1}, m.sel.head, "clamped to the first lower row")
+		assert.Equal(t, regionRows, m.ptr.selIn)
+		assert.Equal(t, point{0, 1}, m.ptr.sel.head, "clamped to the first lower row")
 		for _, r := range reversedRows(m) {
 			assert.GreaterOrEqual(t, r, m.transcriptHeight())
 		}
@@ -571,7 +571,7 @@ func TestDragStaysInItsSurface(t *testing.T) {
 		moveTo(m, 7, last)
 		cmd := releaseAt(m, 7, last)
 
-		assert.True(t, m.sel.empty())
+		assert.True(t, m.ptr.sel.empty())
 		assertCopied(t, m, cmd, "hello world")
 	})
 }
@@ -590,8 +590,8 @@ func TestWheelInvalidatesHeldFoldClickOnlyWhenViewportMoves(t *testing.T) {
 			m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 			if scrolls {
 				require.NotEqual(t, top, m.top())
-				assert.Equal(t, hit{}, m.drag.hit, "the click is cleared")
-				assert.Equal(t, regionTranscript, m.drag.region, "the drag goes on")
+				assert.Equal(t, hit{}, m.ptr.drag.hit, "the click is cleared")
+				assert.Equal(t, regionTranscript, m.ptr.drag.region, "the drag goes on")
 			} else {
 				require.Equal(t, top, m.top())
 			}
@@ -641,7 +641,7 @@ func TestSelectionClearsOnResizeFoldSessionAndTheme(t *testing.T) {
 
 			clear(m)
 
-			assert.True(t, m.sel.empty())
+			assert.True(t, m.ptr.sel.empty())
 			assert.Empty(t, reversedRows(m))
 		})
 	}
@@ -675,21 +675,21 @@ func TestActiveTranscriptDragClearsWhenCoordinatesChange(t *testing.T) {
 			notices(m, 30)
 			pressAt(m, 2, 2)
 			require.NotNil(t, moveTo(m, 6, 0))
-			require.False(t, m.sel.empty())
-			require.True(t, m.ticking)
+			require.False(t, m.ptr.sel.empty())
+			require.True(t, m.ptr.ticking)
 
 			invalidate(m)
 
-			assert.Equal(t, drag{}, m.drag)
-			assert.True(t, m.sel.empty())
+			assert.Equal(t, drag{}, m.ptr.drag)
+			assert.True(t, m.ptr.sel.empty())
 			top := m.top()
 			_, cmd := m.Update(autoScrollMsg{})
 			assert.Nil(t, cmd, "a late tick cannot restart the drag")
 			assert.Equal(t, top, m.top())
-			assert.False(t, m.ticking)
+			assert.False(t, m.ptr.ticking)
 			assert.Nil(t, moveTo(m, 10, 1))
 			assert.Nil(t, releaseAt(m, 10, 1))
-			assert.True(t, m.sel.empty())
+			assert.True(t, m.ptr.sel.empty())
 			assert.Empty(t, reversedRows(m))
 			assert.Empty(t, m.clip.(*fakeClipboard).written)
 		})
@@ -712,11 +712,11 @@ func TestTranscriptDragWhenCandidatesConsumeViewport(t *testing.T) {
 					for range clicks {
 						pressAt(m, 8, 2)
 					}
-					require.Equal(t, clicks, m.drag.count)
+					require.Equal(t, clicks, m.ptr.drag.count)
 					tick := moveTo(m, 10, m.transcriptHeight()-1)
 					require.NotNil(t, tick)
-					require.True(t, m.ticking)
-					require.False(t, m.sel.empty())
+					require.True(t, m.ptr.ticking)
+					require.False(t, m.ptr.sel.empty())
 
 					settle(m, load)
 
@@ -725,23 +725,23 @@ func TestTranscriptDragWhenCandidatesConsumeViewport(t *testing.T) {
 					if height == 10 {
 						require.Zero(t, m.transcriptHeight())
 						require.NotPanics(t, func() { assert.Nil(t, moveTo(m, 12, 0)) })
-						assert.Equal(t, drag{}, m.drag)
-						assert.True(t, m.sel.empty())
+						assert.Equal(t, drag{}, m.ptr.drag)
+						assert.True(t, m.ptr.sel.empty())
 						_, cmd := m.Update(tick())
 						assert.Nil(t, cmd, "a pending tick cannot restart the drag")
-						assert.False(t, m.ticking)
+						assert.False(t, m.ptr.ticking)
 						assert.Zero(t, m.top())
 						assert.Nil(t, releaseAt(m, 12, 0))
 						assert.Empty(t, m.clip.(*fakeClipboard).written)
 					} else {
 						require.Positive(t, m.transcriptHeight())
-						assert.Equal(t, regionTranscript, m.drag.region)
+						assert.Equal(t, regionTranscript, m.ptr.drag.region)
 						assert.Nil(t, moveTo(m, 12, 0))
-						assert.False(t, m.sel.empty())
+						assert.False(t, m.ptr.sel.empty())
 						assert.NotNil(t, releaseAt(m, 12, 0))
 						_, cmd := m.Update(tick())
 						assert.Nil(t, cmd)
-						assert.False(t, m.ticking)
+						assert.False(t, m.ptr.ticking)
 					}
 				})
 			})
@@ -760,15 +760,15 @@ func TestActiveTranscriptDragHoldsTheLinesAndReleaseCopiesWhatWasShown(t *testin
 	send(m, event.TextDelta{Text: "Done."})
 
 	assert.Equal(t, held, m.view().lines, "the group sealing waits for the drag")
-	assert.True(t, m.stale)
-	assert.Equal(t, regionTranscript, m.drag.region)
-	assert.False(t, m.sel.empty())
+	assert.True(t, m.ptr.stale)
+	assert.Equal(t, regionTranscript, m.ptr.drag.region)
+	assert.False(t, m.ptr.sel.empty())
 
 	assertCopied(t, m, releaseAt(m, 8, row), "b.go")
 
-	assert.False(t, m.stale)
+	assert.False(t, m.ptr.stale)
 	assert.NotEqual(t, held, m.view().lines, "released, the lines catch up")
-	assert.True(t, m.sel.empty(), "the lines above the selection changed")
+	assert.True(t, m.ptr.sel.empty(), "the lines above the selection changed")
 }
 
 func TestSelectionClearsWhenLinesAboveChange(t *testing.T) {
@@ -782,7 +782,7 @@ func TestSelectionClearsWhenLinesAboveChange(t *testing.T) {
 
 	send(m, event.TextDelta{Text: "Done."})
 
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 	assert.Empty(t, reversedRows(m))
 }
 
@@ -796,7 +796,7 @@ func TestSelectionSurvivesBlockAppendedBelow(t *testing.T) {
 
 	send(m, event.Notice{Text: "other"})
 
-	assert.Equal(t, "first", m.sel.text(m.view().lines))
+	assert.Equal(t, "first", m.ptr.sel.text(m.view().lines))
 	assert.Equal(t, []int{row}, reversedRows(m))
 }
 
@@ -875,7 +875,7 @@ func liveDrag(t *testing.T) (*model, int) {
 	row := rowOf(t, m, "• Bash go test ./...")
 	pressAt(m, 2, row)
 	moveTo(m, 6, row)
-	require.Equal(t, regionTranscript, m.drag.region)
+	require.Equal(t, regionTranscript, m.ptr.drag.region)
 	return m, row
 }
 
@@ -903,12 +903,12 @@ func TestHeldTranscriptDragKeepsItsLinesThroughLiveChangesThenCatchesUp(t *testi
 				liveChanges(m)
 
 				assert.Equal(t, held, m.view().lines, "the lines hold")
-				assert.True(t, m.stale)
-				assert.Equal(t, regionTranscript, m.drag.region)
+				assert.True(t, m.ptr.stale)
+				assert.Equal(t, regionTranscript, m.ptr.drag.region)
 
 				end(m, row)
 
-				assert.False(t, m.stale)
+				assert.False(t, m.ptr.stale)
 				assert.NotEqual(t, held, m.view().lines)
 				assert.Contains(t, body(m), "κ newest")
 				assert.Contains(t, body(m), "      two")
@@ -930,7 +930,7 @@ func TestReleaseCopiesWhatWasShownAndBlurCopiesNothing(t *testing.T) {
 
 		m.Update(tea.BlurMsg{})
 
-		assert.Equal(t, drag{}, m.drag)
+		assert.Equal(t, drag{}, m.ptr.drag)
 		assert.Empty(t, m.clip.(*fakeClipboard).written)
 	})
 }
@@ -944,8 +944,8 @@ func TestPressAfterAHoldLandsOnCurrentLines(t *testing.T) {
 
 		pressAt(m, 2, below)
 
-		require.False(t, m.stale)
-		text := strings.TrimRight(ansi.Strip(m.view().lines[m.sel.anchor.line].text), " ")
+		require.False(t, m.ptr.stale)
+		text := strings.TrimRight(ansi.Strip(m.view().lines[m.ptr.sel.anchor.line].text), " ")
 		assert.Equal(t, screen(m)[below], text, "the press selects what is drawn under it")
 		assert.NotEqual(t, stale[below], screen(m)[below], "which is not what the held lines had there")
 	})
@@ -969,7 +969,7 @@ func TestWheelAndAutoScrollStayOnTheHeldLines(t *testing.T) {
 		assert.Equal(t, held, m.view().lines)
 		assert.LessOrEqual(t, m.top(), len(held)-m.transcriptHeight())
 		releaseAt(m, 6, 0)
-		assert.False(t, m.stale)
+		assert.False(t, m.ptr.stale)
 	})
 }
 
@@ -997,11 +997,11 @@ func TestReplacementPressDoesNotToggleUnseenFold(t *testing.T) {
 		}
 		require.NotEqual(t, hitNone, next.kind)
 		require.NotEqual(t, old, next)
-		require.True(t, m.stale)
+		require.True(t, m.ptr.stale)
 		time.Sleep(time.Second)
 		pressAt(m, 4, row)
 		require.Equal(t, next, m.foldHit(tea.Mouse{X: 4, Y: row, Button: tea.MouseLeft}))
-		require.Equal(t, regionTranscript, m.drag.region)
+		require.Equal(t, regionTranscript, m.ptr.drag.region)
 		releaseAt(m, 4, row)
 		assert.False(t, m.view().folds.expanded[next.id])
 		assert.False(t, m.view().folds.open[next.id])
@@ -1171,7 +1171,7 @@ func TestPressWheelDragSelectsFromThePress(t *testing.T) {
 	row := rowOf(t, m, "κ n25")
 	pressAt(m, 2, row)
 	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
-	require.Equal(t, regionTranscript, m.drag.region)
+	require.Equal(t, regionTranscript, m.ptr.drag.region)
 
 	cmd := dragBetween(m, 2, row+wheelStep, 4, row+wheelStep)
 
@@ -1184,12 +1184,12 @@ func TestWheelUnderAMovedDragExtendsItsHead(t *testing.T) {
 	row := rowOf(t, m, "κ n25")
 	pressAt(m, 2, row)
 	moveTo(m, 5, row)
-	anchor := m.sel.anchor
+	anchor := m.ptr.sel.anchor
 
 	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 
-	assert.Equal(t, point{m.top() + row, 5}, m.sel.head, "the pointer is over a line three above")
-	assert.Equal(t, anchor, m.sel.anchor)
+	assert.Equal(t, point{m.top() + row, 5}, m.ptr.sel.head, "the pointer is over a line three above")
+	assert.Equal(t, anchor, m.ptr.sel.anchor)
 }
 
 func TestRowAboveTickingKeepsASelection(t *testing.T) {
@@ -1214,11 +1214,11 @@ func TestRowAboveTickingKeepsASelection(t *testing.T) {
 func TestSelectionPastTheNewEndIsCleared(t *testing.T) {
 	m, _ := newTestModel(t, 40, 30)
 	send(m, event.Notice{Text: "first"})
-	m.sel, m.selIn = selection{anchor: point{40, 0}, head: point{41, 3}}, regionTranscript
+	m.ptr.sel, m.ptr.selIn = selection{anchor: point{40, 0}, head: point{41, 3}}, regionTranscript
 
 	m.relayout()
 
-	assert.True(t, m.sel.empty())
+	assert.True(t, m.ptr.sel.empty())
 }
 
 func TestDragOverTwoTablesKeepsThemApart(t *testing.T) {
@@ -1311,7 +1311,7 @@ func TestDragInAPreviewBesideTheOptionsCopiesOnlyThePreview(t *testing.T) {
 	cmd := dragBetween(m, left+2, top+1, left+16, top+3)
 
 	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
-	assert.Equal(t, regionPane, m.selIn)
+	assert.Equal(t, regionPane, m.ptr.selIn)
 	assert.Equal(t, []int{top + 1, top + 2, top + 3}, reversedRows(m))
 }
 
@@ -1321,7 +1321,7 @@ func TestDragOverTheOptionsBesideAPreviewCopiesOnlyTheLabels(t *testing.T) {
 	cmd := dragBetween(m, 0, top, 69, top+3)
 
 	assertCopied(t, m, cmd, "1. Postgres\nabout Postgres\n2. SQLite\nabout SQLite")
-	assert.Equal(t, regionRows, m.selIn)
+	assert.Equal(t, regionRows, m.ptr.selIn)
 }
 
 func TestDragFromAPreviewOutOfItStaysInIt(t *testing.T) {
@@ -1344,7 +1344,7 @@ func TestPressInAPreviewOnTheCustomFieldRowSelectsThePreview(t *testing.T) {
 
 	pressAt(m, left+2, field)
 
-	assert.Equal(t, regionPane, m.drag.region)
+	assert.Equal(t, regionPane, m.ptr.drag.region)
 	assert.Zero(t, d.sel, "the dialog's selection stays")
 	cmd := dragBetween(m, left+2, field, left+2, top+1)
 	assertCopied(t, m, cmd, "func main() {\n  run()\n}")
@@ -1364,7 +1364,7 @@ func TestPressBetweenTheOptionsAndAPreviewIsNotInIt(t *testing.T) {
 
 	pressAt(m, left-1, top+1)
 
-	assert.Equal(t, regionRows, m.drag.region)
+	assert.Equal(t, regionRows, m.ptr.drag.region)
 }
 
 func TestDoubleClickAWordInAPreviewCopiesIt(t *testing.T) {

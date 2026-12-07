@@ -80,7 +80,7 @@ func sendRecords(t *testing.T, m *model, evs ...event.Event) {
 	t.Helper()
 	ticking := m.spinning
 	_, cmd := m.Update(eventsMsg(evs))
-	if !m.recordsWriting {
+	if !m.term.recordsWriting {
 		return
 	}
 	batch, ok := cmd().(tea.BatchMsg)
@@ -92,10 +92,10 @@ func sendRecords(t *testing.T, m *model, evs ...event.Event) {
 	}
 	require.Len(t, batch, want, "bridge wait and record sequence")
 	deliverRecords(t, m, batch[1])
-	require.False(t, m.recordsWriting)
+	require.False(t, m.term.recordsWriting)
 }
 
-func state(m *model) tea.ProgramState { return m.programStatus(m.attention()).State }
+func state(m *model) tea.ProgramState { return m.term.programStatus(m.attention()).State }
 
 var (
 	turnStart = event.TurnStart{Prompt: "go"}
@@ -193,7 +193,7 @@ func TestProgramStatusStates(t *testing.T) {
 		}, tea.ProgramStatus{App: "kopi", State: tea.ProgramStateDone}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, func() tea.ProgramStatus { m := tc.set(t); return m.programStatus(m.attention()) }())
+			assert.Equal(t, tc.want, func() tea.ProgramStatus { m := tc.set(t); return m.term.programStatus(m.attention()) }())
 		})
 	}
 }
@@ -351,8 +351,8 @@ func TestChildRecordsReconcileLatestAfterHeldWrite(t *testing.T) {
 	written := make(chan tea.Msg)
 	go func() { written <- sequence[0]() }()
 	<-ready
-	require.True(t, m.recordsWriting)
-	require.Empty(t, m.records, "no delivered snapshot before acknowledgement")
+	require.True(t, m.term.recordsWriting)
+	require.Empty(t, m.term.records, "no delivered snapshot before acknowledgement")
 
 	c.agents = nil
 	c.workflows = []app.WorkflowStatus{{ID: "t2", Description: "intermediate", State: tool.TaskRunning}}
@@ -370,10 +370,10 @@ func TestChildRecordsReconcileLatestAfterHeldWrite(t *testing.T) {
 	close(release)
 	_, follow := m.Update(<-written)
 	require.Nil(t, follow, "RawMsg is processed before acknowledgement")
-	require.Empty(t, m.records)
+	require.Empty(t, m.term.records)
 	_, follow = m.Update(sequence[1]())
-	require.Equal(t, map[string]string{"t1": "researcher › survey", "t2": "workflow › original"}, m.records)
-	require.True(t, m.recordsWriting, "acknowledgement starts reconciliation")
+	require.Equal(t, map[string]string{"t1": "researcher › survey", "t2": "workflow › original"}, m.term.records)
+	require.True(t, m.term.recordsWriting, "acknowledgement starts reconciliation")
 	deliverRecords(t, m, follow)
 
 	report := func(id, title string) string {
@@ -383,8 +383,8 @@ func TestChildRecordsReconcileLatestAfterHeldWrite(t *testing.T) {
 		report("t1", "researcher › survey") + report("t2", "workflow › original"),
 		ansi.ClearProgramStatusID("t1") + report("t2", "workflow › latest"),
 	}, *raw)
-	assert.Equal(t, map[string]string{"t2": "workflow › latest"}, m.records)
-	assert.False(t, m.recordsWriting)
+	assert.Equal(t, map[string]string{"t2": "workflow › latest"}, m.term.records)
+	assert.False(t, m.term.recordsWriting)
 	assert.Nil(t, m.syncRecords(), "no later stale working record remains queued")
 }
 
@@ -487,7 +487,7 @@ func TestFinishedTurnWhilePresentIsReportedWithoutAGlyph(t *testing.T) {
 			send(m, turnStart)
 			send(m, turnEnd(tc.status))
 			assert.Equal(t, tc.want, state(m))
-			assert.Empty(t, m.unseen)
+			assert.Empty(t, m.term.unseen)
 			assert.Equal(t, "κ kopi", m.View().WindowTitle)
 		})
 	}
@@ -538,7 +538,7 @@ func TestNotifySilentWhenADialogClosesOntoARestingRecord(t *testing.T) {
 	send(m, turnEnd(event.Completed))
 	m.Update(tea.FocusMsg{})
 	m.Update(tea.BlurMsg{})
-	require.Empty(t, m.unseen)
+	require.Empty(t, m.term.unseen)
 	require.Equal(t, tea.ProgramStateDone, state(m))
 	*raw = nil
 
@@ -811,7 +811,7 @@ func TestSessionChangeBatchedWithTurnEnd(t *testing.T) {
 			send(m, turnStart)
 			send(m, turnEnd(outcome), event.SessionChanged{})
 			assert.Equal(t, tea.ProgramStateIdle, state(m))
-			assert.False(t, m.mainEnded)
+			assert.False(t, m.term.mainEnded)
 			assert.Empty(t, *raw)
 		})
 	}
@@ -869,7 +869,7 @@ func TestProgramResume(t *testing.T) {
 	assert.Nil(t, m.View().ProgramResume, "no message yet")
 
 	m.status.MessageCount = 1
-	m.quitting = true
+	m.term.quitting = true
 	assert.Nil(t, m.View().ProgramResume, "the human quit")
 
 	m, _ = resumableModel(t)

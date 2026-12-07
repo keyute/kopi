@@ -184,15 +184,6 @@ func TestMCPDisplayNeedsOnlyTheName(t *testing.T) {
 	}
 }
 
-func TestValidateMCPServerName(t *testing.T) {
-	for _, name := range []string{"github", "github-other", "my.server", "my_server", "_github", "café-docs", "A1"} {
-		assert.NoError(t, ValidateMCPServerName(name), name)
-	}
-	for _, name := range []string{"", "github__other", "github_", "github.", "github..other", "github._other", "café", ".."} {
-		assert.ErrorIs(t, ValidateMCPServerName(name), ErrInvalidMCPServerName, name)
-	}
-}
-
 func TestMCPSavesALongResult(t *testing.T) {
 	outputs, dir := newSavedOutputs(t)
 	long := "head" + strings.Repeat("x", 3*maxOutputPart) + "tail"

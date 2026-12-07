@@ -26,7 +26,6 @@ import (
 
 	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/sandbox"
-	"github.com/keyute/kopi/internal/tool"
 )
 
 const Version = 1
@@ -452,7 +451,7 @@ func validateClassifier(c Classifier) error {
 
 func validateMCPServers(servers map[string]MCPServer) error {
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
-		if err := tool.ValidateMCPServerName(name); err != nil {
+		if err := policy.ValidateMCPServerName(name); err != nil {
 			return fmt.Errorf("%w: mcpServers.%s: %w", ErrInvalidValue, name, err)
 		}
 		if err := servers[name].Validate(); err != nil {

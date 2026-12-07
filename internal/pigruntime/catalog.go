@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -15,6 +16,29 @@ const (
 	catalogRefreshTimeout   = 5 * time.Second
 	modelListRefreshTimeout = 15 * time.Second
 )
+
+// modelLists is the state of the model-list refreshes: the forced fetch of a
+// provider whose model is unknown and the background refreshes of the providers
+// in use.
+type modelLists struct {
+	// mu guards every field but refreshes, whose Add also runs under it so that
+	// none starts after stopRefresh has run.
+	mu sync.Mutex
+	// refreshed holds the outcome of each provider's catalog fetch; a
+	// present key means it ran. fetching holds a channel closed when the
+	// provider's fetch in flight ends.
+	refreshed map[string]error
+	fetching  map[string]chan struct{}
+	// used holds the providers whose models this process resolved. stopRefresh
+	// is set once StartModelListRefresh has run.
+	used        map[string]struct{}
+	stopRefresh context.CancelFunc
+	// refreshCtx lives until stopRefresh; refreshLateLocked derives from it.
+	refreshCtx context.Context
+	// refreshes counts the startup refresh and the refreshes of providers first
+	// used after start.
+	refreshes sync.WaitGroup
+}
 
 // refreshModels fetches provider's model list from the remote catalog, once
 // per provider per process, and returns the failure if there was one. The first
@@ -32,13 +56,13 @@ const (
 // on a bump.
 func (r *Runtime) refreshModels(ctx context.Context, provider string) error {
 	for {
-		r.refreshMu.Lock()
-		if err, ok := r.refreshed[provider]; ok {
-			r.refreshMu.Unlock()
+		r.lists.mu.Lock()
+		if err, ok := r.lists.refreshed[provider]; ok {
+			r.lists.mu.Unlock()
 			return err
 		}
-		if done, ok := r.fetching[provider]; ok {
-			r.refreshMu.Unlock()
+		if done, ok := r.lists.fetching[provider]; ok {
+			r.lists.mu.Unlock()
 			select {
 			case <-done:
 				continue
@@ -47,17 +71,17 @@ func (r *Runtime) refreshModels(ctx context.Context, provider string) error {
 			}
 		}
 		done := make(chan struct{})
-		r.fetching[provider] = done
-		r.refreshMu.Unlock()
+		r.lists.fetching[provider] = done
+		r.lists.mu.Unlock()
 
 		err := r.fetchModels(ctx, provider)
 
-		r.refreshMu.Lock()
-		delete(r.fetching, provider)
+		r.lists.mu.Lock()
+		delete(r.lists.fetching, provider)
 		if ctx.Err() == nil {
-			r.refreshed[provider] = err
+			r.lists.refreshed[provider] = err
 		}
-		r.refreshMu.Unlock()
+		r.lists.mu.Unlock()
 		close(done)
 		return err
 	}
@@ -95,14 +119,14 @@ func (r *Runtime) fetchModels(ctx context.Context, provider string) error {
 // bump. The late refresh holds the provider's fetching slot, so a forced fetch
 // for it waits for the refresh instead of cancelling it.
 func (r *Runtime) StartModelListRefresh() {
-	r.refreshMu.Lock()
-	defer r.refreshMu.Unlock()
-	providers := slices.Sorted(maps.Keys(r.used))
-	r.refreshCtx, r.stopRefresh = context.WithCancel(context.Background())
-	ctx, cancel := context.WithTimeout(r.refreshCtx, modelListRefreshTimeout)
-	r.refreshes.Add(1)
+	r.lists.mu.Lock()
+	defer r.lists.mu.Unlock()
+	providers := slices.Sorted(maps.Keys(r.lists.used))
+	r.lists.refreshCtx, r.lists.stopRefresh = context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(r.lists.refreshCtx, modelListRefreshTimeout)
+	r.lists.refreshes.Add(1)
 	go func() {
-		defer r.refreshes.Done()
+		defer r.lists.refreshes.Done()
 		defer cancel()
 		if len(providers) == 0 {
 			return
@@ -112,24 +136,24 @@ func (r *Runtime) StartModelListRefresh() {
 }
 
 // refreshLateLocked refreshes in the background the model list of a provider
-// first used after StartModelListRefresh. The caller holds refreshMu, in the section that added the
+// first used after StartModelListRefresh. The caller holds lists.mu, in the section that added the
 // provider to used, so no forced fetch can slip in before the slot is taken.
 // It leaves refreshed unset: a forced fetch waiting on the slot then fetches.
 func (r *Runtime) refreshLateLocked(provider string) {
-	if r.refreshCtx == nil || r.refreshCtx.Err() != nil {
+	if r.lists.refreshCtx == nil || r.lists.refreshCtx.Err() != nil {
 		return
 	}
 	done := make(chan struct{})
-	r.fetching[provider] = done
-	r.refreshes.Add(1)
+	r.lists.fetching[provider] = done
+	r.lists.refreshes.Add(1)
 	go func() {
-		defer r.refreshes.Done()
-		ctx, cancel := context.WithTimeout(r.refreshCtx, modelListRefreshTimeout)
+		defer r.lists.refreshes.Done()
+		ctx, cancel := context.WithTimeout(r.lists.refreshCtx, modelListRefreshTimeout)
 		defer cancel()
 		r.refreshModelList(ctx, []string{provider})
-		r.refreshMu.Lock()
-		delete(r.fetching, provider)
-		r.refreshMu.Unlock()
+		r.lists.mu.Lock()
+		delete(r.lists.fetching, provider)
+		r.lists.mu.Unlock()
 		close(done)
 	}()
 }

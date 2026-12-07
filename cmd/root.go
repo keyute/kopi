@@ -80,11 +80,14 @@ func rootCmd() *cobra.Command {
 			return setupLogging(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			flagRules := []policy.Source{
-				{Name: "--allowed-tools", Allow: splitRules(allowed)},
-				{Name: "--disallowed-tools", Deny: splitRules(disallowed)},
-			}
-			return run(cmd, args, printOnly, trustRun, resumeToken, flagRules, addDirs, app.OpenRequest{ResumeID: resumeID, Continue: cont})
+			return run(cmd, args, rootFlags{
+				printOnly: printOnly, trustRun: trustRun, resumeToken: resumeToken, addDirs: addDirs,
+				rules: []policy.Source{
+					{Name: "--allowed-tools", Allow: policy.SplitRules(allowed)},
+					{Name: "--disallowed-tools", Deny: policy.SplitRules(disallowed)},
+				},
+				req: app.OpenRequest{ResumeID: resumeID, Continue: cont},
+			})
 		},
 	}
 	cmd.PersistentFlags().String("model", "", "model as provider/id (overrides the config file)")
@@ -102,30 +105,6 @@ func rootCmd() *cobra.Command {
 	return cmd
 }
 
-// splitRules splits each value on commas outside parentheses, which enclose
-// path globs like Edit(src/{a,b}/**).
-func splitRules(values []string) []string {
-	var rules []string
-	for _, v := range values {
-		depth, start := 0, 0
-		for i, r := range v {
-			switch r {
-			case '(':
-				depth++
-			case ')':
-				depth--
-			case ',':
-				if depth == 0 {
-					rules = append(rules, strings.TrimSpace(v[start:i]))
-					start = i + 1
-				}
-			}
-		}
-		rules = append(rules, strings.TrimSpace(v[start:]))
-	}
-	return rules
-}
-
 // permissionRules builds the rules from each config permission list named by
 // the layer that set it, then the flags.
 func permissionRules(cwd, home string, tools []tool.Tool, perms config.Permissions, origins map[string]string, flagRules []policy.Source) (*policy.Rules, error) {
@@ -134,9 +113,7 @@ func permissionRules(cwd, home string, tools []tool.Tool, perms config.Permissio
 		{Name: origins["permissions.ask"], Ask: perms.Ask},
 		{Name: origins["permissions.deny"], Deny: perms.Deny},
 	}
-	// ToolSearch, Skill, WebSearch, AskUserQuestion, ExitPlanMode, Agent, SendMessage, Workflow and StructuredOutput are known to rules even when the session lacks them.
-	specs := tool.Specs(slices.Concat(tools, []tool.Tool{tool.NewToolSearch(nil, nil, nil, nil), tool.NewSkill(nil, ""), tool.NewWebSearch(nil), tool.NewAskUserQuestion(nil), tool.NewExitPlanMode(nil, nil), tool.NewAgent(nil, nil), tool.NewSendMessage(nil), tool.NewWorkflow(nil, nil, 1, 1, false, false), tool.NewStructuredOutput(nil, nil)}))
-	rules, err := policy.NewRules(cwd, home, specs, append(sources, flagRules...)...)
+	rules, err := policy.NewRules(cwd, home, tool.RuleSpecs(tools), append(sources, flagRules...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load permission rules: %w", err)
 	}
@@ -281,87 +258,65 @@ func readPrompt(in io.Reader, args []string) (string, error) {
 	return strings.Join(prompt, "\n\n"), nil
 }
 
-func run(cmd *cobra.Command, args []string, printOnly, trustRun bool, resumeToken string, flagRules []policy.Source, addDirs []string, req app.OpenRequest) (err error) {
-	paths, err := config.ResolvePaths()
-	if err != nil {
+// rootFlags are the root command's flag values that bear on starting a
+// session.
+type rootFlags struct {
+	printOnly, trustRun bool
+	resumeToken         string
+	rules               []policy.Source
+	addDirs             []string
+	req                 app.OpenRequest
+}
+
+// rootStart is what the root command resolves and assembles, phase by phase,
+// before the controller exists; each phase fills its own fields.
+type rootStart struct {
+	cmd   *cobra.Command
+	flags rootFlags
+
+	// resolve
+	paths         config.Paths
+	resolved      *config.Resolved
+	effort        pigruntime.Effort
+	mode          policy.Mode
+	fullscreen    bool
+	prompt        string
+	userHome, cwd string
+
+	// decideTrust
+	themes          tui.Themes
+	canonicalHome   string
+	projectSkills   []string
+	set             app.ServerSet
+	instructions    []instruction.Group
+	instructionErrs []error
+
+	// run opens these, with the cleanup each needs
+	outputs *tool.Outputs
+	ws      *tool.Workspace
+	plans   *tool.Plans
+	tasks   *tool.Tasks
+
+	// buildTools
+	shell, planShell *tool.Shell
+	review           *classifier.Classifier
+	tools            []tool.Tool
+	agents           []subagent.Definition
+	rules            *policy.Rules
+}
+
+func run(cmd *cobra.Command, args []string, flags rootFlags) error {
+	s := &rootStart{cmd: cmd, flags: flags}
+	if err := s.resolve(args); err != nil {
 		return err
-	}
-	resolved, effort, err := resolveConfig(cmd, paths)
-	if err != nil {
-		return err
-	}
-	mode, err := policy.ParseMode(resolved.Config.Mode)
-	if err != nil {
-		return err
-	}
-	fullscreen := !printOnly && isTerminal(cmd.InOrStdin()) && isTerminal(cmd.OutOrStdout())
-	if fullscreen && trustRun {
-		return errors.New("--trust works only in print mode: the fullscreen interface asks instead")
-	}
-	var prompt string
-	if fullscreen {
-		if len(args) > 0 {
-			return fmt.Errorf("unexpected argument %q: pass -p to print the response to a prompt", args[0])
-		}
-	} else if prompt, err = readPrompt(cmd.InOrStdin(), args); err != nil {
-		return err
-	}
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("failed to resolve home directory: %w", err)
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("failed to resolve working directory: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM)
 	defer stop()
 
-	themes, err := tui.LoadThemes(paths.ThemeDir, resolved.Config.Theme.Dark, resolved.Config.Theme.Light)
-	if err != nil {
-		return fmt.Errorf("failed to use \"theme\" in %s: %w", paths.ConfigFile, err)
-	}
-	var ask app.AskTrust
-	if fullscreen {
-		ask = func(req app.TrustRequest) (app.TrustChoice, error) {
-			askCtx, stopAsk := signal.NotifyContext(ctx, os.Interrupt)
-			defer stopAsk()
-			return tui.AskTrust(askCtx, cmd.InOrStdin(), cmd.OutOrStdout(), tui.Options{Keys: resolved.Config.Keys, Themes: themes}, req)
-		}
-	}
-	// The instruction walk runs on the path trust is decided on.
-	instructionDir, err := trust.Canonical(cwd)
-	if err != nil {
+	if err := s.decideTrust(ctx); err != nil {
 		return err
 	}
-	projectInstructions := instruction.Find(instructionDir, resolved.Config.InstructionFallbacks)
-	canonicalHome, err := trust.Canonical(userHome)
-	if err != nil {
-		return err
-	}
-	projectSkills := app.ProjectSkills(instructionDir, canonicalHome)
-	set, err := app.ResolveServers(resolved.Config.MCPServers, paths.TrustFile, cwd, userHome, projectInstructions, projectSkills, ask, trustRun)
-	if errors.Is(err, app.ErrSavedUntrusted) {
-		return fmt.Errorf("failed to use --trust: %w", err)
-	}
-	if err != nil {
-		return err
-	}
-	if set.Undecided {
-		var parts []string
-		if len(set.Untrusted) > 0 {
-			parts = append(parts, "the MCP servers in its "+policy.ProjectMCPFile)
-		}
-		if len(projectInstructions) > 0 {
-			parts = append(parts, "its instruction files")
-		}
-		if len(projectSkills) > 0 {
-			parts = append(parts, "its skills")
-		}
-		slog.Warn("this folder is not trusted, so " + skippedList(parts) + " skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run")
-	}
-	instructions, instructionErrs := instruction.Load(paths.InstructionFile, []instruction.Root{{Dir: instructionDir, Trusted: set.Trusted}}, resolved.Config.InstructionFallbacks)
 	// From here until the frontend runs, SIGINT does not kill Kopi: stdio
 	// servers run in their own process group, so the terminal's SIGINT does not
 	// reach them, and the deferred Close must run. It ends startup at Start or
@@ -375,76 +330,45 @@ func run(cmd *cobra.Command, args []string, printOnly, trustRun bool, resumeToke
 	defer signal.Stop(interrupts)
 	// workRunning is set when Close leaves work running; see below.
 	var workRunning bool
-	outputs := tool.NewOutputs(paths.OutputsDir)
-	outputs.Prune(time.Now())
-	servers := pigruntime.StartServers(pigruntime.ServerOptions{Servers: set.Servers, CWD: cwd, Version: kopiVersion(), Outputs: outputs})
+	s.outputs = tool.NewOutputs(s.paths.OutputsDir)
+	s.outputs.Prune(time.Now())
+	servers := pigruntime.StartServers(pigruntime.ServerOptions{Servers: s.set.Servers, CWD: s.cwd, Version: kopiVersion(), Outputs: s.outputs})
 	// Closed even under running work: stdio servers would outlive the process,
 	// and a call they are serving can fail as the process exits anyway.
 	defer servers.Close()
 
-	sb, planSB, setDirs, validateSandboxDirs, unavailable, err := openSandbox(cmd.Context(), resolved.Config.Sandbox, cwd, userHome, paths.Home)
+	sb, planSB, setDirs, validateDirs, unavailable, err := openSandbox(cmd.Context(), s.resolved.Config.Sandbox, s.cwd, s.userHome, s.paths.Home)
 	if err != nil {
 		return err
 	}
 
-	ws, err := tool.NewWorkspace(cwd, []string{paths.Home})
+	s.ws, err = tool.NewWorkspace(s.cwd, []string{s.paths.Home})
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if !workRunning {
-			ws.Close()
+			s.ws.Close()
 		}
 	}()
-	plans := tool.NewPlans(paths.PlansDir)
-	tasks := tool.NewTasks()
+	s.plans = tool.NewPlans(s.paths.PlansDir)
+	s.tasks = tool.NewTasks()
 	// Commands run in their own session, so they would otherwise outlive Kopi.
-	defer tasks.StopAll()
-	// rt opens only once the rules are checked, so a bad rule creates nothing;
-	// WebFetch's calls come after that.
-	var rt *pigruntime.Runtime
+	defer s.tasks.StopAll()
 	// c resolves the session model, which the closures read when a call runs.
 	var c *app.Controller
 	answer := func(ctx context.Context, system, prompt string) (string, error) {
 		return c.SideAnswer(ctx, c.SmallModel(), pigruntime.DefaultEffort, system, prompt)
 	}
-	classifierOn := resolved.Config.Classifier.Enabled
-	var review *classifier.Classifier
-	if classifierOn {
-		stage := func(effort pigruntime.Effort) classifier.Answer {
-			return func(ctx context.Context, system, prompt string) (string, error) {
-				return c.SideAnswer(ctx, cmp.Or(resolved.Config.Classifier.Model, c.Model()), effort, system, prompt)
-			}
-		}
-		review = classifier.New(stage(pigruntime.LowestEffort), stage(pigruntime.MediumEffort), resolved.Config.Classifier.Instructions, sandbox.Expand(resolved.Config.Sandbox.DenyRead, cwd, userHome))
+	classify := func(ctx context.Context, effort pigruntime.Effort, system, prompt string) (string, error) {
+		return c.SideAnswer(ctx, cmp.Or(s.resolved.Config.Classifier.Model, c.Model()), effort, system, prompt)
 	}
-	// rules is set below; the search tools consult it only when they run.
-	var rules *policy.Rules
-	hidden := func(name string, root, t policy.Target) bool { return rules.Hides(name, root, t) }
-	shell, planShell := tool.NewShell(cwd, sb).WithOutputs(outputs), tool.NewShell(cwd, planSB).WithOutputs(outputs)
-	tools := rootTools(ws, plans, outputs, hidden, shell, planShell, tasks, resolved.Config.Sandbox.AllowUnsandboxed, fullscreen, answer)
-	// A subagent can have every built-in the root can, whether or not this run
-	// offers it, except the tool of the shared task registry.
-	var subagentTools []string
-	for _, t := range slices.Concat(tools, []tool.Tool{tool.NewWebSearch(nil), tool.NewSkill(nil, "")}) {
-		if t.Name != "TaskStop" {
-			subagentTools = append(subagentTools, t.Name)
-		}
-	}
-	agents, err := subagent.Load(paths.AgentsDir, subagentTools)
-	if err != nil {
-		return err
-	}
-	rules, err = permissionRules(cwd, userHome, tools, resolved.Config.Permissions, resolved.Origins, flagRules)
-	if err != nil {
+	if err := s.buildTools(sb, planSB, answer, classify); err != nil {
 		return err
 	}
 
-	if fullscreen {
-		if err := os.MkdirAll(paths.Home, 0o700); err != nil {
-			return fmt.Errorf("failed to create kopi home: %w", err)
-		}
-		restore, err := logToFile(cmd, paths.LogFile)
+	if s.fullscreen {
+		restore, err := s.openLog()
 		if err != nil {
 			return err
 		}
@@ -454,7 +378,9 @@ func run(cmd *cobra.Command, args []string, printOnly, trustRun bool, resumeToke
 	if unavailable != nil {
 		slog.Warn("sandbox is unavailable; Bash runs without it and needs approval or an allow rule", "err", unavailable)
 	}
-	rt, err = openRuntime(ctx, paths, cwd)
+	// rt opens only once the rules are checked, so a bad rule creates nothing;
+	// WebFetch's calls come after that.
+	rt, err := openRuntime(ctx, s.paths, s.cwd)
 	if err != nil {
 		return err
 	}
@@ -463,147 +389,13 @@ func run(cmd *cobra.Command, args []string, printOnly, trustRun bool, resumeToke
 			rt.Close()
 		}
 	}()
-	checkModel := func(ref, origin string) error {
-		err := rt.Check(startCtx, pigruntime.OpenOptions{Model: ref})
-		if err == nil || fullscreen && sameProviderNoCredential(err, resolved.Config.Model, ref) {
-			return nil
-		}
-		if errors.Is(err, pigruntime.ErrNoCredential) {
-			providers, listErr := rt.Providers(ctx)
-			if listErr != nil {
-				return errors.Join(err, listErr)
-			}
-			return diagnose(err, ref, origin, paths, app.OpenRequest{}, providers)
-		}
-		if errors.Is(err, pigruntime.ErrUnknownModel) {
-			return unknownModelError(err, ref, "", paths)
-		}
+	if err := s.checkModelKeys(ctx, startCtx, rt); err != nil {
 		return err
 	}
-	if resolved.Config.SmallModel != "" {
-		if err := checkModel(resolved.Config.SmallModel, resolved.Origins["smallModel"]); err != nil {
-			return fmt.Errorf("failed to use %q in %s: %w", "smallModel", paths.ConfigFile, err)
-		}
-	}
-	// Workflow agents run only where Workflow can become callable.
-	workflowCallable := !rules.Removes("Workflow") && (fullscreen || rules.Allows("Workflow"))
-	if workflowCallable && resolved.Config.Workflows.Model != "" {
-		if err := checkModel(resolved.Config.Workflows.Model, resolved.Origins["workflows.model"]); err != nil {
-			return fmt.Errorf("failed to use %q in %s: %w", "workflows.model", paths.ConfigFile, err)
-		}
-	}
-	if classifierOn && resolved.Config.Classifier.Model != "" {
-		if err := checkModel(resolved.Config.Classifier.Model, resolved.Origins["classifier.model"]); err != nil {
-			return fmt.Errorf("failed to use %q in %s: %w", "classifier.model", paths.ConfigFile, err)
-		}
-	}
-	for _, def := range agents {
-		if def.Effort != "" {
-			if _, err := pigruntime.ParseEffort(def.Effort); err != nil {
-				return fmt.Errorf("failed to use effort in %s: %w", def.Path, err)
-			}
-		}
-		if def.Model == "" {
-			continue
-		}
-		_, _, err := config.ParseModelRef(def.Model)
-		// A definition's model serves the Agent tool and workflow agents.
-		if err == nil && (!rules.Removes("Agent") || workflowCallable) {
-			err = checkModel(def.Model, "")
-		}
-		if err != nil {
-			return fmt.Errorf("failed to use the model in %s: %w", def.Path, err)
-		}
-	}
-	var skillDirs []string
-	if set.Trusted {
-		skillDirs = projectSkills
-	}
-	skillDirs = append(skillDirs, paths.SkillsDir, filepath.Join(userHome, ".agents", "skills"))
-	skills, skillErrs := rt.Skills(skillDirs)
-	if len(skills) > 0 {
-		tools = append(tools, tool.NewSkill(skills, paths.Home))
-	}
-	// Only the fullscreen interface has a human to answer approvals.
-	cfg := app.Config{
-		Model: resolved.Config.Model, SmallModel: resolved.Config.SmallModel, Workspace: cwd, Tools: tools, JoinTimeout: joinTimeout, Rules: rules, Unattended: !fullscreen, Mode: mode, Effort: effort, Files: ws,
-		SandboxDirs: setDirs, ValidateSandboxDirs: validateSandboxDirs, TrustFile: paths.TrustFile, Home: tool.Dir{Given: userHome, Real: canonicalHome}, InstructionFallbacks: resolved.Config.InstructionFallbacks,
-		Errors: slices.Concat(set.Errs, instructionErrs, skillErrs), Instructions: instructions, Tasks: tasks, Wake: fullscreen, Classifier: review, Outputs: outputs,
-		Skills: skills, SkillPrefix: resolved.Config.Skills.Prefix,
-		WorkflowModel: resolved.Config.Workflows.Model, MaxWorkflows: resolved.Config.Workflows.MaxWorkflows, MaxAgents: resolved.Config.Workflows.MaxAgents,
-		Title: fullscreen && resolved.Config.Terminal.Title,
-	}
-	// Naming a plan limit segment in the layout makes Kopi read the plan limits on activity; /usage reads them too, on its own.
-	cfg.Limits = fullscreen && slices.ContainsFunc(config.SegmentNames(resolved.Config.StatusLine.Left, resolved.Config.StatusLine.Right), func(name string) bool {
-		return slices.Contains(config.LimitSegments, name)
-	})
-	// Print mode has no plan approval, so its session has no plan file.
-	if fullscreen {
-		cfg.Plans = plans
-		cfg.UserShell = tool.NewShell(cwd, nil).WithOutputs(outputs)
-	}
-	cfg.Agents = agents
-	cfg.AgentTools = agentTools(tools, ws, outputs, shell, planShell, resolved.Config.Sandbox.AllowUnsandboxed)
-	if len(set.Servers) > 0 {
-		cfg.Servers = servers
-	}
-	// Only the fullscreen interface records prompts.
-	if fullscreen {
-		store, err := history.Open(paths.HistoryFile, cwd, historyLimit)
-		if err != nil {
-			slog.Warn("failed to open prompt history", "err", err)
-		}
-		cfg.History = store
-	}
-	c = app.NewController(rt, cfg)
-	var f frontend
-	if fullscreen {
-		// Created before Start so the TUI shows the events Start emits.
-		f = tui.New(c, cmd.InOrStdin(), cmd.OutOrStdout(), tui.Options{
-			Version:       kopiVersion(),
-			Keys:          resolved.Config.Keys,
-			StatusLine:    resolved.Config.StatusLine,
-			Rows:          resolved.Config.Rows,
-			ImageDir:      paths.ImageDir,
-			Themes:        themes,
-			Terminal:      resolved.Config.Terminal,
-			ResumeCommand: resumeCommand(cmd),
-			ResumeToken:   resumeToken,
-		})
-	} else {
-		f = headless.New(c, prompt, cmd.OutOrStdout())
-	}
-	// After the frontend subscribes, so a trust question reaches it, and before
-	// the first session opens, so its first prompt carries the directories.
-	if err := c.AddDirs(addDirs); err != nil {
-		return fmt.Errorf("failed to use --add-dir: %w", err)
-	}
-	if fullscreen {
-		err = c.Start(startCtx, req)
-	} else {
-		// The headless frontend shows no notices or errors; startup's all
-		// arrive during Open.
-		unsubscribe := c.Subscribe(func(ev event.Event) {
-			switch ev := ev.(type) {
-			case event.Notice:
-				slog.Warn(printable(ev.Text, "    "))
-			case event.Error:
-				slog.Warn(printable(ev.Err.Error(), "    "))
-			}
-		})
-		err = c.Open(startCtx, req)
-		unsubscribe()
-	}
-	if err != nil {
-		var providers []pigruntime.Provider
-		var listErr error
-		if errors.Is(err, pigruntime.ErrNoCredential) {
-			providers, listErr = rt.Providers(ctx)
-		}
-		if listErr != nil {
-			return errors.Join(err, listErr)
-		}
-		return diagnose(err, c.Model(), resolved.Origins["model"], paths, req, providers)
+	c = app.NewController(rt, s.buildConfig(rt, servers, setDirs, validateDirs))
+	f := s.newFrontend(c)
+	if err := s.begin(ctx, startCtx, rt, c); err != nil {
+		return err
 	}
 	rt.StartModelListRefresh()
 	// SIGINT is a channel rather than part of the context because it must
@@ -628,40 +420,267 @@ func run(cmd *cobra.Command, args []string, printOnly, trustRun bool, resumeToke
 	return errors.Join(runErr, closeErr)
 }
 
-// rootTools is the root session's built-in tools. Read and Grep reach saved
-// output; only the root's Read, Write and Edit reach the plan file.
-func rootTools(ws *tool.Workspace, plans *tool.Plans, outputs *tool.Outputs, hidden tool.Hidden, shell, planShell *tool.Shell, tasks *tool.Tasks, allowUnsandboxed, wake bool, answer func(ctx context.Context, system, prompt string) (string, error)) []tool.Tool {
-	readWS := ws.WithOutputs(outputs)
-	rootWS := ws.WithPlans(plans)
-	return []tool.Tool{
-		tool.NewRead(rootWS.WithOutputs(outputs)), tool.NewGlob(ws, hidden), tool.NewGrep(readWS, hidden), tool.NewLS(ws, hidden),
-		tool.NewWrite(rootWS), tool.NewEdit(rootWS), tool.NewBash(shell, planShell, tasks, allowUnsandboxed, wake),
-		tool.NewTaskStop(tasks),
-		tool.NewWebFetch("Kopi/"+kopiVersion(), answer),
+// resolve reads the paths, the config and the flags, and decides the
+// interface and the prompt.
+func (s *rootStart) resolve(args []string) error {
+	var err error
+	s.paths, err = config.ResolvePaths()
+	if err != nil {
+		return err
 	}
+	s.resolved, s.effort, err = resolveConfig(s.cmd, s.paths)
+	if err != nil {
+		return err
+	}
+	s.mode, err = policy.ParseMode(s.resolved.Config.Mode)
+	if err != nil {
+		return err
+	}
+	s.fullscreen = !s.flags.printOnly && isTerminal(s.cmd.InOrStdin()) && isTerminal(s.cmd.OutOrStdout())
+	if s.fullscreen && s.flags.trustRun {
+		return errors.New("--trust works only in print mode: the fullscreen interface asks instead")
+	}
+	if s.fullscreen {
+		if len(args) > 0 {
+			return fmt.Errorf("unexpected argument %q: pass -p to print the response to a prompt", args[0])
+		}
+	} else if s.prompt, err = readPrompt(s.cmd.InOrStdin(), args); err != nil {
+		return err
+	}
+	s.userHome, err = os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("failed to resolve home directory: %w", err)
+	}
+	s.cwd, err = os.Getwd()
+	if err != nil {
+		return fmt.Errorf("failed to resolve working directory: %w", err)
+	}
+	return nil
 }
 
-// agentTools is tools with the file and shell tools rebound for a subagent.
-// ws is the plain workspace: only the root's own file tools reach the plan file.
-// Read and Grep also reach the session's saved output.
-func agentTools(tools []tool.Tool, ws *tool.Workspace, outputs *tool.Outputs, shell, planShell *tool.Shell, allowUnsandboxed bool) []tool.Tool {
-	readWS := ws.WithOutputs(outputs)
-	var out []tool.Tool
-	for _, t := range tools {
-		switch t.Name {
-		case "Bash":
-			out = append(out, tool.NewBash(shell, planShell, nil, allowUnsandboxed, false))
-		case "Read":
-			out = append(out, tool.NewRead(readWS))
-		case "Write":
-			out = append(out, tool.NewWrite(ws))
-		case "Edit":
-			out = append(out, tool.NewEdit(ws))
-		default:
-			out = append(out, t)
+// decideTrust loads the themes, decides whether the start directory is
+// trusted, asking in fullscreen, and loads the instruction files.
+func (s *rootStart) decideTrust(ctx context.Context) error {
+	var err error
+	s.themes, err = tui.LoadThemes(s.paths.ThemeDir, s.resolved.Config.Theme.Dark, s.resolved.Config.Theme.Light)
+	if err != nil {
+		return fmt.Errorf("failed to use \"theme\" in %s: %w", s.paths.ConfigFile, err)
+	}
+	var ask app.AskTrust
+	if s.fullscreen {
+		ask = func(req app.TrustRequest) (app.TrustChoice, error) {
+			askCtx, stopAsk := signal.NotifyContext(ctx, os.Interrupt)
+			defer stopAsk()
+			return tui.AskTrust(askCtx, s.cmd.InOrStdin(), s.cmd.OutOrStdout(), tui.Options{Keys: s.resolved.Config.Keys, Themes: s.themes}, req)
 		}
 	}
+	// The instruction walk runs on the path trust is decided on.
+	instructionDir, err := trust.Canonical(s.cwd)
+	if err != nil {
+		return err
+	}
+	projectInstructions := instruction.Find(instructionDir, s.resolved.Config.InstructionFallbacks)
+	s.canonicalHome, err = trust.Canonical(s.userHome)
+	if err != nil {
+		return err
+	}
+	s.projectSkills = app.ProjectSkills(instructionDir, s.canonicalHome)
+	s.set, err = app.ResolveServers(s.resolved.Config.MCPServers, s.paths.TrustFile, s.cwd, s.userHome, projectInstructions, s.projectSkills, ask, s.flags.trustRun)
+	if errors.Is(err, app.ErrSavedUntrusted) {
+		return fmt.Errorf("failed to use --trust: %w", err)
+	}
+	if err != nil {
+		return err
+	}
+	if s.set.Undecided {
+		var parts []string
+		if len(s.set.Untrusted) > 0 {
+			parts = append(parts, "the MCP servers in its "+policy.ProjectMCPFile)
+		}
+		if len(projectInstructions) > 0 {
+			parts = append(parts, "its instruction files")
+		}
+		if len(s.projectSkills) > 0 {
+			parts = append(parts, "its skills")
+		}
+		slog.Warn("this folder is not trusted, so " + skippedList(parts) + " skipped; run kopi here in a terminal to be asked whether to trust it, or pass --trust to trust it for this run")
+	}
+	s.instructions, s.instructionErrs = instruction.Load(s.paths.InstructionFile, []instruction.Root{{Dir: instructionDir, Trusted: s.set.Trusted}}, s.resolved.Config.InstructionFallbacks)
+	return nil
+}
+
+// buildTools makes the classifier, the root session's tools, the agent
+// definitions they name and the rules over all of them. answer serves WebFetch
+// and classify the classifier, each when a call runs.
+func (s *rootStart) buildTools(sb, planSB *sandbox.Sandbox, answer func(ctx context.Context, system, prompt string) (string, error), classify func(ctx context.Context, effort pigruntime.Effort, system, prompt string) (string, error)) error {
+	cfg := s.resolved.Config
+	if cfg.Classifier.Enabled {
+		stage := func(effort pigruntime.Effort) classifier.Answer {
+			return func(ctx context.Context, system, prompt string) (string, error) {
+				return classify(ctx, effort, system, prompt)
+			}
+		}
+		s.review = classifier.New(stage(pigruntime.LowestEffort), stage(pigruntime.MediumEffort), cfg.Classifier.Instructions, sandbox.Expand(cfg.Sandbox.DenyRead, s.cwd, s.userHome))
+	}
+	// s.rules is set below; the search tools consult it only when they run.
+	hidden := func(name string, root, t policy.Target) bool { return s.rules.Hides(name, root, t) }
+	s.shell, s.planShell = tool.NewShell(s.cwd, sb).WithOutputs(s.outputs), tool.NewShell(s.cwd, planSB).WithOutputs(s.outputs)
+	s.tools = tool.RootTools(tool.RootOptions{
+		Workspace: s.ws, Plans: s.plans, Outputs: s.outputs, Hidden: hidden, Shell: s.shell, PlanShell: s.planShell, Tasks: s.tasks,
+		AllowUnsandboxed: cfg.Sandbox.AllowUnsandboxed, Wake: s.fullscreen, UserAgent: "Kopi/" + kopiVersion(), Answer: answer,
+	})
+	var err error
+	s.agents, err = subagent.Load(s.paths.AgentsDir, tool.SubagentToolNames(s.tools))
+	if err != nil {
+		return err
+	}
+	s.rules, err = permissionRules(s.cwd, s.userHome, s.tools, cfg.Permissions, s.resolved.Origins, s.flags.rules)
+	return err
+}
+
+// openLog sends the log to Kopi's log file, which the fullscreen UI needs
+// since it owns the terminal.
+func (s *rootStart) openLog() (restore func(), err error) {
+	if err := os.MkdirAll(s.paths.Home, 0o700); err != nil {
+		return nil, fmt.Errorf("failed to create kopi home: %w", err)
+	}
+	return logToFile(s.cmd, s.paths.LogFile)
+}
+
+// checkModelKeys words the first model setting that fails its start check.
+func (s *rootStart) checkModelKeys(ctx, startCtx context.Context, rt *pigruntime.Runtime) error {
+	cfg := s.resolved.Config
+	err := app.CheckModelKeys(startCtx, app.ModelKeys{
+		Check: rt, Unattended: !s.fullscreen, Model: cfg.Model, SmallModel: cfg.SmallModel, WorkflowModel: cfg.Workflows.Model,
+		ClassifierModel: cfg.Classifier.Model, ClassifierOn: cfg.Classifier.Enabled, Rules: s.rules, Agents: s.agents, Origins: s.resolved.Origins,
+	})
+	var keyErr *app.ModelKeyError
+	if !errors.As(err, &keyErr) {
+		return err
+	}
+	if keyErr.Effort {
+		return fmt.Errorf("failed to use effort in %s: %w", keyErr.Path, keyErr.Err)
+	}
+	err = keyErr.Err
+	switch {
+	case errors.Is(err, pigruntime.ErrNoCredential):
+		providers, listErr := rt.Providers(ctx)
+		if listErr != nil {
+			err = errors.Join(err, listErr)
+		} else {
+			err = diagnose(err, keyErr.Ref, keyErr.Origin, s.paths, app.OpenRequest{}, providers)
+		}
+	case errors.Is(err, pigruntime.ErrUnknownModel):
+		err = unknownModelError(err, keyErr.Ref, "", s.paths)
+	}
+	if keyErr.Path != "" {
+		return fmt.Errorf("failed to use the model in %s: %w", keyErr.Path, err)
+	}
+	return fmt.Errorf("failed to use %q in %s: %w", keyErr.Key, s.paths.ConfigFile, err)
+}
+
+// buildConfig loads the skills and assembles the controller's Config.
+func (s *rootStart) buildConfig(rt *pigruntime.Runtime, servers *pigruntime.Servers, setDirs, validateDirs func(dirs []string) error) app.Config {
+	cfg := s.resolved.Config
+	var skillDirs []string
+	if s.set.Trusted {
+		skillDirs = s.projectSkills
+	}
+	skillDirs = append(skillDirs, s.paths.SkillsDir, filepath.Join(s.userHome, ".agents", "skills"))
+	skills, skillErrs := rt.Skills(skillDirs)
+	tools := s.tools
+	if len(skills) > 0 {
+		tools = append(tools, tool.NewSkill(skills, s.paths.Home))
+	}
+	// Only the fullscreen interface has a human to answer approvals.
+	out := app.Config{
+		Model: cfg.Model, SmallModel: cfg.SmallModel, Workspace: s.cwd, Tools: tools, JoinTimeout: joinTimeout, Rules: s.rules, Unattended: !s.fullscreen, Mode: s.mode, Effort: s.effort, Files: s.ws,
+		SandboxDirs: setDirs, ValidateSandboxDirs: validateDirs, TrustFile: s.paths.TrustFile, Home: tool.Dir{Given: s.userHome, Real: s.canonicalHome}, InstructionFallbacks: cfg.InstructionFallbacks,
+		Errors: slices.Concat(s.set.Errs, s.instructionErrs, skillErrs), Instructions: s.instructions, Tasks: s.tasks, Wake: s.fullscreen, Classifier: s.review, Outputs: s.outputs,
+		Skills: skills, SkillPrefix: cfg.Skills.Prefix,
+		WorkflowModel: cfg.Workflows.Model, MaxWorkflows: cfg.Workflows.MaxWorkflows, MaxAgents: cfg.Workflows.MaxAgents,
+		Title: s.fullscreen && cfg.Terminal.Title,
+	}
+	// Naming a plan limit segment in the layout makes Kopi read the plan limits on activity; /usage reads them too, on its own.
+	out.Limits = s.fullscreen && slices.ContainsFunc(config.SegmentNames(cfg.StatusLine.Left, cfg.StatusLine.Right), func(name string) bool {
+		return slices.Contains(config.LimitSegments, name)
+	})
+	// Print mode has no plan approval, so its session has no plan file.
+	if s.fullscreen {
+		out.Plans = s.plans
+		out.UserShell = tool.NewShell(s.cwd, nil).WithOutputs(s.outputs)
+	}
+	out.Agents = s.agents
+	out.AgentTools = tool.AgentTools(tools, s.ws, s.outputs, s.shell, s.planShell, cfg.Sandbox.AllowUnsandboxed)
+	if len(s.set.Servers) > 0 {
+		out.Servers = servers
+	}
+	// Only the fullscreen interface records prompts.
+	if s.fullscreen {
+		store, err := history.Open(s.paths.HistoryFile, s.cwd, historyLimit)
+		if err != nil {
+			slog.Warn("failed to open prompt history", "err", err)
+		}
+		out.History = store
+	}
 	return out
+}
+
+func (s *rootStart) newFrontend(c *app.Controller) frontend {
+	if !s.fullscreen {
+		return headless.New(c, s.prompt, s.cmd.OutOrStdout())
+	}
+	// Created before Start so the TUI shows the events Start emits.
+	return tui.New(c, s.cmd.InOrStdin(), s.cmd.OutOrStdout(), tui.Options{
+		Version:       kopiVersion(),
+		Keys:          s.resolved.Config.Keys,
+		StatusLine:    s.resolved.Config.StatusLine,
+		Rows:          s.resolved.Config.Rows,
+		ImageDir:      s.paths.ImageDir,
+		Themes:        s.themes,
+		Terminal:      s.resolved.Config.Terminal,
+		ResumeCommand: resumeCommand(s.cmd),
+		ResumeToken:   s.flags.resumeToken,
+	})
+}
+
+// begin adds the directories and opens the first session, starting the
+// fullscreen interface's or running print mode's open.
+func (s *rootStart) begin(ctx, startCtx context.Context, rt *pigruntime.Runtime, c *app.Controller) error {
+	// After the frontend subscribes, so a trust question reaches it, and before
+	// the first session opens, so its first prompt carries the directories.
+	if err := c.AddDirs(s.flags.addDirs); err != nil {
+		return fmt.Errorf("failed to use --add-dir: %w", err)
+	}
+	var err error
+	if s.fullscreen {
+		err = c.Start(startCtx, s.flags.req)
+	} else {
+		// The headless frontend shows no notices or errors; startup's all
+		// arrive during Open.
+		unsubscribe := c.Subscribe(func(ev event.Event) {
+			switch ev := ev.(type) {
+			case event.Notice:
+				slog.Warn(printable(ev.Text, "    "))
+			case event.Error:
+				slog.Warn(printable(ev.Err.Error(), "    "))
+			}
+		})
+		err = c.Open(startCtx, s.flags.req)
+		unsubscribe()
+	}
+	if err == nil {
+		return nil
+	}
+	var providers []pigruntime.Provider
+	var listErr error
+	if errors.Is(err, pigruntime.ErrNoCredential) {
+		providers, listErr = rt.Providers(ctx)
+	}
+	if listErr != nil {
+		return errors.Join(err, listErr)
+	}
+	return diagnose(err, c.Model(), s.resolved.Origins["model"], s.paths, s.flags.req, providers)
 }
 
 // skippedList joins parts as "A are", "A and B are" or "A, B and C are"; each
@@ -711,16 +730,6 @@ func openSandbox(ctx context.Context, cfg config.Sandbox, cwd, userHome, kopiHom
 		return nil, nil, nil, nil, nil, fmt.Errorf("failed to start the sandbox: %w", err)
 	}
 	return sb, plan, setDirs, validateDirs, nil, nil
-}
-
-// sameProviderNoCredential reports whether err is the missing credential of
-// the provider a configured model shares with model; in fullscreen the
-// first-run login of model supplies it. An unknown id is not skipped: nothing
-// rechecks it after the login.
-func sameProviderNoCredential(err error, model, sub string) bool {
-	provider, _, _ := strings.Cut(model, "/")
-	subProvider, _, _ := strings.Cut(sub, "/")
-	return errors.Is(err, pigruntime.ErrNoCredential) && !errors.Is(err, pigruntime.ErrUnknownModel) && provider == subProvider
 }
 
 // unknownModelError is the advice for an unknown model; where, when set, names

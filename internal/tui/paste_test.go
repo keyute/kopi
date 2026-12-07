@@ -14,7 +14,7 @@ func TestPasteDeliveryReturnsFocusFromBusyAgent(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			m, _ := focused(t, explorer("t1"))
 			press(m, down)
-			require.Equal(t, "t1", m.focus.id)
+			require.Equal(t, "t1", m.rows.focus.id)
 			m.composer.paste("draft ")
 			shown := m.shown
 			want := "draft pasted"
@@ -38,7 +38,7 @@ func TestPasteDeliveryReturnsFocusFromBusyAgent(t *testing.T) {
 
 			m.Update(msg)
 
-			assert.Equal(t, agentFocus{}, m.focus)
+			assert.Equal(t, agentFocus{}, m.rows.focus)
 			assert.Equal(t, shown, m.shown)
 			text, imgs := m.composer.expanded()
 			assert.Equal(t, want, text)

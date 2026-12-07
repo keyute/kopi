@@ -3,7 +3,6 @@ package tool
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/keyute/kopi/internal/policy"
@@ -15,34 +14,11 @@ const MCPNameLimit = 64
 // MCPName is the model-facing name of a server's tool: mcp__<server>__<tool>,
 // with every character outside [A-Za-z0-9_-] in either part replaced by "_".
 func MCPName(server, tool string) string {
-	return policy.MCPPrefix + mcpNamePart(server) + "__" + mcpNamePart(tool)
-}
-
-// ValidateMCPServerName keeps the normalized server component unambiguous in
-// permission prefixes such as mcp__github__*.
-func ValidateMCPServerName(name string) error {
-	part := mcpNamePart(name)
-	if part == "" {
-		return fmt.Errorf("%w: empty server name", ErrInvalidMCPServerName)
-	}
-	if strings.Contains(part, "__") || strings.HasSuffix(part, "_") {
-		return fmt.Errorf("%w: normalized server name must not contain __ or end in _", ErrInvalidMCPServerName)
-	}
-	return nil
-}
-
-func mcpNamePart(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
-			return r
-		}
-		return '_'
-	}, s)
+	return policy.MCPPrefix + policy.MCPNamePart(server) + "__" + policy.MCPNamePart(tool)
 }
 
 // MCPLabel is <server>/<tool> of the name MCPName gives; the server part never
-// contains "__" (ValidateMCPServerName).
+// contains "__" (policy.ValidateMCPServerName).
 func MCPLabel(name string) string {
 	rest := strings.TrimPrefix(name, policy.MCPPrefix)
 	if server, tool, ok := strings.Cut(rest, "__"); ok {

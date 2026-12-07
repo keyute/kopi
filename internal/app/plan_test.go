@@ -191,7 +191,7 @@ func TestRecallNamesThePlanFileInExecuteModeOnceItHasContent(t *testing.T) {
 	h := modeHarness(t)
 	assert.Equal(t, h.planLine(), h.c.recall())
 
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	assert.Equal(t, "The session is in execute mode.", h.c.recall(), "no plan was written")
 	writePlan(t, h, " \n")
 	assert.Equal(t, "The session is in execute mode.", h.c.recall(), "the plan is blank")
@@ -199,7 +199,7 @@ func TestRecallNamesThePlanFileInExecuteModeOnceItHasContent(t *testing.T) {
 	assert.Equal(t, "The session is in execute mode. Its plan file is "+h.c.PlanFile()+".", h.c.recall())
 
 	h, _ = openHarness(t, Config{})
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	assert.Equal(t, "The session is in execute mode.", h.c.recall(), "the session has no plan file")
 }
 
@@ -213,7 +213,7 @@ func TestCompactionRecallsTheModeLine(t *testing.T) {
 	}{
 		{"plan mode", func(*harness) {}, func(h *harness) []string { return []string{"kept prompt", h.planLine(), "next"} }},
 		{"execute mode with a plan", func(h *harness) {
-			h.c.EnterExecute()
+			h.c.enterExecute()
 			writePlan(t, h, "# Plan\n")
 		}, func(h *harness) []string {
 			return []string{"kept prompt", execLine, execLine + " Its plan file is " + h.c.PlanFile() + ".", "next"}
@@ -254,25 +254,25 @@ func TestExitPlanModeToolIsAttendedOnlyAndNeverForAgents(t *testing.T) {
 	plans := tool.NewPlans(sb.Home + "/plans")
 
 	h, _ := openHarness(t, Config{})
-	assert.NotContains(t, toolNames(h.c.tools), "ExitPlanMode", "without a plan file")
+	assert.NotContains(t, toolNames(h.c.offer.Load().tools), "ExitPlanMode", "without a plan file")
 
 	h = newHarness(t, sb, Config{Plans: plans})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	assert.Contains(t, toolNames(h.c.tools), "ExitPlanMode")
+	assert.Contains(t, toolNames(h.c.offer.Load().tools), "ExitPlanMode")
 
 	h, _ = openHarness(t, Config{Plans: plans, Unattended: true})
-	assert.NotContains(t, toolNames(h.c.tools), "ExitPlanMode")
+	assert.NotContains(t, toolNames(h.c.offer.Load().tools), "ExitPlanMode")
 
 	rules, err := policy.NewRules(sb.Workspace, sb.Home, tool.Specs([]tool.Tool{tool.NewExitPlanMode(nil, nil)}), policy.Source{Name: "test", Deny: []string{"ExitPlanMode"}})
 	require.NoError(t, err)
 	h = newHarness(t, pigruntimetest.NewSandbox(t), Config{Plans: plans, Rules: rules})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	assert.NotContains(t, toolNames(h.c.tools), "ExitPlanMode")
+	assert.NotContains(t, toolNames(h.c.offer.Load().tools), "ExitPlanMode")
 
 	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{Plans: plans, AgentTools: []tool.Tool{readTool(t, sb)}}, subagent.Definition{Name: "explorer", Description: "explorer", Model: childProvider + "/faux-1"})
-	assert.Contains(t, toolNames(a.c.tools), "ExitPlanMode")
-	require.Len(t, a.c.agents, 1)
-	assert.Equal(t, []string{"Read", "WebSearch"}, toolNames(a.c.agents[0].tools))
+	assert.Contains(t, toolNames(a.c.offer.Load().tools), "ExitPlanMode")
+	require.Len(t, a.c.offer.Load().agents, 1)
+	assert.Equal(t, []string{"Read", "WebSearch"}, toolNames(a.c.offer.Load().agents[0].tools))
 }
 
 func TestPlanModeWritesOnlyThePlanFile(t *testing.T) {
@@ -360,7 +360,7 @@ func TestAddedDirectoryIsToldOnceAndAgainToANewSessionButNotToAResumedOne(t *tes
 	dir := otherDir(t)
 	decide(t, d.c, dir, trust.Trusted)
 	text := told(d.sb.Workspace, dir)
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 
 	assert.Equal(t, [][]string{{"one", text}, {"two"}}, d.userTexts(t, "one", "two"))
 	savedID := d.c.Status().SessionID
@@ -387,7 +387,7 @@ func TestRemovedDirectoryIsToldOnce(t *testing.T) {
 	dir := otherDir(t)
 	d.addTrusted(t, dir)
 	assert.Equal(t, [][]string{{"one", told(d.sb.Workspace, dir)}}, d.userTexts(t, "one"))
-	require.NoError(t, d.c.RemoveDir(dir))
+	require.NoError(t, d.c.removeDir(dir))
 
 	assert.Equal(t, [][]string{{"two", "The workspace no longer includes " + dir + "."}, {"three"}}, d.userTexts(t, "two", "three"))
 }
@@ -397,7 +397,7 @@ func TestDirectoryAddedAndRemovedBetweenPromptsIsNotTold(t *testing.T) {
 	dir := otherDir(t)
 	assert.Equal(t, [][]string{{"one"}}, d.userTexts(t, "one"))
 	d.addTrusted(t, dir)
-	require.NoError(t, d.c.RemoveDir(dir))
+	require.NoError(t, d.c.removeDir(dir))
 
 	assert.Equal(t, [][]string{{"two"}}, d.userTexts(t, "two"))
 }
@@ -407,7 +407,7 @@ func TestDirectoryAddedAfterARemovalIsTold(t *testing.T) {
 	first, second := otherDir(t), otherDir(t)
 	d.addTrusted(t, first)
 	assert.Equal(t, [][]string{{"one", told(d.sb.Workspace, first)}}, d.userTexts(t, "one"))
-	require.NoError(t, d.c.RemoveDir(first))
+	require.NoError(t, d.c.removeDir(first))
 	d.addTrusted(t, second)
 
 	assert.Equal(t, [][]string{{"two", "The workspace no longer includes " + first + ".\n" + told(d.sb.Workspace, second)}}, d.userTexts(t, "two"))
@@ -418,7 +418,7 @@ func TestRecallAfterARemovalNeitherPanicsNorListsTheDirectory(t *testing.T) {
 	dir := otherDir(t)
 	d.addTrusted(t, dir)
 	d.userTexts(t, "one")
-	require.NoError(t, d.c.RemoveDir(dir))
+	require.NoError(t, d.c.removeDir(dir))
 	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), d.c.recall(), "the session has not read the removal")
 
 	d.userTexts(t, "two")
@@ -433,7 +433,7 @@ func TestResumedSessionToldBeforeARemovalIsToldOfIt(t *testing.T) {
 	d.userTexts(t, "one")
 	savedID := d.c.Status().SessionID
 	require.NoError(t, d.c.NewSession(t.Context()))
-	require.NoError(t, d.c.RemoveDir(dir))
+	require.NoError(t, d.c.removeDir(dir))
 
 	sessions := subscribeTo[event.SessionChanged](d.c)
 	_, err := d.c.Submit(t.Context(), Main, "/resume "+savedID)
@@ -511,7 +511,7 @@ func TestDirectoryIsToldOnceWhenTheSendCompactsBeforeItsPromptIsRead(t *testing.
 
 	d.turn(t, old)
 	d.turn(t, kept)
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	d.turn(t, "next")
 
 	text := inJSON(t, "The workspace also includes "+dir+". Give a path there as an absolute path; relative paths and Bash still start from "+d.sb.Workspace+".")
@@ -599,7 +599,7 @@ func TestRecallCarriesTheAddedDirectories(t *testing.T) {
 	d := newDirHarness(t, Config{}, true)
 	dir := otherDir(t)
 	decide(t, d.c, dir, trust.Trusted)
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	assert.Equal(t, d.planLine(), d.c.recall(), "a directory the session has not been told arrives with the next prompt")
 
 	d.userTexts(t, "hi")
@@ -612,7 +612,7 @@ func TestCompactionRecallsTheAddedDirectories(t *testing.T) {
 	require.NoError(t, d.c.Open(t.Context(), OpenRequest{}))
 	dir := otherDir(t)
 	decide(t, d.c, dir, trust.Trusted)
-	require.NoError(t, d.c.AddDir(dir))
+	require.NoError(t, d.c.addDir(dir))
 	old, kept := strings.Repeat("a", 240_000), strings.Repeat("b", 240_000)
 	requests := make(chan pigruntimetest.Request, 1)
 	d.faux.SetResponses([]ai.FauxResponseStep{
@@ -641,7 +641,7 @@ func TestCompactionDoesNotRecallADirectoryAddedDuringTheTurn(t *testing.T) {
 	decide(t, d.c, dir, trust.Untrusted)
 	old, kept := strings.Repeat("a", 240_000), strings.Repeat("b", 240_000)
 	addsDuringTheTurn := ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
-		assert.NoError(t, d.c.AddDir(dir))
+		assert.NoError(t, d.c.addDir(dir))
 		return ai.FauxAssistantMessage(ai.FauxContentString("second"), ai.FauxAssistantMessageOptions{}), nil
 	})
 	requests := make(chan pigruntimetest.Request, 1)

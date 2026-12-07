@@ -42,7 +42,7 @@ Report file paths and line numbers.
 - `SendMessage` sends a further message by task id. A running subagent reads it when its current step ends; an ended or stopping one starts again with its earlier context and reports again.
 - A message to a subagent whose end notice is still unread is not delivered; the result says it has ended.
 - The end notice lists messages the subagent never read as undelivered; a `TaskStop` by the agent gives no notice and drops them.
-- `/tasks` lists subagents, opens a view with Enter and stops the selected one with `x` (`stop-agent`).
+- `/tasks` lists subagents, opens a view with Enter and stops the selected one with the [`stop-agent`](configuration.md#keys) key.
 
 ## What a subagent gets
 
@@ -58,32 +58,31 @@ Report file paths and line numbers.
 - An approval dialog names the subagent and its task (`explorer t3 › …`); requests queue.
 - `No` without a reason stops that subagent only; Esc on its dialog answers that way.
 - `Yes, allow all edits this session` covers the main agent and its subagents.
-- `kopi -p` cannot ask, so such a call is denied, as for the main agent.
+- In print mode a call that would ask is [denied](usage.md#print-mode).
+- A bare `Agent` in `deny` removes the subagent tools.
 
 ## What you see
 
 - A call shows as `• explorer › <description>` with `↳ launched`; its end as `• explorer finished · <description> · 2m 14s` (or `failed`, `stopped`), opening to the final reply. See [Transcript](usage.md#transcript).
 - While the main agent is idle and work runs, the row above the input reads `2 agents, 1 shell still running`; the status line's [`agents`, `workflows` and `shells`](configuration.md#segments) segments show the counts.
-- `/new`, `/resume` and exit stop subagents. `kopi -p` waits for them and prints the reply that follows their results. Their transcripts are saved under the session's directory, not listed in `/resume`.
+- Subagents are [background tasks](tools.md#background-tasks): they stop on `/new`, `/resume` and exit, and `kopi -p` waits for them and prints the reply that follows their results.
+- Their transcripts are saved under the session's directory, not listed in `/resume`.
 
 ### Agent rows
 
 - While a subagent runs, rows show under the status line (hidden [while a dialog is open](configuration.md#status-line)): `main`, then one per running subagent, such as `○ explorer › Find the config loader · gpt-5.6` with `22.1k tokens · 41s` against the right edge. [`rows.subagent`](configuration.md#rowssubagent) sets the entries.
-- At most five rows show. An ended subagent's row stays only while its view is open or it holds input handed back.
-- Down from the last input line enters the rows at `main`.
-  - `menu-up` and `menu-down` move; `submit` opens that session's view.
-  - `x` (`stop-agent`) on a running subagent's row stops it.
-  - Esc, Up on `main` or typing returns to the input.
+- An ended subagent's row stays only while its view is open or it holds input handed back.
+- Down from the last input line enters the rows at `main`. The [`menu-up` and `menu-down`](configuration.md#keys) keys move, `submit` opens that session's view, `stop-agent` stops a running subagent, and Esc, Up on `main` or typing returns to the input.
 
 ### Views
 
 - Opening a row replaces the transcript with that session's; open `main` to go back. `/new` and `/resume` drop subagent views.
 - Input goes to the viewed subagent: a running one reads it when its current step ends; an ended one starts again with its earlier context, and its next end wakes the main agent, which does not see what you typed.
-- Ctrl+Enter (`send-now`) stops the current step and continues with what is queued; Up (`queue-edit`) takes queued input back for editing.
-- Slash commands act on the main session. Ctrl+B (`background`) moves nothing to the background in a subagent's view.
+- Queuing, Ctrl+Enter and Up work as in the main view ([keys](usage.md#keys)).
+- Slash commands act on the main session. The `background` key moves nothing to the background in a subagent's view.
 - Esc and Ctrl+C stop the viewed subagent's run; with a dialog open they dismiss it instead. The main agent is told at its next request and is not woken. Input still queued for a stopped session returns to the input box, or when its view is next opened.
 - A stopped subagent continues on your input in its view or a `SendMessage`.
-- The status line shows the viewed subagent's own `model`, `effort`, `context`, `tokens`, `tools` and `cost`; `total` stays the whole session's.
+- The [status line](configuration.md#status-line) shows the viewed subagent's own `model`, `effort`, `context`, `tokens`, `tools` and `cost`; `total` stays the whole session's.
 
 ## Workflows
 

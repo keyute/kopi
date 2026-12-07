@@ -161,7 +161,7 @@ func TestPlanCommandEntersPlanModeAndOpensThePlanFile(t *testing.T) {
 	assert.Equal(t, event.Notice{Text: "This session has no plan file yet."}, receiveEvent(t, notices))
 
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	h.c.EnterExecute()
+	h.c.enterExecute()
 	_, err = h.c.Submit(t.Context(), Main, "/plan open")
 	require.NoError(t, err, "before the plan file exists")
 	assert.Equal(t, event.Notice{Text: "This session has no plan file yet."}, receiveEvent(t, notices))

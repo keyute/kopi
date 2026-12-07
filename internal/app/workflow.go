@@ -247,9 +247,7 @@ func (r *workflowRun) call(ctx context.Context, raw json.RawMessage) (result jso
 	case <-callCtx.Done():
 		return nil, context.Cause(callCtx)
 	}
-	c.mu.Lock()
-	specs := c.workflowSpecs
-	c.mu.Unlock()
+	specs := c.offer.Load().workflowSpecs
 	i = slices.IndexFunc(specs, func(s agentSpec) bool { return s.def.Name == arg.AgentType })
 	if i < 0 {
 		return nil, fmt.Errorf("failed to start agent: %w: %s", ErrUnknownAgentType, arg.AgentType)

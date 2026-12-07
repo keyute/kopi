@@ -300,7 +300,7 @@ func refreshUsed(t *testing.T, r *Runtime) {
 	t.Helper()
 	require.NoError(t, r.Check(t.Context(), OpenOptions{Model: catalogProvider + "/" + bundledMistral(t, r).ID}))
 	r.StartModelListRefresh()
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 }
 
 func drainRequests(s *catalogServer) {
@@ -410,18 +410,18 @@ func TestRefreshNeedsOnlineAndCredentialAndUse(t *testing.T) {
 				// A provider without a credential must not count as used.
 				require.ErrorIs(t, r.Check(t.Context(), OpenOptions{Model: catalogProvider + "/" + bundledMistral(t, r).ID}), ErrNoCredential)
 				r.StartModelListRefresh()
-				r.refreshes.Wait()
+				r.lists.refreshes.Wait()
 			default:
 				r.StartModelListRefresh()
-				r.refreshes.Wait()
+				r.lists.refreshes.Wait()
 			}
 			assert.Empty(t, s.requests)
 			if !tt.key {
 				// PiG itself makes no request without a credential, so the request
 				// count cannot pin that the provider stayed out of used.
-				r.refreshMu.Lock()
-				defer r.refreshMu.Unlock()
-				assert.Empty(t, r.used)
+				r.lists.mu.Lock()
+				defer r.lists.mu.Unlock()
+				assert.Empty(t, r.lists.used)
 			}
 		})
 	}
@@ -512,7 +512,7 @@ func TestForcedFetchDuringBackgroundRequestResolves(t *testing.T) {
 	release()
 
 	require.NoError(t, <-result)
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 }
 
 func TestForcedFetchAfterBackgroundRefreshIgnoresFreshList(t *testing.T) {
@@ -533,7 +533,7 @@ func TestRefreshAfterForcedFetchMakesNoRequest(t *testing.T) {
 	drainRequests(s)
 
 	r.StartModelListRefresh()
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 
 	assert.Empty(t, s.requests)
 }
@@ -566,11 +566,11 @@ func TestCloseStopsHeldRefresh(t *testing.T) {
 func TestProviderFirstUsedAfterStartIsRefreshed(t *testing.T) {
 	_, s, r := catalogSetup(t, http.StatusOK, "catalog-new-1")
 	r.StartModelListRefresh()
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 	require.Empty(t, s.requests)
 
 	require.NoError(t, r.Check(t.Context(), OpenOptions{Model: catalogProvider + "/" + bundledMistral(t, r).ID}))
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 	require.Len(t, s.requests, 1)
 	drainRequests(s)
 
@@ -581,22 +581,22 @@ func TestProviderFirstUsedAfterStartIsRefreshed(t *testing.T) {
 func TestForcedFetchDuringLateRefreshResolves(t *testing.T) {
 	_, s, r := catalogSetup(t, http.StatusOK, "catalog-other-1")
 	r.StartModelListRefresh()
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 	release := s.gateRequests()
 	defer release()
 	require.NoError(t, r.Check(t.Context(), OpenOptions{Model: catalogProvider + "/" + bundledMistral(t, r).ID}))
 	<-s.requests
 	s.serve(t, "catalog-new-1")
-	r.refreshMu.Lock()
-	assert.Contains(t, r.fetching, catalogProvider)
-	r.refreshMu.Unlock()
+	r.lists.mu.Lock()
+	assert.Contains(t, r.lists.fetching, catalogProvider)
+	r.lists.mu.Unlock()
 	result := make(chan error, 1)
 	go func() { result <- r.Check(t.Context(), OpenOptions{Model: catalogModel}) }()
 	release()
 
 	require.NoError(t, <-result)
 	<-s.requests
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 	assert.Empty(t, s.requests)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -606,13 +606,13 @@ func TestForcedFetchDuringLateRefreshResolves(t *testing.T) {
 func TestLateRefreshIsSkippedAfterForcedFetch(t *testing.T) {
 	_, s, r := catalogSetup(t, http.StatusOK, "catalog-new-1")
 	r.StartModelListRefresh()
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 	require.NoError(t, r.Check(t.Context(), OpenOptions{Model: catalogModel}))
 	require.Len(t, s.requests, 1)
 	drainRequests(s)
 
 	require.NoError(t, r.Check(t.Context(), OpenOptions{Model: catalogProvider + "/" + bundledMistral(t, r).ID}))
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 
 	assert.Empty(t, s.requests)
 }
@@ -626,7 +626,7 @@ func TestCloseStopsHeldLateRefresh(t *testing.T) {
 	r, err := New(t.Context(), Options{Home: sb.kopiHome, RuntimeDir: sb.runtimeDir, CWD: sb.ws, catalogURL: s.URL})
 	require.NoError(t, err)
 	r.StartModelListRefresh()
-	r.refreshes.Wait()
+	r.lists.refreshes.Wait()
 	require.NoError(t, r.Check(t.Context(), OpenOptions{Model: catalogProvider + "/" + bundledMistral(t, r).ID}))
 	<-s.requests
 
@@ -641,7 +641,7 @@ func TestCloseStopsHeldLateRefresh(t *testing.T) {
 		t.Fatal("Close did not return")
 	}
 
-	r.refreshMu.Lock()
-	defer r.refreshMu.Unlock()
-	assert.Empty(t, r.fetching)
+	r.lists.mu.Lock()
+	defer r.lists.mu.Unlock()
+	assert.Empty(t, r.lists.fetching)
 }

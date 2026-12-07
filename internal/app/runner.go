@@ -29,8 +29,16 @@ type runner struct {
 	// not its instruction files.
 	noFiles bool
 
-	// The fields below are guarded by Controller.mu. The main session's are
-	// replaced at each switch.
+	// The fields below are guarded by Controller.mu: the main session's sess,
+	// emit, bound and unsubscribe are replaced under it, with life held, at each
+	// switch, Close clears all but bound under it, and work is written under it.
+	// A subagent's or workflow agent's sess, emit, bound and unsubscribe are
+	// written once and only read afterwards: a subagent's sess before anything
+	// else holds the runner, the rest with queue held from before its task can
+	// stop it until it is registered in Controller.children, and whatever
+	// reaches it takes queue first; a workflow agent's before its first send,
+	// its runner being private to its call. Its work is guarded by mu like the
+	// main session's.
 
 	sess *pigruntime.Session
 	// emit is bound to sess's relay epoch for the main session. A subagent's is

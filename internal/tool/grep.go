@@ -133,7 +133,7 @@ func NewGrep(ws *Workspace, hidden Hidden) Tool {
 			if _, err := admit(root); err != nil {
 				return Result{}, err
 			}
-			return grep(ctx, ws, hidden, args, re, match, root, rel, info, saved)
+			return grep(ctx, ws, hidden, args, re, match, grepSource{root: root, rel: rel, info: info, saved: saved})
 		},
 		Display: Display{
 			Title:   searchTitle(ws, "Grep", false),
@@ -272,18 +272,34 @@ func readGrepLine(ctx context.Context, r *bufio.Reader, re *regexp.Regexp, mode 
 	return grepLine{text: l.text.String(), cut: l.cut, matched: matched}, nil
 }
 
-func grep(ctx context.Context, ws *Workspace, hidden Hidden, args grepArgs, re *regexp.Regexp, match func(string) bool, root policy.Target, rel string, info fs.FileInfo, saved *os.File) (Result, error) {
-	mode := args.OutputMode
+// options is the output mode, the most results and the context lines each side
+// of a match that a asks for, defaults and caps applied.
+func (a grepArgs) options() (mode string, limit, around int) {
+	mode = a.OutputMode
 	if mode == "" {
 		mode = grepFiles
 	}
-	limit, around := defaultGrepResults, 0
-	if args.Limit != nil {
-		limit = min(*args.Limit, maxGrepResults)
+	limit = defaultGrepResults
+	if a.Limit != nil {
+		limit = min(*a.Limit, maxGrepResults)
 	}
-	if args.Context != nil {
-		around = min(*args.Context, maxGrepContext)
+	if a.Context != nil {
+		around = min(*a.Context, maxGrepContext)
 	}
+	return mode, limit, around
+}
+
+// grepSource is what grep searches: root and rel name the file or directory,
+// info is its stat, and saved is the open file when it is a saved output file.
+type grepSource struct {
+	root  policy.Target
+	rel   string
+	info  fs.FileInfo
+	saved *os.File
+}
+
+func grep(ctx context.Context, ws *Workspace, hidden Hidden, args grepArgs, re *regexp.Regexp, match func(string) bool, src grepSource) (Result, error) {
+	mode, limit, around := args.options()
 
 	r := bufio.NewReaderSize(nil, 64<<10)
 	// scan feeds each line of a text file to onLine until it returns false.
@@ -435,25 +451,25 @@ func grep(ctx context.Context, ws *Workspace, hidden Hidden, args grepArgs, re *
 		return !more && !capped
 	}
 
-	if info.Mode().IsRegular() {
-		f := saved
+	if src.info.Mode().IsRegular() {
+		f := src.saved
 		if f == nil {
 			var err error
-			if f, err = ws.openWalked(rel, info); err != nil {
+			if f, err = ws.openWalked(src.rel, src.info); err != nil {
 				return Result{}, err
 			}
 		}
-		searchFile(rel, f, info)
+		searchFile(src.rel, f, src.info)
 		if readErr != nil {
-			return Result{}, fmt.Errorf("failed to read %s: %w", rel, readErr)
+			return Result{}, fmt.Errorf("failed to read %s: %w", src.rel, readErr)
 		}
 	} else {
-		err := ws.walk(ctx, rel, info, func(p string, entry fs.FileInfo) bool {
+		err := ws.walk(ctx, src.rel, src.info, func(p string, entry fs.FileInfo) bool {
 			if !entry.Mode().IsRegular() {
 				return true
 			}
-			sub, t := under(root, rel, p)
-			if !match(sub) || hidden("Grep", root, t) {
+			sub, t := under(src.root, src.rel, p)
+			if !match(sub) || hidden("Grep", src.root, t) {
 				return true
 			}
 			f, err := ws.openWalked(p, entry)

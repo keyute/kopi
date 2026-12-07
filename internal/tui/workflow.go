@@ -100,7 +100,7 @@ var workflowSegments = map[string]workflowSegment{
 func (m *model) workflowRow(w app.WorkflowStatus) string {
 	desc := oneLine(w.Description)
 	draw := func(descWidth int) row {
-		return m.row(w.ID, "○", m.workflowLayout, func(name string) (string, bool) {
+		return m.row(w.ID, "○", m.rows.workflowLayout, func(name string) (string, bool) {
 			if name == "description" {
 				return cut(desc, descWidth), true
 			}
@@ -315,12 +315,12 @@ func (w *workflowDialog) build() {
 		d.options[j] = option{drawn: w.rows[starts[j]:end:end]}
 	}
 	d.sel = 0
-	sel := w.m.workflowSel[w.id]
+	sel := w.m.rows.workflowSel[w.id]
 	if j := slices.IndexFunc(w.order, func(i int) bool { return w.agents[i].N == sel }); j >= 0 {
 		d.sel = j
 	}
 	if len(w.order) > 0 {
-		w.m.workflowSel[w.id] = w.agents[w.order[d.sel]].N
+		w.m.rows.workflowSel[w.id] = w.agents[w.order[d.sel]].N
 	}
 	w.header()
 }
@@ -456,7 +456,7 @@ func (w *workflowDialog) key(m *model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	picked, cmd := w.d.key(msg, &m.keys)
 	a, _ = w.selected()
-	m.workflowSel[w.id] = a.N
+	m.rows.workflowSel[w.id] = a.N
 	if picked {
 		return w.watchSelected(m), true
 	}
@@ -469,7 +469,7 @@ func (w *workflowDialog) key(m *model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 func (w *workflowDialog) watchSelected(m *model) tea.Cmd {
 	w.read()
 	w.stale = true
-	i := findAgent(w.agents, m.workflowSel[w.id])
+	i := findAgent(w.agents, m.rows.workflowSel[w.id])
 	if i < 0 {
 		return nil
 	}

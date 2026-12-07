@@ -64,7 +64,7 @@ func (m *model) show(id string) {
 	v := m.viewOf(id)
 	m.shown = id
 	m.sweep(viewChangedMsg{})
-	m.clearSelection()
+	m.ptr.clearSelection()
 	m.relayout()
 	m.composer.restore(v.unsent)
 	v.unsent = nil
