@@ -11,10 +11,10 @@
   1. A trusted folder's `.agents/skills`, closest first, from the start directory up to the one holding `.git` (the start directory alone when none does).
   2. `$KOPI_HOME/skills`.
   3. `~/.agents/skills`.
-- A project's skills load only in a [trusted folder](trust.md#folder-trust). Print mode in an undecided folder skips them and warns, unless [`--trust`](trust.md#folder-trust) is passed.
+- A project's skills load only in a [trusted folder](trust.md#folder-trust) (in print mode, pass `--trust`).
 - Starting in the home directory does not count `~/.agents/skills` as a project's.
 - Skills are read once at startup, and loading problems are reported then.
-- `Skill` refuses, on every read, a file in Kopi's home outside `skills/` and a file of a skill whose directory is no longer the one found at start.
+- `Skill` refuses, on every read, a file in Kopi's home outside `skills/` and a file outside the directory the skill was loaded from.
 
 ## Using a skill
 
@@ -31,8 +31,7 @@
 ## Limitations
 
 - `Read`, `Glob`, `Grep` and `LS` cannot reach a skill's files outside the start directory; `Skill`'s `file` can.
-- `Skill` ties a skill to the directory found at start. A process that swaps that directory while Kopi starts can tie it to another, whose files `Skill` then reads (Kopi's home outside `skills/` stays refused).
-- Its protection of Kopi's home is by file identity, as `Read`'s is, so a hard link into Kopi's home is readable.
+- A hard link into Kopi's home is readable through `Skill`, as through `Read`.
 - Sandboxed `Bash` cannot read `$KOPI_HOME/skills`, so scripts bundled there do not run; those in `~/.agents/skills` and project skills do.
 - The model can write a trusted folder's `.agents/skills`, like its instruction files.
 - A top-level `.md` file with a description in a skills directory loads as a skill, and nothing below a directory with a `SKILL.md` is searched.

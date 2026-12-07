@@ -28,21 +28,30 @@
 }
 ```
 
-- `sandbox.enabled`: `true` refuses to start when the sandbox is unavailable, `false` runs `Bash` without it, and unset uses it when available, else warns and runs `Bash` without it.
-- Without the sandbox, `Bash` runs only after approval or when an allow rule or the [classifier](permissions.md#classifier) allows it, in both modes. `Read`, `Glob`, `Grep` and `LS` work the same either way.
+These are the keys:
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `sandbox.enabled` | boolean | unset | `true` refuses to start when the sandbox is unavailable; `false` runs `Bash` without it; unset uses it when available, else warns and runs `Bash` without it |
+| `sandbox.allowWrite` | list of paths | empty | Paths outside the start directory a command can write, see [Write](#write) |
+| `sandbox.denyRead` | list of paths | empty | Paths a command cannot read, write, rename or remove, see [Read](#read) |
+| `sandbox.network` | boolean | `false` | Allows IP networking |
+| `sandbox.allowDomains` | list of hosts | empty | Hosts commands may reach while `sandbox.network` is false, see [Network](#network) |
+| `sandbox.denyDomains` | list of hosts | empty | Hosts refused even when `sandbox.allowDomains` lists them |
+| `sandbox.allowLocalBinding` | boolean | `false` | macOS only: commands can listen on a port and connect to any port on this machine, see [Network](#network) |
+| `sandbox.allowUnsandboxed` | boolean | `true` | Offers `Bash` the [`unsandboxed`](#outside-the-sandbox) parameter |
+
 - `sandbox.allowWrite` and `sandbox.denyRead` take plain paths, no globs: `/abs` is absolute, `~/x` is under the home directory, anything else is relative to the start directory. So `.env` means only `<start directory>/.env`, unlike in a [rule](permissions.md#rules).
-- `sandbox.network` (default `false`) allows IP networking.
-- `sandbox.allowDomains` and `sandbox.denyDomains` (default empty) list the hosts commands may reach while `sandbox.network` is false, see [Network](#network); with `sandbox.network` true, either list refuses to start.
-- `sandbox.allowLocalBinding` (default `false`) lets commands on macOS listen on a port and connect to any port on this machine, on every address it has, not only loopback; see [Network](#network) and the [macOS limitations](#macos). It changes nothing on Linux or with `sandbox.network` true.
+- With `sandbox.network` true, `sandbox.allowDomains` and `sandbox.denyDomains` refuse to start.
 - A later layer's list replaces an earlier one's.
-- `sandbox.allowUnsandboxed` (default `true`) offers `Bash` the [`unsandboxed`](#outside-the-sandbox) parameter.
+- Without the sandbox, `Bash` runs only after approval or when an allow rule or the [classifier](permissions.md#classifier) allows it, in both modes. `Read`, `Glob`, `Grep` and `LS` work the same either way.
 
 ## Write
 
 - A command can write only in the start directory, `/tmp`, the temp directory and the `sandbox.allowWrite` paths.
 - Not writable in the start directory's `.git`: on macOS the files that choose git's config and hooks (`hooks`, `config`, `config.worktree`, `commondir`, `worktrees`, `modules`); on Linux anything.
 - `HEAD` in the start directory is not writable on Linux, or on macOS when there is no `.git`.
-- In plan mode nothing in the start directory is writable, including `sandbox.allowWrite` paths inside it.
+- In plan mode nothing in the start directory is writable, including `sandbox.allowWrite` paths inside it; see [modes](tools.md#modes).
 - A directory added with [`/add-dir`](usage.md#commands) is a write root like the start directory, with the same `.git`, `HEAD` and `.mcp.json` protection, read-only in plan mode. [`/remove-dir`](usage.md#commands) removes it for later commands; a running command keeps its profile.
 - A command cannot create, write, rename or remove the start directory's `.mcp.json`, nor its symlink target. On macOS this holds for `.mcp.json` in any letter case and any directory. Git operations that change a protected `.mcp.json` fail.
 
@@ -52,16 +61,33 @@
 
 ## Network
 
-- Network access beyond a Linux command's private loopback requires `sandbox.network`, `sandbox.allowDomains`, or, on macOS, `sandbox.allowLocalBinding`; see the limitations below.
-- On macOS a command cannot listen on a port, or connect to a port on this machine other than the proxy's, unless `sandbox.network` or `sandbox.allowLocalBinding` is true. On Linux with `sandbox.network` false, each command has its own loopback where it can listen and connect without a domain allowlist; with `sandbox.network` true, it shares the host network, including host loopback.
-- With `sandbox.allowDomains`, commands get an HTTP proxy inside Kopi, which connects to a host only when an `allowDomains` entry matches and no `denyDomains` entry does. On macOS, local services may provide other routes; see the [limitations](#macos).
-- An entry is a host name, or `*.example.com` (every subdomain, not `example.com`), case-insensitive; a `:port` suffix limits it to that port.
+Network access is off by default. A command gets it only through these settings:
+
+- `sandbox.network` true: IP networking.
+- `sandbox.allowDomains`: an HTTP proxy inside Kopi connects only to hosts that an `allowDomains` entry matches and no `denyDomains` entry does.
+- `sandbox.allowLocalBinding` true, on macOS: listening on a port and connecting to any port on this machine.
+
+Without them:
+
+- On macOS a command cannot listen on a port, or connect to a port on this machine other than the proxy's.
+- On Linux each command has its own loopback, where it can listen and connect without a domain allowlist.
+- On Linux with `sandbox.network` true, a command shares the host network, including host loopback.
+
+A `sandbox.allowDomains` or `sandbox.denyDomains` entry follows these rules:
+
+- It is a host name or `*.example.com`, which matches every subdomain but not `example.com`.
+- It is case-insensitive.
+- A `:port` suffix limits it to that port.
 - Not accepted: IP addresses, `localhost`, a scheme or path, `*`, a wildcard over one label such as `*.com`, and a name ending in a numeric label.
 - A listed host that resolves to a loopback, private or link-local address is refused.
-- The command gets `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `GRPC_PROXY` pointing at the proxy and `NO_PROXY` set to `localhost,127.0.0.1,::1`, each in upper and lower case. Commands run `unsandboxed` or without the sandbox get neither.
-- A refused request gets 403, and the output ends with a line naming up to 20 refused hosts, `[sandbox refused network access to: example.org:443]` (a background command reports it when it ends).
-- Without the sandbox the lists have no effect.
-- Unix sockets (ssh-agent, Docker) stay blocked. On Linux so do VM sockets, Unix datagram socket pairs (stream and seqpacket pairs work) and io_uring.
+
+The proxy works like this:
+
+- The command gets `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `GRPC_PROXY` pointing at the proxy, and `NO_PROXY` set to `localhost,127.0.0.1,::1`, each in upper and lower case.
+- Commands run `unsandboxed` or without the sandbox get none of these, and the lists have no effect.
+- A refused request gets 403, and the output ends with a line naming up to 20 refused hosts, `[sandbox refused network access to: example.org:443]`. A background command reports it when it ends.
+
+Unix sockets (ssh-agent, Docker) stay blocked. On Linux so do VM sockets, Unix datagram socket pairs (stream and seqpacket pairs work) and io_uring.
 
 ## Outside the sandbox
 
@@ -77,51 +103,62 @@
 
 - `sandbox-exec` is deprecated by Apple.
 - `ps`, `pgrep` and `top` do not work.
-- A Seatbelt network rule names either every host or `localhost`, and `localhost` there is every address this machine has (LAN, VPN and VM bridge addresses too), not only `127.0.0.1` and `::1`. So with `sandbox.allowLocalBinding` a command reaches services on any of those addresses, and a server it starts on `0.0.0.0` or on a network address accepts connections from other machines, as far as the firewall lets them in. Addresses of other machines stay refused.
-- With `sandbox.allowDomains`, a command cannot resolve names. Without `sandbox.allowLocalBinding`, it can connect to the proxy's port number on any address of this machine: the proxy holds it on `127.0.0.1` and `::1`, and a service listening on that number on another address is reachable. Without `sandbox.allowLocalBinding` the command cannot listen on a port or reach a server it started either, and with it, it reaches every port on this machine. Any local process can use a running command's proxy port, and a process a command leaves running keeps access to that port number and reaches whatever listens there later.
+- With `sandbox.allowDomains`, a command cannot resolve names.
+- Local services may provide a route out that bypasses `sandbox.allowDomains`.
+- With `sandbox.allowLocalBinding`, a command reaches services on every address of this machine (LAN, VPN and VM bridge addresses too), not only loopback. Addresses of other machines stay refused.
+- With `sandbox.allowLocalBinding`, a server a command starts on `0.0.0.0` or on a network address accepts connections from other machines, as far as the firewall lets them in.
+- With `sandbox.allowLocalBinding`, a command reaches every service listening on this machine, other commands' proxy ports and any forwarding proxy you run there included, which gets it past `sandbox.allowDomains`.
+- Without `sandbox.allowLocalBinding`, a command cannot listen on a port or reach a server it started itself.
+- Without `sandbox.allowLocalBinding`, a command can connect to the proxy's port number on any address of this machine, so a service listening on that number on another address is reachable.
+- Any local process can use a running command's proxy port. A process a command leaves running keeps access to that port number and reaches whatever listens there later.
+- With `sandbox.allowDomains` or `sandbox.network`, a command also reaches the system services that commands with network access get: the keychain, trust, directory and network-configuration services, system control sockets and the routing table.
 
 ### Linux
 
 - Only the `.mcp.json` of the start directory and of added directories is protected by name; a command can create or change one in any other directory.
 - A denied directory reads as empty, and opening a denied file fails with "Permission denied".
-- Sandboxed commands refuse policies whose deny-write self-bind would overlap `/proc` or `/dev` (an ancestor or descendant too), to keep the private process and device mounts.
+- A command is refused, and does not run unsandboxed, when a write-protected path would overlap `/proc` or `/dev` (an ancestor or descendant too).
   - This includes plan mode when the start directory is `/`. `/add-dir /` fails with `failed to add /` and adds nothing.
-  - Read-deny masks over those mounts remain supported.
-  - A refused command does not run unsandboxed.
+  - Read-deny paths over `/proc` and `/dev` still work.
 - While sandboxed commands run, an outside program that removes a protected path or renames over it, such as an editor's save, lifts the protection on that path for those commands.
+- Two Kopis with different `KOPI_HOME`s in the same directory can lift each other's protection of a missing `.mcp.json` in a running command.
 - Every command that writes the start directory's `.git` fails (`git add`, `commit`, `checkout`, `stash`, `fetch`).
-- Sandboxed commands refuse to run while a denied path passes through a symlink whose entry is in a write root, such as a symlinked `.mcp.json` or `.git`, valid or broken.
-  - They also refuse an alias outside write roots when, after following a symlink, the first missing component lies inside a write root.
+- A command is refused while a denied path passes through a symlink whose entry is in a write root, such as a symlinked `.mcp.json` or `.git`, valid or broken.
+- A command is also refused for an alias outside write roots when, after following a symlink, the first missing component lies inside a write root.
 - 32-bit programs cannot run: their system calls end the process.
 - Commands cannot create user namespaces: rootless containers, browsers' own sandboxes and nested bubblewrap fail.
 - `ps`, `pgrep` and `top` see only the command's own processes.
-- With `sandbox.allowDomains`, port 3128 on the command's loopback is the proxy, programs can listen and connect on that loopback, and every command starts through the `kopi` binary, which must not be under Kopi's home or a `sandbox.denyRead` path (Kopi refuses to start otherwise).
+- With `sandbox.allowDomains`, port 3128 on the command's loopback is the proxy.
+- With `sandbox.allowDomains`, the `kopi` binary must not be under Kopi's home or a `sandbox.denyRead` path; Kopi refuses to start otherwise.
 
 ### Linux placeholders
 
-- While a sandboxed command runs, each denied path that does not exist shows outside the sandbox as an empty file or directory: in a typical repository `.mcp.json` and `HEAD`, and `.git` when the start directory has none.
-- Kopi removes only its recorded creations that are still empty and match their creation-time device, inode and kind, once no sandboxed command (background tasks included) runs in any Kopi with the same home. The check is best-effort: outside changes can race removal and inodes can be reused.
-- A killed Kopi's creations are cleaned after the next sandboxed command; interruption before recording can leave orphans.
-- Kopis with different `KOPI_HOME`s do not coordinate: one can remove the other's placeholders in the same directory, such as for a missing `.mcp.json`, which unmounts the deny inside the other's running command.
+While a sandboxed command runs, an empty file or directory can appear for each denied path that does not exist, in a typical repository `.mcp.json` and `HEAD`, and `.git` when the start directory has none. Kopi removes them once no sandboxed command runs, and one left behind after a crash is empty and safe to delete while no sandboxed command runs.
 
 ### macOS and Linux
 
 - Sandboxed commands inherit Kopi's environment, including provider API keys, and can read any file outside Kopi's home and `sandbox.denyRead`.
 - With `sandbox.network` true, or for `sandbox.allowDomains` hosts, commands reach the network without asking, in plan mode too.
-- Programs that ignore the proxy variables cannot use Kopi's proxy under `sandbox.allowDomains` (Node's built-in `fetch` needs `NODE_USE_ENV_PROXY=1`); macOS local services may provide other routes.
-- The proxy does not inspect TLS, so a listed host that fronts other sites relays to them. Listed hosts receive whatever a command sends, including inherited provider API keys.
-- Kopi's own `HTTP_PROXY` and `HTTPS_PROXY` are replaced, not chained: behind a mandatory outbound proxy listed hosts are unreachable.
-- With `sandbox.allowLocalBinding`, a macOS command reaches every service listening on this machine, other commands' proxy ports and any forwarding proxy you run there included, which gets it past `sandbox.allowDomains`. With `sandbox.allowDomains` or `sandbox.network`, it also gets the system services commands with network access get: the keychain, trust, directory and network-configuration services, system control sockets and the routing table.
-- A `Bash` or `*` allow rule, `--allowed-tools Bash`, or a `Bash(pattern)` allow rule that matches the command, lets `unsandboxed` calls run without asking, in plan mode too; `sandbox.allowUnsandboxed` false stops them. The status line's `sandbox` segment shows the default, not whether a call set `unsandboxed`.
+- Programs that ignore the proxy variables cannot use Kopi's proxy under `sandbox.allowDomains`. Node's built-in `fetch` needs `NODE_USE_ENV_PROXY=1`.
+- Kopi does not inspect TLS, so a listed host that fronts other sites relays to them.
+- Listed hosts receive whatever a command sends, including inherited provider API keys.
+- Behind a mandatory outbound proxy, listed hosts are unreachable.
+- An allow rule that applies lets `unsandboxed` calls run without asking, in plan mode too, see [permissions](permissions.md#rules-per-tool). `sandbox.allowUnsandboxed` false stops them.
+- The status line's `sandbox` segment shows the default, not whether a call set `unsandboxed`, see [status line](configuration.md#status-line).
 - Tools that write outside the start and temp directories, such as Go's build cache and package-manager caches, fail until those paths are in `sandbox.allowWrite`.
-- These fail: `git init` in the start directory, `git config` writes, `git worktree add`, commits in a linked worktree (its git directory is outside the start directory) or a submodule, and commit signing through an agent socket.
+- These fail:
+  - `git init` in the start directory
+  - `git config` writes
+  - `git worktree add`
+  - commits in a linked worktree or a submodule
+  - commit signing through an agent socket
 - The config and hooks of repositories nested in the start directory, or of the start directory itself when it is a bare repository or a git directory, are unprotected.
-- When the start directory's `.mcp.json` is a symlink, what it resolves to when Kopi starts is protected like `.mcp.json` itself; when that is a directory, sandboxed commands cannot write anywhere in it.
-  - Not protected: another symlink on the way to it, a link broken at startup, an existing hard link, and the link targets of `.mcp.json` files in other folders.
+- When the start directory's `.mcp.json` is a symlink, what it resolves to when Kopi starts is protected like `.mcp.json` itself. When that is a directory, sandboxed commands cannot write anywhere in it.
+- Not protected: another symlink on the way to it, a link broken at startup, an existing hard link, and the link targets of `.mcp.json` files in other folders.
 - A command can move a directory holding a `.mcp.json` into a write root; it takes the [trust](trust.md#folder-trust) of its new parent.
 - The files a `.mcp.json` server runs, such as `./server.sh`, stay writable.
 - In execute mode, commands can write anything else in the start directory or an added one, so starting Kopi in a directory holding files other programs run, such as the home directory, lets commands change them.
-- Plan mode makes only the workspace read-only, and only for sandboxed commands:
+- Plan mode's read-only workspace ([modes](tools.md#modes)) holds only for sandboxed commands:
   - A command that runs outside the sandbox after approval, an allow rule or the classifier's review can write anywhere you can. The classifier is told the mode and its [plan-mode rule](permissions.md#classifier-rules).
   - Commands can still write `/tmp`, the temp directory and `sandbox.allowWrite` paths outside it, and use the network where allowed.
   - `kopi -p` runs sandboxed `Bash` without asking in plan mode.

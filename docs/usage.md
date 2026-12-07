@@ -12,18 +12,30 @@ git diff | kopi -p "review this"
 kopi version
 ```
 
+The root command takes these flags:
+
+| Flag | Short | Argument | Effect |
+| --- | --- | --- | --- |
+| `--continue` | `-c` | | Continue the latest session in this directory |
+| `--resume` | `-r` | `<id>` | Resume the session with this id |
+| `--print` | `-p` | | Print the response to one prompt and exit, see [Print mode](#print-mode) |
+| `--model` | | `<provider/id>` | Model for one run, see [`model`](configuration.md#model) |
+| `--effort` | | `<level>` | Reasoning effort for one run, see [`effort`](configuration.md#effort) |
+| `--mode` | | `<mode>` | Mode sessions start in, see [modes](tools.md#modes) |
+| `--allowed-tools` | | `<rules>` | Permission rules to allow, comma-separated or repeated, see [rules](permissions.md#rules) |
+| `--disallowed-tools` | | `<rules>` | Permission rules to deny, comma-separated or repeated |
+| `--add-dir` | | `<path>` | Add a directory to the [workspace](tools.md#file-tools) like [`/add-dir`](#commands); repeatable |
+| `--trust` | | | Trust the start directory for one print-mode run, see [trust](trust.md#folder-trust) |
+| `--log-level` | | `<level>` | Level of `kopi.log` and, in print mode, stderr: `debug`, `info`, `warn` (default) or `error` |
+
 - With stdin and stdout both terminals and no `-p`, Kopi opens the fullscreen interface; otherwise it prints one response and exits.
 - The prompt is the argument, piped stdin, or both (stdin, a blank line, then the argument). It is never run as a command; a [skill](skills.md) it names is loaded.
 - Print mode prints only the reply's final message. Ctrl+C interrupts the turn; a failed or interrupted turn exits with status 1.
-- `--model provider/id` picks the model for one run; see [`model`](configuration.md#model).
-- `--effort <level>` sets the reasoning effort for one run; see [`effort`](configuration.md#effort).
-- `-c` and `-r` work with `-p`; the run waits for the [MCP servers](mcp.md#startup) before its prompt.
+- `-c` and `-r` work with `-p`.
 - A resumed session runs on this run's [session model](configuration.md#model) and [effort](configuration.md#effort), not the ones it last ran with.
 - Resuming redraws the earlier conversation, tool activity folded. On exit from a session with messages, the fullscreen interface prints the resume command.
-- `--add-dir <path>` adds a directory to the [workspace](tools.md#file-tools) like [`/add-dir`](#commands). It is repeatable; a path that cannot be added stops the start. In print mode, a folder no [trust](trust.md#added-directories) decision covers gets file access only.
-- `--trust` trusts the start directory for one print-mode run: [project servers, instruction files and skills](trust.md#folder-trust) load and nothing is saved. A folder saved as not trusted that has any of them fails the start, and the fullscreen interface refuses the flag.
-- `--log-level` sets the level of `kopi.log` and, in print mode, stderr (default `warn`).
-- `--mode`, `--allowed-tools` and `--disallowed-tools` are in [tools](tools.md#modes) and [permissions](permissions.md#rules). `kopi mcp list` is in [MCP](mcp.md#kopi-mcp-list).
+- A path `--add-dir` cannot add stops the start. In print mode, a folder no [trust](trust.md#added-directories) decision covers gets file access only.
+- `kopi mcp list` is in [MCP](mcp.md#kopi-mcp-list).
 
 ## Print mode
 
@@ -32,7 +44,7 @@ Print mode is the fullscreen interface with no one at the terminal and one promp
 - Answers: nothing waits for you. A call that would ask is denied, a tool that only asks (`AskUserQuestion`, `ExitPlanMode`) is not offered, an undecided folder stays untrusted unless `--trust` is passed, and a missing credential fails the start. The [classifier](permissions.md#classifier), where enabled, still answers.
 - Typed input: the prompt is the text you give, sent as written. No command, `!` line, `/btw`, `ultracode` or `ultrathink` in it has an effect; set the mode, effort, directories and rules with `mode`, `effort` or `--effort`, `--add-dir` and `--allowed-tools`, which a typed command would otherwise set. A [skill](skills.md) it names is loaded.
 - The screen: no status line, title, drawn diagrams or log file.
-- The run: it waits for the MCP servers before the prompt (at most 10 seconds), and ends once the turn has ended and no subagent or workflow it started still runs. A background command does not hold the run: its end starts no turn, and one still running is stopped.
+- The run: it waits for the [MCP servers](mcp.md#startup) before the prompt (at most 10 seconds), and ends once the turn has ended and no subagent or workflow it started still runs. A background command does not hold the run: its end starts no turn, and one still running is stopped.
 
 ## Commands
 
@@ -133,18 +145,25 @@ The whole word `ultrathink`, in any case, in a prompt to the main agent raises i
   esc to close
 ```
 
-- It updates while turns run; Esc or a session change closes it.
-- `Context` is the main session's, split by holder (system prompt, tools, instructions, skills, agents, MCP, messages) as shares of the model's window, estimated from text length. Both are absent while the size or the window is unknown: before the first request and right after a compaction.
-- `Skills` and `Agents` are the `Skill` and `Agent` tool definitions, which carry the skill and subagent lists; `Tools` excludes them. `MCP` is what servers report plus their loaded tool definitions.
-- `5h`, `wk` and other plan windows show the share of the plan used (warning colour from 90%) and when it resets, only when Kopi reads [plan limits](providers.md#plan-limits) for the main model's provider.
-- Each model row is the tokens and cost of the requests answered as that model; the total adds the main session, subagents, ended workflow agents, and classifier, `WebFetch`, `WebSearch` and title requests. Cost is an estimate from the listed price, not a subscription's bill.
-- `Cache` is the main session's: `hit` is the share of the last request's prompt read from cache, a miss is cached prompt paid for again (its cost over the cache-read price). `warm until` or `expired` appears only when the main model made the last request and declares a cache lifetime; it is judged by time alone, so compacting can rebuild a cache shown as warm.
-- `Compaction` is the count and the context size above which the next happens: the window less 16384 tokens (see [models](providers.md#models)).
-- `Tokens` is the total above, by kind. `Time` is how long the main session's model requests and tool calls took over its whole log, excluding approval waits. `Session` is the id and the log's message and tool-call counts.
+It updates while turns run; Esc or a session change closes it.
+
+| Field | Meaning |
+| --- | --- |
+| `Context` | The main session's context as shares of the model's window, split by holder and estimated from text length; absent while the size or the window is unknown: before the first request and right after a compaction |
+| `Skills`, `Agents` | The `Skill` and `Agent` tool definitions, which carry the skill and subagent lists; `Tools` excludes them |
+| `MCP` | What servers report plus their loaded tool definitions |
+| `5h`, `wk`, other plan windows | Share of the plan used (warning colour from 90%) and when it resets; shown only when Kopi reads [plan limits](providers.md#plan-limits) for the main model's provider |
+| Model rows | Tokens and cost of the requests answered as that model |
+| `Total` | The model rows plus the main session, subagents, ended workflow agents, and classifier, `WebFetch`, `WebSearch` and title requests; cost is an estimate from the listed price, not a subscription's bill |
+| `Cache` | The main session's: `hit` is the share of the last request's prompt read from cache, a miss is cached prompt paid for again (its cost over the cache-read price); `warm until` or `expired` appears only when the main model made the last request and declares a cache lifetime, and is judged by time alone, so compacting can rebuild a cache shown as warm |
+| `Compaction` | The count and the context size above which the next happens: the window less 16384 tokens (see [models](providers.md#models)) |
+| `Tokens` | The total above, by kind |
+| `Time` | How long the main session's model requests and tool calls took over its whole log, excluding approval waits |
+| `Session` | The id and the log's message and tool-call counts |
 
 ## Keys
 
-Defaults; see [`keys`](configuration.md#keys).
+Bindings are in [`keys`](configuration.md#keys). What they do in context:
 
 - Enter sends the prompt or command, or queues it while a turn runs or before the first session is open. Queued prompts and your [commands](#your-own-commands) show above the working row in order, with `↳ queued · ctrl+enter to send now · up to edit` under the last. This works in a [subagent's view](subagents.md#views) for that subagent.
 - Ctrl+Enter stops the current response and continues the turn with the queued messages plus the draft. It does not go ahead of a running [command of yours](#your-own-commands).
@@ -155,12 +174,17 @@ Defaults; see [`keys`](configuration.md#keys).
 - Ctrl+C dismisses an open dialog like Esc. Otherwise it interrupts the turn, else stops your running command, else clears the draft, else a second press within two seconds exits.
 - After an interrupt, queued messages return to the input and a task's end starts no turn until the next prompt. `/new`, `/resume` and exit discard the queue.
 - Ctrl+D exits when the input is empty. Shift+Tab switches between plan and execute. Ctrl+V pastes text or an image.
-- Ctrl+B moves the running foreground `Bash` command, or your running [command](#your-own-commands), to the background as a [task](tools.md#background-tasks). The key is named on the command's own row once it has run 2 seconds: a `Bash` call's running line or your command's block.
+- Ctrl+B moves the running foreground `Bash` command, or your running [command](#your-own-commands), to the background as a [task](tools.md#background-tasks).
 - Ctrl+G, while an [`ExitPlanMode`](tools.md#exitplanmode) plan is open, opens the plan file in `$VISUAL`, else `$EDITOR`.
 - Mouse wheel or PgUp/PgDn scrolls the transcript, or an open dialog's body while it is cut. [`AskUserQuestion`](tools.md#askuserquestion) lists its own keys.
 - Ctrl+O opens every group, row that opens and capped failure until pressed again; see [Transcript](#transcript).
 
-The row above the input shows, in priority order: `Waiting for you…` while an approval, question or plan dialog is open; `<Verb>… <elapsed>` (`Brewing… 12s`) while the open view's turn runs; in the main view, Kopi's own activity (`Connecting to MCP servers…`, `Logging in to <provider>…`) once it has lasted 2 seconds; then, with the main agent idle, `2 agents, 1 workflow, 1 shell still running`.
+The row above the input shows the first of these that applies:
+
+1. `Waiting for you…` while an approval, question or plan dialog is open.
+2. `<Verb>… <elapsed>` (`Brewing… 12s`) while the open view's turn runs.
+3. In the main view, Kopi's own activity (`Connecting to MCP servers…`, `Logging in to <provider>…`) once it has lasted 2 seconds.
+4. With the main agent idle, `2 agents, 1 workflow, 1 shell still running`.
 
 While the model retries a failed request the transcript shows `κ Retrying (attempt 1/3) in 6s: overloaded`, counting down until the retry is due or something follows it, then `κ Retrying (attempt 1/3): overloaded`.
 
@@ -201,11 +225,24 @@ A call that did not succeed is one of:
 The bullet is green for success, yellow for a call you or a rule refused, interrupted or stopped, red for a failure. The `↳` line takes its colour unless the row succeeded, when it is dim, or is running, when it is muted.
 
 - A failed or interrupted command's output shows under its line as its newest 5 rows, under `… N earlier lines` when there are more. Click the row or press Ctrl+O for all of it.
-- A successful row opens to the result as the model received it, notices included, without colour. `Edit` and `Write` rows open to the removed and added lines without context.
+- A successful row opens to the result as the model received it. `Edit` and `Write` rows open to the removed and added lines without context.
 - A `Bash` row whose title cut the command (a second line, or over 80 characters) opens to the whole command above its output.
-- An agent's launch row opens to its prompt, a workflow's to its script, a message row to the message, an end row to the final reply (a failed one shows its reason on the `↳` line), a shell's end row to the last output lines sent to the model, a plan decision to the plan as presented. Feedback on a plan sent back or dismissed, and on a dismissed question, shows under the row.
+- Other rows open to:
+  - An agent's launch row: its prompt.
+  - A workflow's launch row: its script.
+  - A message row: the message.
+  - An end row: the final reply; a failed one shows its reason on the `↳` line.
+  - A shell's end row: the last output lines sent to the model.
+  - A plan decision: the plan as presented.
+- Feedback on a plan sent back or dismissed, and on a dismissed question, shows under the row.
 
-In a reply, HTML is shown as written, a line break inside a paragraph is kept, a link shows as its text with the URL in parentheses and an image as its text and URL. Footnotes are not supported: `[^1]` reads as a link reference. A table wider than the terminal wraps its cells; one too narrow for a cell per column shows as pipe text. A closed `mermaid` sequence diagram or ER diagram is drawn as the diagram when it fits the terminal; an open one, a flowchart or other diagram type, one it cannot parse and one wider than the terminal show as code.
+In a reply:
+
+- HTML is shown as written.
+- A link shows as its text with the URL in parentheses, an image as its text and URL.
+- Footnotes are not supported.
+- A table wider than the terminal wraps its cells; one too narrow for a cell per column shows as pipe text.
+- A closed `mermaid` sequence diagram or ER diagram is drawn as the diagram when it fits the terminal. An open one, a flowchart or other diagram type, one it cannot parse and one wider than the terminal show as code.
 
 ## Menus and highlighting
 
@@ -229,7 +266,7 @@ An input that starts with `!` runs the rest as a shell command of yours. A leadi
 - The agent reads the result at its next step, or at once when idle, and replies. It gets the command, exit status, time and the same capped output a `Bash` result carries; long output is [saved](tools.md#saved-output).
 - No reply is made for a command you stopped, moved to the background, or that finishes after you interrupted the agent, until you type something.
 - Until the agent has read it, a command sits above the input with what else is queued; once read, it is in the [transcript](#transcript).
-- Ctrl+B moves the running command to the background as a shell like any other: in `/tasks`, output saved to a file, the agent told when it ends. The next queued command starts.
+- Ctrl+B moves the running command to the background as a [task](tools.md#background-tasks). The next queued command starts.
 - Esc and Ctrl+C interrupt the agent's turn when one runs; otherwise they stop your running command, drop those queued behind it and return waiting prompts to the input.
 - `/new`, `/resume` and exit stop your running command and drop the queued ones; a result the agent had not read is lost.
 - When a command will not work when the agent runs it, the agent gives you the `! command` line in a code block; its output goes to the agent once you run it.
@@ -248,9 +285,10 @@ A command is a shaded block: `!` and the command, a status line, then the newest
 
 - Click a folded group, or a row that [opens](#transcript), on its title or `↳` line to open or close it.
 - Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line; dragging after either extends by words or lines.
-- A transcript drag copies the text without the bullets, quote bars, table rules and the columns a row's body sits in. A wrapped row is one line, and a list item's and code's own indentation is kept. Triple-click takes the whole line across its wraps.
+- A transcript drag copies the text without the bullets, quote bars, table rules and a row's body indent. A wrapped row is one line, and a list item's and code's own indentation is kept. Triple-click takes the whole line across its wraps.
 - A drag inside one table cell stays in that cell. A drag across cells copies them separated by tabs, one table row per line.
-- A drag in a dialog or over queued input copies the text without Kopi's frame: the gutter, the cursor mark, a diff's sign column, the bar beside a multi-line argument and a preview's box. A preview beside a question's options is selected on its own. The status line, the agent and workflow rows, the menu and the working row are copied as drawn. There is no rectangle selection of cells, and markdown marks (backticks, `**`) are not restored. A drawn diagram is copied as drawn; [`/copy`](#copy) gives the reply's source, a diagram's included.
+- A drag in a dialog or over queued input copies the text without Kopi's frame: the gutter, the cursor mark, a diff's sign column, the bar beside a multi-line argument and a preview's box. The status line, the agent and workflow rows, the menu and the working row are copied as drawn.
+- There is no rectangle selection, and markdown marks (backticks, `**`) are not restored. A drawn diagram is copied as drawn; [`/copy`](#copy) gives the reply's source, a diagram's included.
 - While you hold a drag in the transcript, it holds still until you let go, press a key or switch away from the terminal; the rows below it do not hold.
 - The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
 
@@ -272,11 +310,18 @@ Fullscreen only. Kopi derives one state for the whole session, whichever view is
 
 What Kopi sends:
 
-- **Program status** (OSC 7501): `app=kopi` and the state; waiting on you carries its kind (`permission` for an approval or plan, `question`, `auth` for a login). Each running subagent and workflow also has a record, titled `<agent> › <description>`. All are cleared on exit.
-- **Tab title**: `κ`, the session's title and the workspace folder (`κ Fix flaky test · kopi.osc`), else the folder alone. Where the terminal does not read OSC 7501, a glyph for the state replaces the `κ`. While a session has no title, its first prompt gives it one: the first 2000 bytes go to [`smallModel`](configuration.md#smallmodel), else the session model, and the title is stored with the session. With `terminal.title` off, Kopi leaves the title alone and calls no model. On exit the title is cleared, not restored.
-- **Progress bar** (OSC 9;4): an indeterminate bar while working. Off by default (`terminal.progress`).
-- **Notification**: once, while the terminal is not focused, when the session starts waiting for an approval, plan or answer (`Waiting for you: <title>`) or finishes or fails (`Finished: <title>`, `Failed: <title>`). A login sends none. The channel is `terminal.notifications`, see [configuration](configuration.md#terminal).
-- **Resume command** (OSC 7577): only where the terminal sets `OSC7577_TOKEN`, which Kopi removes from its environment at start so nothing it runs sees it. The command is `kopi` as it was started (the bare name, else its absolute path), the `--model`, `--mode`, `--effort`, `--allowed-tools` and `--disallowed-tools` it was started with, and `--resume <session id>`, run in the start directory. It is sent once the session has a message (from the end of its first tool call or turn) and again when the session changes. Quitting withdraws it; Kopi ending with the terminal keeps it. Directories added with `--add-dir` or `/add-dir`, `/model`, `/effort` and a mode you switched to are not carried. The terminal runs the command in a fresh environment, so `KOPI_HOME` and API keys must come from the shell's startup files, and the terminal decides whether to run it (it may need its own rule trusting `kopi`).
+| Sequence | What you see | Turned off by |
+| --- | --- | --- |
+| Program status (OSC 7501) | The state in terminals that read it; waiting on you carries its kind (`permission` for an approval or plan, `question`, `auth` for a login). Each running subagent and workflow has a record titled `<agent> › <description>`. Cleared on exit | No key |
+| Tab title | `κ`, the session's title and the workspace folder (`κ Fix flaky test · kopi.osc`), else the folder alone; where the terminal does not read OSC 7501, a glyph for the state replaces the `κ`. Cleared on exit, not restored | `terminal.title` |
+| Progress bar (OSC 9;4) | An indeterminate bar while working | Off unless `terminal.progress` is set |
+| Notification | Once, while the terminal is not focused, when the session starts waiting for an approval, plan or answer (`Waiting for you: <title>`) or finishes or fails (`Finished: <title>`, `Failed: <title>`); a login sends none | `terminal.notifications` set to `off` |
+| Resume command (OSC 7577) | The terminal can run `kopi --resume <session id>` to bring the session back | No key |
+
+The keys are in [configuration](configuration.md#terminal).
+
+- While a session has no title, its first prompt gives it one: the first 2000 bytes go to [`smallModel`](configuration.md#smallmodel), else the session model, and the title is stored with the session. With `terminal.title` off, Kopi calls no model for it.
+- The resume command is sent only where the terminal sets `OSC7577_TOKEN`, which Kopi removes from its environment at start so nothing it runs sees it; it runs `kopi` with the `--model`, `--mode`, `--effort`, `--allowed-tools` and `--disallowed-tools` it was started with, in the start directory. Directories added with `--add-dir` or `/add-dir`, `/model`, `/effort` and a mode you switched to are not carried, and the terminal runs it in a fresh environment, so `KOPI_HOME` and API keys must come from the shell's startup files.
 
 Focus comes from the terminal's focus reports; a terminal that sends none counts as focused and gets no notification. tmux needs `set -g focus-events on`, and gets the bell. Nothing is wrapped for tmux passthrough.
 
@@ -284,7 +329,7 @@ Focus comes from the terminal's focus reports; a terminal that sends none counts
 
 - Kopi lays out for at least 20 columns. A narrower terminal is drawn 20 wide and shows the left part; what is past its edge, typed text included, is not shown.
 - A short terminal gives its rows out in order: with a dialog open, to the dialog, then the working row and queued input; otherwise to the input's text, the status line, the input's frame, the working row, the menu, queued input and the agent and workflow rows. The transcript gets what is left.
-- A dialog short of rows gives up its body before its options, so in a terminal of a few rows an approval can offer its choices without showing what it asks about. There is no "terminal too small" screen.
+- A dialog short of rows gives up its body before its options, so in a terminal of a few rows an approval can offer its choices without showing what it asks about.
 
 ## Not implemented
 
