@@ -23,6 +23,7 @@
 - `PIG_OFFLINE` set to `1`, `true` or `yes`, or `PI_OFFLINE` set to any value, stops the refresh and the fetch; the saved list is still read.
 - A refreshed list applies to the running session. A model known only from a saved list, or any `openrouter` model, becomes unknown once a refreshed list drops it, at the next start or fullscreen session open.
 - Declare a model in `runtime/models.json`. It takes the API, base URL and credential of its built-in provider; a provider with no built-in base URL, such as `azure`, also needs `baseUrl`.
+
 ```json
 {"providers": {"mistral": {"models": [{"id": "brand-new"}]}}}
 ```

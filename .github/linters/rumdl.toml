@@ -1,2 +1,5 @@
 [global]
 disable = ["MD013", "MD038"]
+
+[per-file-ignores]
+"**/CLAUDE.md" = ["MD041"]
