@@ -22,7 +22,7 @@ Kopi keeps all its state in its home: `$KOPI_HOME`, default `~/.kopi`.
 | `themes/` | Your [themes](#theme), `<name>.json` |
 | `kopi.log` | Fullscreen log |
 | `images/` | Pasted images, removed after a day |
-| `installation_id` | Installation ID |
+| `installation_id` | Installation UUID, created when a sign-in first asks; see [identity](providers.md#identity) |
 | `runtime/` | Credentials, sessions and the model catalog, see [models](providers.md#models) |
 
 ## Top-level keys

@@ -49,7 +49,7 @@
 
 ## Identity
 
-- The `openai` and `openai-codex` sign-ins name the app `Kopi` on the provider's consent screen. The `anthropic`, `github-copilot`, `kimi-coding`, `meta`, `xai` and `radius` sign-ins use a client ID PiG ships, so the screen shows the app name the provider holds for that ID (`pi-gateway` for `radius`).
+- The `openai` sign-in names the app `Kopi` on the provider's consent screen and sends `installation_id`; the `openai-codex` sign-in sends `kopi` as its `originator`. The `anthropic`, `github-copilot`, `kimi-coding`, `meta`, `xai` and `radius` sign-ins use a client ID PiG ships, so the screen shows the app name the provider holds for that ID (`pi-gateway` for `radius`).
 - After an `anthropic` sign-in Kopi notes that Anthropic bills third-party tools as per-token extra usage, not from Claude plan limits.
 
 ## Plan limits
@@ -74,6 +74,6 @@
 
 - PiG's built-in providers use ambient credentials: environment API keys, Google application-default credentials, and the AWS profile and credential chain.
 - `runtime/models.json` is trusted configuration: its `apiKey` can run a shell command.
-- Requests to a provider identify as PiG, not Kopi. Kopi's own requests (titles, `WebFetch`, `WebSearch`, the approval classifier, `/btw`) carry no PiG identification.
+- Requests to a provider identify as PiG, not Kopi. Kopi's own requests (titles, `WebFetch`, `WebSearch`, the approval classifier, `/btw`) leave out only PiG's attribution headers.
 - There is no `/compact`: compaction runs on its own, see [models](#models).
 - Codex and xAI name windows by length; one that is not five hours, a week or a month has no segment. Naming a window the provider lacks still makes Kopi call it.

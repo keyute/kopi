@@ -63,7 +63,7 @@ These are the keys:
 
 Network access is off by default. A command gets it only through these settings:
 
-- `sandbox.network` true: IP networking.
+- `sandbox.network` true: IP networking. On Linux a command then shares the host network, including host loopback.
 - `sandbox.allowDomains`: an HTTP proxy inside Kopi connects only to hosts that an `allowDomains` entry matches and no `denyDomains` entry does.
 - `sandbox.allowLocalBinding` true, on macOS: listening on a port and connecting to any port on this machine.
 
@@ -71,7 +71,6 @@ Without them:
 
 - On macOS a command cannot listen on a port, or connect to a port on this machine other than the proxy's.
 - On Linux each command has its own loopback, where it can listen and connect without a domain allowlist.
-- On Linux with `sandbox.network` true, a command shares the host network, including host loopback.
 
 A `sandbox.allowDomains` or `sandbox.denyDomains` entry follows these rules:
 
@@ -108,8 +107,8 @@ Unix sockets (ssh-agent, Docker) stay blocked. On Linux so do VM sockets, Unix d
 - With `sandbox.allowLocalBinding`, a command reaches services on every address of this machine (LAN, VPN and VM bridge addresses too), not only loopback. Addresses of other machines stay refused.
 - With `sandbox.allowLocalBinding`, a server a command starts on `0.0.0.0` or on a network address accepts connections from other machines, as far as the firewall lets them in.
 - With `sandbox.allowLocalBinding`, a command reaches every service listening on this machine, other commands' proxy ports and any forwarding proxy you run there included, which gets it past `sandbox.allowDomains`.
-- Without `sandbox.allowLocalBinding`, a command cannot reach a server it started itself.
-- Without `sandbox.allowLocalBinding`, a command can connect to the proxy's port number on any address of this machine, so a service listening on that number on another address is reachable.
+- Without `sandbox.network` or `sandbox.allowLocalBinding`, a command cannot reach a server it started itself.
+- With `sandbox.allowDomains` and without `sandbox.allowLocalBinding`, a command can connect to the proxy's port number on any address of this machine, so a service listening on that number on another address is reachable.
 - Any local process can use a running command's proxy port. A process a command leaves running keeps access to that port number and reaches whatever listens there later.
 - With `sandbox.allowDomains` or `sandbox.network`, a command also reaches the system services that commands with network access get: the keychain, trust, directory and network-configuration services, system control sockets and the routing table.
 

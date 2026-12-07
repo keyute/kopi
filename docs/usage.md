@@ -157,7 +157,7 @@ It updates while turns run; Esc or a session change closes it.
 | `MCP` | What servers report plus their loaded tool definitions |
 | `5h`, `wk`, other plan windows | Share of the plan used (warning colour from 90%) and when it resets; shown only when Kopi reads [plan limits](providers.md#plan-limits) for the main model's provider |
 | Model rows | Tokens and cost of the requests answered as that model |
-| `Total` | The model rows plus the main session, subagents, ended workflow agents, and classifier, `WebFetch`, `WebSearch` and title requests; cost is an estimate from the listed price, not a subscription's bill |
+| `Total` | The sum of the model rows, which cover the main session, subagents, ended workflow agents, and classifier, `WebFetch`, `WebSearch` and title requests; cost is an estimate from the listed price, not a subscription's bill |
 | `Cache` | The main session's: `hit` is the share of the last request's prompt read from cache, a miss is cached prompt paid for again (its cost over the cache-read price); `warm until` or `expired` appears only when the main model made the last request and declares a cache lifetime, and is judged by time alone, so compacting can rebuild a cache shown as warm |
 | `Compaction` | The count and the context size above which the next happens: the window less 16384 tokens (see [models](providers.md#models)) |
 | `Tokens` | The total above, by kind |

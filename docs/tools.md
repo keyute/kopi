@@ -93,7 +93,7 @@
 
 ## Background tasks
 
-- Tasks are background commands, [subagents](subagents.md) and [workflows](workflows.md), numbered `t1`, `t2`, … per run. A command is one started with `run_in_background`, or yours moved with the `background` key, see [your own commands](usage.md#your-own-commands).
+- Tasks are background commands, [subagents](subagents.md) and [workflows](workflows.md), numbered `t1`, `t2`, … per run. A command is one started in or moved to the background, yours included, see [your own commands](usage.md#your-own-commands).
 - Tasks have no time limit. A command keeps the sandbox profile of the mode it started in.
 - `/tasks` lists running tasks, then the rest under `Finished`. Enter opens one, Esc goes back.
 - An open task's output shows from its end. A running task's output follows as it runs while you are at its end. It holds still once you scroll up, which is also how to select in output that is still printing.
