@@ -57,8 +57,8 @@ Every other model key only picks a model: unset, it uses the session model and f
 | --- | --- | --- |
 | `smallModel` | `WebFetch`, `WebSearch` and session titles | Always |
 | `classifier.model` | The [classifier](permissions.md#classifier) | When `classifier.enabled` |
-| `workflows.model` | [Workflow](workflows.md#configuration) agents without a definition `model` | When `Workflow` can be called |
-| A [subagent](subagents.md#format) definition's `model` | That subagent | With no `Agent` deny rule, or where `Workflow` can be called |
+| `workflows.model` | [Workflow](workflows.md#configuration) agents without a definition `model` | With no `Workflow` deny rule; in print mode, only with a bare `Workflow` or `*` allow rule |
+| A [subagent](subagents.md#format) definition's `model` | That subagent | With no `Agent` deny rule, or when `workflows.model` would be checked |
 
 ## `mode`
 

@@ -2,7 +2,7 @@
 
 ## Sessions
 
-- Create every PiG session with every input explicit: agent dir, in-memory settings, `coding.NoResources`, the system prompt as sections, `SkipBuiltinTools`, and explicit tool names for both `AllowedTools` and `InitialActiveToolNames`. A nil there turns on ambient discovery, PiG's stock prompt or stock tools.
+- Create every PiG session with every input explicit: agent dir, in-memory settings, `coding.NoResources`, the system prompt as sections, `SkipBuiltinTools`, and explicit tool names for both `AllowedTools` (plus a pattern per joining MCP server) and `InitialActiveToolNames`. A nil there turns on ambient discovery, PiG's stock prompt or stock tools. The one exception is the session `DefaultModel` opens to read PiG's default model, which is never prompted.
 - Never name a prompt part `tools` or `rules`; PiG rewrites those.
 - A root session's tool that is not always callable (an MCP tool, `WebSearch`, `Workflow`) is registered in Kopi's one PiG extension with deferred exposure, so only Kopi makes it callable. That extension holds nothing else.
 - A subagent's or workflow agent's session takes every tool at open and none later.
