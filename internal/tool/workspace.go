@@ -113,10 +113,12 @@ func (w *Workspace) Open(path string) (*os.File, error) {
 	return f, nil
 }
 
-// ReadFile returns the content of the file at path, an absolute path in the
-// start directory or an added one, as a Read of it would: through the same
-// preparation and checks, so a link that leaves the directory, a protected path
-// and a file that is not regular are refused.
+// ReadFile returns the content of the file at path, as a Read of it would:
+// through the same preparation and checks, so a link that leaves the
+// directory, a protected path and a file that is not regular are refused. path
+// is absolute, in the start directory or an added one, and resolved: a link
+// anywhere in it is refused too, so the caller's checks of path hold for what
+// is read.
 func (w *Workspace) ReadFile(path string) ([]byte, error) {
 	dest, f, err := w.openRead(path)
 	if err != nil {
@@ -124,6 +126,9 @@ func (w *Workspace) ReadFile(path string) ([]byte, error) {
 	}
 	defer dest.parent.Close()
 	defer f.Close()
+	if dest.target.Real != path {
+		return nil, fmt.Errorf("%w: %s", ErrTargetChanged, path)
+	}
 	b, err := io.ReadAll(f)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read %s: %w", path, err)

@@ -1191,15 +1191,26 @@ func TestNestedInstructionsOfAnAddedDirectoryFollowItsTrust(t *testing.T) {
 }
 
 func TestNestedInstructionsLeaveOutWhatAnAddedDirectoryHolds(t *testing.T) {
-	d := newDirHarness(t, Config{Trusted: true}, true)
-	dir := canonicalTemp(t)
-	rule, file := writeNested(t, dir, "sub")
-	decide(t, d.c, dir, trust.Trusted)
-	d.c.mu.Lock()
-	d.c.dirs = []addedDir{{dir: tool.Dir{Real: dir}, trusted: true, files: []instruction.File{{Path: rule, Text: "nested rule"}}}}
-	d.c.mu.Unlock()
+	for _, held := range []bool{true, false} {
+		d := newDirHarness(t, Config{}, true)
+		dir := canonicalTemp(t)
+		rule, file := writeNested(t, dir, "sub")
+		decide(t, d.c, dir, trust.Trusted)
+		decide(t, d.c, filepath.Join(dir, "sub"), trust.Trusted)
+		if held {
+			// Added first, the subfolder holds its own AGENTS.md under the root added next.
+			require.NoError(t, d.c.addDir(filepath.Join(dir, "sub")))
+		}
+		require.NoError(t, d.c.addDir(dir))
 
-	assert.Empty(t, d.c.newNested().Take(file))
+		got := d.c.newNested().Take(file)
+
+		if held {
+			assert.Empty(t, got, "an added directory already holds the file")
+		} else {
+			assert.Equal(t, []instruction.File{{Path: rule, Text: "nested rule"}}, got)
+		}
+	}
 }
 
 func TestMainSessionIsSentNestedInstructionsOnceAndAgainInANewSession(t *testing.T) {
