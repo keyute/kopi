@@ -63,14 +63,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
     # triggering_actor, not github.actor or the PR author: both of those stay
     # dependabot[bot] through a re-run (a re-run keeps the original actor's
     # privileges), so neither ever lints a Dependabot PR. triggering_actor is whoever
     # pressed re-run, so Dependabot's own run skips and a maintainer can re-run to
-    # verify the bump. The re-run still carries the original Dependabot-restricted
-    # token, so findings reach the job summary but the PR comment may not post.
-    if: github.triggering_actor != 'dependabot[bot]'
+    # verify the bump.
+    if: github.event_name == 'pull_request' && github.triggering_actor != 'dependabot[bot]'
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +81,8 @@ jobs:
         uses: oxsecurity/megalinter/flavors/documentation@f2fe8c1cba37091848df3e524066c8c23ef353ed # v10.2.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Findings go to the job summary, like every other check here.
+          GITHUB_COMMENT_REPORTER: false
           # Allowlist, not descriptors: descriptors gain linters across majors and auto-enable.
           # Must stay on one line with no spaces after the commas: MegaLinter
           # splits on "," without stripping, so " YAML_YAMLLINT" matches no
