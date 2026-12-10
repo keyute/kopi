@@ -154,13 +154,14 @@ func TestRootTerminalDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string
 		terminalIn, terminalOut bool
-		printOnly               bool
+		printOnly, jsonLines    bool
 	}{
-		{"both terminals", true, true, false},
-		{"redirected stdin", false, true, false},
-		{"redirected stdout", true, false, false},
-		{"both redirected", false, false, false},
-		{"print with both terminals", true, true, true},
+		{"both terminals", true, true, false, false},
+		{"redirected stdin", false, true, false, false},
+		{"redirected stdout", true, false, false, false},
+		{"both redirected", false, false, false, false},
+		{"print with both terminals", true, true, true, false},
+		{"json with both terminals", true, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestEnv(t)
@@ -213,7 +214,7 @@ func TestRootTerminalDispatch(t *testing.T) {
 					}
 				}()
 			}
-			fullscreen := tc.terminalIn && tc.terminalOut && !tc.printOnly
+			fullscreen := tc.terminalIn && tc.terminalOut && !tc.printOnly && !tc.jsonLines
 			if !fullscreen {
 				server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "dispatch-response") })
 				e.writeMockModels(t, server.URL)
@@ -231,6 +232,9 @@ func TestRootTerminalDispatch(t *testing.T) {
 			args := []string{"--model", mockModel}
 			if tc.printOnly {
 				args = append(args, "-p")
+			}
+			if tc.jsonLines {
+				args = append(args, "--json")
 			}
 			root.SetArgs(append(args, "matrix prompt"))
 			err := root.ExecuteContext(t.Context())

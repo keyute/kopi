@@ -31,6 +31,8 @@ type Status struct {
 	// main session, its subagents, the workflow agents that ended, and the
 	// classifier, WebFetch and WebSearch requests.
 	TotalCost float64
+	// Tokens are what those same requests read and wrote, by kind.
+	Tokens Tokens
 	// Limits is the last reading of the main model's provider's plan limits;
 	// zero until one is read, and kept while a later read fails.
 	Limits quota.Limits

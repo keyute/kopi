@@ -12,13 +12,14 @@ git diff | kopi -p "review this"
 kopi version
 ```
 
-With stdin and stdout both terminals and no `-p`, Kopi opens the fullscreen interface. Otherwise it prints one response and exits.
+With stdin and stdout both terminals and neither `-p` nor `--json`, Kopi opens the fullscreen interface. Otherwise it runs [print mode](#print-mode): one prompt, one response, then it exits.
 
 | Flag | Short | Argument | Effect |
 | --- | --- | --- | --- |
 | `--continue` | `-c` | | Continue the latest session in this directory |
 | `--resume` | `-r` | `<id>` | Resume the session with this id |
 | `--print` | `-p` | | Print the response to one prompt and exit, see [Print mode](#print-mode) |
+| `--json` | | | Print the run as JSON lines; implies `-p`, see [Print mode](#print-mode) |
 | `--model` | | `<provider/id>` | Model for one run, see [`model`](configuration.md#model) |
 | `--effort` | | `<level>` | Reasoning effort for one run, see [`effort`](configuration.md#effort) |
 | `--mode` | | `<mode>` | Mode sessions start in, see [modes](tools.md#modes) |
@@ -34,7 +35,24 @@ A path `--add-dir` cannot add stops the start. For `kopi mcp list` see [MCP](mcp
 
 ## Print mode
 
-Print mode is the fullscreen interface with no one at the terminal and one prompt to run. It prints only the reply's final message; Ctrl+C interrupts the turn, and a failed or interrupted turn exits with status 1. Tools, rules, the sandbox, subagents, workflows and MCP servers are the same, with these differences:
+Print mode is the fullscreen interface with no one at the terminal and one prompt to run. It prints only the reply's final message; Ctrl+C interrupts the turn, and a failed or interrupted turn exits with status 1. `--json` prints the run as JSON lines instead, as things happen, and implies print mode:
+
+```json
+{"type":"init","kopi_version":"v0.6.0","session_id":"…","model":"anthropic/…","mode":"execute"}
+{"type":"tool","name":"Bash","title":"Bash task lint","status":"ok"}
+{"type":"retry","attempt":1,"max":3,"reason":"overloaded"}
+{"type":"result","status":"completed","result":"Fixed 3 lint errors…","duration_ms":41200,"usage":{"input":1200,"output":340,"cache_read":9000,"cache_write":0},"cost_usd":0.18}
+```
+
+- `init` comes first, `result` last. `result` is also written for a failed or interrupted run, with `status` `failed` or `interrupted` and an `error`; the exit status stays as above. A start that fails before the session opens writes no lines.
+- `tool` is written when a call ends. `status` is `ok`, `failed`, `denied` or `interrupted`. A line carries what the call's row in the transcript shows, never the full result: its `title`, which can include a command, a path or an MCP call's arguments, and for a call that did not succeed a one-line `summary` of why, which can be the tool's own error text. Mind who can read the log of a public CI run.
+- `retry` is written when the provider request is retried, and `error` for an error the run reports on the way.
+- `agent` is on a `tool`, `retry` or `error` line that comes from a subagent or workflow agent rather than the main session: a subagent's task id, as [`/tasks`](#commands) lists it, or a workflow agent's session id.
+- `usage` and `cost_usd` are the session's totals, as [`/usage`](#usage-1) shows them.
+
+`kopi --json "prompt" | jq -r 'select(.type=="result").result'` prints the reply.
+
+In print mode tools, rules, the sandbox, subagents, workflows and MCP servers are the same, with these differences:
 
 - A call that would ask is denied, including one an ask rule matches and one the [classifier](permissions.md#classifier) leaves to you. The classifier, where enabled, still answers.
 - `AskUserQuestion` and `ExitPlanMode` are not offered.

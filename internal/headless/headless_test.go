@@ -53,6 +53,12 @@ func startRun(t *testing.T, sb pigruntimetest.Sandbox, cfg app.Config, mode poli
 // childSteps, for subagents whose definitions name that model.
 func startWith(t *testing.T, sb pigruntimetest.Sandbox, cfg app.Config, mode policy.Mode, prompt string, steps, childSteps []ai.FauxResponseStep) *harness {
 	t.Helper()
+	return startFrontend(t, sb, cfg, mode, prompt, steps, childSteps, false)
+}
+
+// startFrontend is startWith for a frontend that writes JSON lines when jsonLines.
+func startFrontend(t *testing.T, sb pigruntimetest.Sandbox, cfg app.Config, mode policy.Mode, prompt string, steps, childSteps []ai.FauxResponseStep, jsonLines bool) *harness {
+	t.Helper()
 	rt := pigruntimetest.NewRuntime(t, sb)
 	faux, model := pigruntimetest.RegisterFaux(t, rt, "kopi-faux")
 	faux.SetResponses(steps)
@@ -66,7 +72,7 @@ func startWith(t *testing.T, sb pigruntimetest.Sandbox, cfg app.Config, mode pol
 	require.NoError(t, c.Open(t.Context(), app.OpenRequest{}))
 	ctx, cancel := context.WithCancel(t.Context())
 	h := &harness{c: c, faux: faux, out: &bytes.Buffer{}, interrupts: make(chan os.Signal), cancel: cancel, result: make(chan error, 1)}
-	f := New(c, prompt, h.out)
+	f := New(c, prompt, h.out, jsonLines, "v-test")
 	go func() { h.result <- f.Run(ctx, h.interrupts) }()
 	return h
 }
@@ -493,7 +499,7 @@ func TestCompletedWakesAreConsumedBeforeIdle(t *testing.T) {
 			result := make(chan error, 1)
 			q := c.FollowWork()
 			defer q.Close()
-			go func() { result <- New(c, "go", &out).Run(ctx, nil) }()
+			go func() { result <- New(c, "go", &out, false, "").Run(ctx, nil) }()
 			waitClosed(t, ctx.entered)
 			waitClosed(t, ends)
 			// settled waits for the terminal queue transition after TurnEnd.

@@ -1043,7 +1043,8 @@ func (c *Controller) Status() Status {
 	c.queue.Unlock()
 
 	mode, _ := c.authority.Snapshot()
-	s := Status{SessionID: sessID, Mode: mode, Model: c.Model(), Busy: busy, Branch: gitBranch(c.cfg.Workspace), Workspace: c.cfg.Workspace, TotalCost: totalUsage(side, sess, children).Cost()}
+	total := totalUsage(side, sess, children)
+	s := Status{SessionID: sessID, Mode: mode, Model: c.Model(), Busy: busy, Branch: gitBranch(c.cfg.Workspace), Workspace: c.cfg.Workspace, TotalCost: total.Cost(), Tokens: total.Tokens}
 	if sess != nil {
 		s.MessageCount = sess.MessageCount()
 		s.Ultracode = sess.Callable("Workflow")

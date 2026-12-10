@@ -64,7 +64,7 @@ func newRoot() *cobra.Command {
 
 func rootCmd() *cobra.Command {
 	var resumeID string
-	var cont, printOnly, trustRun bool
+	var cont, printOnly, jsonLines, trustRun bool
 	var allowed, disallowed, addDirs []string
 	var resumeToken string
 	cmd := &cobra.Command{
@@ -81,7 +81,7 @@ func rootCmd() *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return run(cmd, args, rootFlags{
-				printOnly: printOnly, trustRun: trustRun, resumeToken: resumeToken, addDirs: addDirs,
+				printOnly: printOnly, jsonLines: jsonLines, trustRun: trustRun, resumeToken: resumeToken, addDirs: addDirs,
 				rules: []policy.Source{
 					{Name: "--allowed-tools", Allow: policy.SplitRules(allowed)},
 					{Name: "--disallowed-tools", Deny: policy.SplitRules(disallowed)},
@@ -95,6 +95,7 @@ func rootCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&cont, "continue", "c", false, "continue the most recent session in this directory")
 	cmd.Flags().StringVarP(&resumeID, "resume", "r", "", "resume the session with this id")
 	cmd.Flags().BoolVarP(&printOnly, "print", "p", false, "print the response to one prompt and exit")
+	cmd.Flags().BoolVar(&jsonLines, "json", false, "print the run as JSON lines; implies --print")
 	cmd.Flags().BoolVar(&trustRun, "trust", false, "trust the start directory for this run")
 	cmd.PersistentFlags().String("mode", "", "mode sessions start in: plan or execute (overrides the config file)")
 	cmd.PersistentFlags().String("effort", "", "reasoning effort: off, minimal, low, medium, high, xhigh or max (overrides the config file)")
@@ -261,11 +262,11 @@ func readPrompt(in io.Reader, args []string) (string, error) {
 // rootFlags are the root command's flag values that bear on starting a
 // session.
 type rootFlags struct {
-	printOnly, trustRun bool
-	resumeToken         string
-	rules               []policy.Source
-	addDirs             []string
-	req                 app.OpenRequest
+	printOnly, jsonLines, trustRun bool
+	resumeToken                    string
+	rules                          []policy.Source
+	addDirs                        []string
+	req                            app.OpenRequest
 }
 
 // rootStart is what the root command resolves and assembles, phase by phase,
@@ -436,7 +437,7 @@ func (s *rootStart) resolve(args []string) error {
 	if err != nil {
 		return err
 	}
-	s.fullscreen = !s.flags.printOnly && isTerminal(s.cmd.InOrStdin()) && isTerminal(s.cmd.OutOrStdout())
+	s.fullscreen = !s.flags.printOnly && !s.flags.jsonLines && isTerminal(s.cmd.InOrStdin()) && isTerminal(s.cmd.OutOrStdout())
 	if s.fullscreen {
 		if len(args) > 0 {
 			return fmt.Errorf("unexpected argument %q: pass -p to print the response to a prompt", args[0])
@@ -627,7 +628,7 @@ func (s *rootStart) buildConfig(rt *pigruntime.Runtime, servers *pigruntime.Serv
 
 func (s *rootStart) newFrontend(c *app.Controller) frontend {
 	if !s.fullscreen {
-		return headless.New(c, s.prompt, s.cmd.OutOrStdout())
+		return headless.New(c, s.prompt, s.cmd.OutOrStdout(), s.flags.jsonLines, kopiVersion())
 	}
 	// Created before Start so the TUI shows the events Start emits.
 	return tui.New(c, s.cmd.InOrStdin(), s.cmd.OutOrStdout(), tui.Options{
