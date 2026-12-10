@@ -2913,6 +2913,18 @@ func TestStatusTotalCostIncludesARootTurn(t *testing.T) {
 	assert.Equal(t, pigruntimetest.PricedModelCost, h.c.Status().TotalCost)
 }
 
+func TestStatusTokensMatchUsage(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	h := newHarness(t, sb, Config{Model: sb.PricedModel(t)})
+	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+
+	h.turn(t, "count me")
+
+	tokens := h.c.Status().Tokens
+	assert.NotZero(t, tokens)
+	assert.Equal(t, h.c.Usage().Tokens, tokens)
+}
+
 func TestStatusLimitsFollowOpenWhenEnabled(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	h := newHarness(t, sb, Config{Limits: true})

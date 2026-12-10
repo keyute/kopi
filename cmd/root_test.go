@@ -117,6 +117,29 @@ func TestRootPrintsWithUnsetModelAndSavesNothing(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(e.kopiHome, "config.json"))
 }
 
+func TestRootJSONPrintsTheRunAsLines(t *testing.T) {
+	pigruntimetest.ClearEnv(t)
+	e := newTestEnv(t)
+	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
+	e.writeMockModels(t, server.URL)
+
+	stdout, _, err := execute(t, "", "--json", "hi")
+
+	require.NoError(t, err)
+	var lines []map[string]any
+	dec := json.NewDecoder(strings.NewReader(stdout))
+	for dec.More() {
+		var line map[string]any
+		require.NoError(t, dec.Decode(&line), stdout)
+		lines = append(lines, line)
+	}
+	require.Len(t, lines, 2, stdout)
+	assert.Equal(t, "init", lines[0]["type"])
+	assert.Equal(t, kopiVersion(), lines[0]["kopi_version"])
+	assert.Equal(t, "result", lines[1]["type"])
+	assert.Equal(t, "ok", lines[1]["result"])
+}
+
 func TestRootWithoutModelAndCredentialFails(t *testing.T) {
 	pigruntimetest.ClearEnv(t)
 	newTestEnv(t)
