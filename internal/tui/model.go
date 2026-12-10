@@ -197,11 +197,17 @@ func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model
 }
 
 func (m *model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.bridge.wait(), tea.RequestBackgroundColor, m.raw(ansi.SetModeLightDark)}
+	cmds := []tea.Cmd{m.bridge.wait(), tea.RequestBackgroundColor, m.raw(ansi.SetModeLightDark), m.quitOnDone}
 	if m.terminal.Title {
 		cmds = append(cmds, tea.RequestProgramStatusSupport)
 	}
 	return tea.Batch(cmds...)
+}
+
+// quitOnDone quits when ctx ends. Unlike Program.Quit, a command cannot run before the program has started, so the quit is not lost.
+func (m *model) quitOnDone() tea.Msg {
+	<-m.ctx.Done()
+	return tea.Quit()
 }
 
 func (m *model) statusInput() statusInput {

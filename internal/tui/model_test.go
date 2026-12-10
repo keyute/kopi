@@ -1156,9 +1156,12 @@ func TestInitAsksForStatusSupportOnlyWithTheTitle(t *testing.T) {
 		opts.Terminal.Title = title
 		m, _ := newTestModelWith(t, 30, 20, opts)
 		m.bridge.push(event.Notice{Text: "early"}) // lets the bridge wait return
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel() // lets the quit-on-cancel command return
+		m.ctx = ctx
 		batch, ok := m.Init()().(tea.BatchMsg)
 		require.True(t, ok)
-		assert.Len(t, batch, map[bool]int{true: 4, false: 3}[title], "title %v", title)
+		assert.Len(t, batch, map[bool]int{true: 5, false: 4}[title], "title %v", title)
 		msgs := messagesOf(func() tea.Msg { return batch })
 		assert.Equal(t, title, slices.Contains(msgs, tea.RequestProgramStatusSupport()), "title %v", title)
 	}

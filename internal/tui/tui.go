@@ -141,14 +141,11 @@ func (f *Frontend) Run(ctx context.Context, interrupts <-chan os.Signal) error {
 	p := tea.NewProgram(m, programOpts...)
 	stopped := make(chan struct{})
 	defer close(stopped)
-	// Send and Quit return once the program has stopped.
+	// Send returns once the program has stopped.
 	go func() {
 		for {
 			select {
 			case <-stopped:
-				return
-			case <-ctx.Done():
-				p.Quit()
 				return
 			case <-interrupts:
 				if !m.editing.Load() {
