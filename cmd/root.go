@@ -95,7 +95,7 @@ func rootCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&cont, "continue", "c", false, "continue the most recent session in this directory")
 	cmd.Flags().StringVarP(&resumeID, "resume", "r", "", "resume the session with this id")
 	cmd.Flags().BoolVarP(&printOnly, "print", "p", false, "print the response to one prompt and exit")
-	cmd.Flags().BoolVar(&jsonLines, "json", false, "print the run as JSON lines, in print mode")
+	cmd.Flags().BoolVar(&jsonLines, "json", false, "print the run as JSON lines; implies --print")
 	cmd.Flags().BoolVar(&trustRun, "trust", false, "trust the start directory for this run")
 	cmd.PersistentFlags().String("mode", "", "mode sessions start in: plan or execute (overrides the config file)")
 	cmd.PersistentFlags().String("effort", "", "reasoning effort: off, minimal, low, medium, high, xhigh or max (overrides the config file)")

@@ -19,7 +19,7 @@ With stdin and stdout both terminals and neither `-p` nor `--json`, Kopi opens t
 | `--continue` | `-c` | | Continue the latest session in this directory |
 | `--resume` | `-r` | `<id>` | Resume the session with this id |
 | `--print` | `-p` | | Print the response to one prompt and exit, see [Print mode](#print-mode) |
-| `--json` | | | Print the run as JSON lines, in print mode, see [Print mode](#print-mode) |
+| `--json` | | | Print the run as JSON lines; implies `-p`, see [Print mode](#print-mode) |
 | `--model` | | `<provider/id>` | Model for one run, see [`model`](configuration.md#model) |
 | `--effort` | | `<level>` | Reasoning effort for one run, see [`effort`](configuration.md#effort) |
 | `--mode` | | `<mode>` | Mode sessions start in, see [modes](tools.md#modes) |
@@ -50,7 +50,7 @@ Print mode is the fullscreen interface with no one at the terminal and one promp
 - `agent` is on a `tool`, `retry` or `error` line that comes from a subagent or workflow agent rather than the main session: a subagent's task id, as [`/tasks`](#commands) lists it, or a workflow agent's session id.
 - `usage` and `cost_usd` are the session's totals, as [`/usage`](#usage-1) shows them.
 
-`kopi --json "prompt" | tail -n1 | jq -r .result` prints the reply.
+`kopi --json "prompt" | jq -r 'select(.type=="result").result'` prints the reply.
 
 In print mode tools, rules, the sandbox, subagents, workflows and MCP servers are the same, with these differences:
 
