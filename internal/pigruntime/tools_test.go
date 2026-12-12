@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -505,7 +505,7 @@ func TestToolAddedToAResumedSessionIsNotCallableUntilLoadedAgain(t *testing.T) {
 
 	// A new process has a runtime whose extension holds no tool yet. PiG keeps
 	// the tools a transcript last declared pending until they are registered
-	// (PiG v0.9.0 coding/session_tools.go restoreToolsFromTranscript).
+	// (PiG v0.9.5 coding/session_tools.go restoreToolsFromTranscript).
 	r, faux = newTestRuntime(t, sb)
 	resumed := open(r, sess.ID())
 	t.Cleanup(func() { assert.NoError(t, resumed.Close(context.Background())) })

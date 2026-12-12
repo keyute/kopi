@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/agent"
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/coding"
-	"github.com/MichaelKinsy/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/agent"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/coding"
+	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/pkg/browser"
 
 	"github.com/keyute/kopi/internal/policy"
@@ -30,11 +30,11 @@ import (
 // types live in a PiG internal package and cannot be named here. The default
 // thinking level is PiG's own at open; set, it is also what PiG's
 // thinkingLevelForModelSwitch picks, which otherwise carries over the level
-// the old model clamped (PiG v0.9.0; recheck on a bump). Session.setModel
+// the old model clamped (PiG v0.9.5; recheck on a bump). Session.setModel
 // reapplies the level the session was opened with or last given by SetEffort.
 // "steeringMode":"all" is what Session.Send's mode-line bookkeeping rests on:
 // everything handed over at a turn boundary is in the session before the next
-// boundary (PiG v0.9.0; recheck on a bump).
+// boundary (PiG v0.9.5; recheck on a bump).
 const pigSettings = `{"retry":{"enabled":true},"compaction":{"enabled":true},"cacheWarming":"off","defaultThinkingLevel":"medium","steeringMode":"all"}`
 
 type Options struct {
@@ -52,7 +52,7 @@ type Runtime struct {
 	// that join after an open. PiG fixes the tools a session is created with;
 	// a refresh re-admits those and reads an extension's registrations again,
 	// so the registrations are the only tools that can change
-	// (PiG v0.9.0 coding/session_tool_registry.go refresh; recheck on a bump).
+	// (PiG v0.9.5 coding/session_tool_registry.go refresh; recheck on a bump).
 	// It holds tool registrations only: no handlers, commands or flags.
 	joining          extension.Extension
 	installationFile string
@@ -288,7 +288,7 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 	}
 	sections := promptSections(o.SystemPrompt)
 	// PiG reads InitialActiveToolNames only when it builds its own tools, which
-	// SkipBuiltinTools turns off (PiG v0.9.0 coding/session_tool_registry.go
+	// SkipBuiltinTools turns off (PiG v0.9.5 coding/session_tool_registry.go
 	// createSessionToolRegistry; recheck on a bump); it is set so that a nil
 	// never selects PiG's read/bash/edit/write defaults. An explicit Model
 	// stops a resumed session from restoring the model it was saved with. The
@@ -330,12 +330,16 @@ func (r *Runtime) open(ctx context.Context, o OpenOptions, gate *policy.Gate) (*
 	// PiG activates every ExtraTool whatever InitialActiveToolNames says, and a
 	// child's deferred tools are ExtraTools, so they are deactivated here. A
 	// root's are registrations of the runtime's extension, which do not start
-	// active (PiG v0.9.0 coding/session_loadout.go ExtensionToolStartsActive;
+	// active (PiG v0.9.5 coding/session_loadout.go ExtensionToolStartsActive;
 	// recheck on a bump).
 	sess.SetActiveToolsByName(names)
 	s := &Session{inner: sess, own: own, gate: gate, parts: slices.Clone(o.SystemPrompt)}
+	s.recorded = recordedIn(sess.SessionManager())
 	if o.Parent == nil {
 		s.joining = &r.joining
+	} else {
+		s.root = cmp.Or(o.Parent.root, o.Parent)
+		s.recordInRoot()
 	}
 	if o.ResumeID != "" || o.Continue {
 		a := sess.Agent()
@@ -576,7 +580,7 @@ func (r *Runtime) Close() {
 	// The refresh must have returned before the runtime it calls is closed.
 	// Closing the model runtime then joins a refresh's store and credential
 	// writes, but not a login or a request's own credential callbacks
-	// (PiG v0.9.0 ai Models.Drain; recheck on a bump).
+	// (PiG v0.9.5 ai Models.Drain; recheck on a bump).
 	r.lists.mu.Lock()
 	if r.lists.stopRefresh != nil {
 		// Under lists.mu, so refreshLateLocked starts nothing after it.

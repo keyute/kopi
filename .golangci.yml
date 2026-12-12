@@ -31,7 +31,7 @@ linters:
         # Session.ListSessions resolves PiG's default agent dir, not the
         # runtime's; an undrained Session.Events channel stalls the agent loop.
         - pattern: ^coding\.Session\.(Events|ListSessions)$
-          pkg: ^github\.com/MichaelKinsy/PiG/coding$
+          pkg: ^github\.com/Pi-in-Go/PiG/coding$
           msg: use Runtime.Sessions and Session.Subscribe
     funlen:
       lines: -1
@@ -48,11 +48,11 @@ linters:
             - "!$test"
             - "!**/internal/pigruntime/**"
           deny:
-            - pkg: github.com/MichaelKinsy/PiG
+            - pkg: github.com/Pi-in-Go/PiG
               desc: only internal/pigruntime may import PiG
         no-pig-cli:
           deny:
-            - pkg: github.com/MichaelKinsy/PiG/coding/cli
+            - pkg: github.com/Pi-in-Go/PiG/coding/cli
               desc: Kopi never embeds PiG's CLI
         # A package imports only packages below it.
         below-app:

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/MichaelKinsy/PiG/codemode"
+	"github.com/Pi-in-Go/PiG/codemode"
 )
 
 // scriptHeapBytes bounds one script's VM heap.

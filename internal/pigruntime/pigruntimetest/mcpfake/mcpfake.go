@@ -11,8 +11,8 @@ import (
 	"io"
 	"sync"
 
-	"github.com/MichaelKinsy/PiG/mcp"
-	"github.com/MichaelKinsy/PiG/mcp/mcptest"
+	"github.com/Pi-in-Go/PiG/mcp"
+	"github.com/Pi-in-Go/PiG/mcp/mcptest"
 )
 
 // Server answers initialize, tools/list and tools/call as scripted. Set its

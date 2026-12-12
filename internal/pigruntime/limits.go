@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 
 	"github.com/keyute/kopi/internal/quota"
 )

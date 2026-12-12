@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/MichaelKinsy/PiG/coding"
-	"github.com/MichaelKinsy/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/coding"
+	"github.com/Pi-in-Go/PiG/coding/extension"
 
 	"github.com/keyute/kopi/internal/skill"
 )

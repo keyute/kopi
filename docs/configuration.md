@@ -136,7 +136,7 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 | `tools` | Tool calls made (`12 tools`); absent until the first |
 | `tokens` | Context size (`22.1k tokens`); absent until known |
 | `cost` | The session's cost (`$0.42`); absent while zero |
-| `total` | Estimated cost of the whole session (`$1.87`): main, subagents, ended workflow agents, classifier, `WebFetch`, `WebSearch` and title requests; absent while zero |
+| `total` | Estimated cost of the whole session (`$1.87`): main, subagents, workflow agents, classifier, `WebFetch`, `WebSearch` and title requests; absent while zero |
 | `limit_<window>` | Share of a subscription usage window used (`12%`), see [Plan limits](providers.md#plan-limits) |
 | `reset_<window>` | When that window resets (`14:30`, `Wed 09:00`) |
 | `cwd` | The workspace, home as `~` |

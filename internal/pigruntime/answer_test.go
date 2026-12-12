@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +23,7 @@ func TestAnswerSendsSystemAndPromptAndReturnsTrimmedText(t *testing.T) {
 	requests := make(chan []ai.Message, 1)
 	faux.SetResponses([]ai.FauxResponseStep{captureRequest(requests, "  the answer\n")})
 
-	got, _, err := r.Answer(t.Context(), fauxModel, DefaultEffort, "answer from the page", "what is it?")
+	got, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, "answer from the page", "what is it?")
 	require.NoError(t, err)
 	assert.Equal(t, "the answer", got)
 	req := <-requests
@@ -37,16 +37,16 @@ func TestAnswerSendsSystemAndPromptAndReturnsTrimmedText(t *testing.T) {
 	assert.Equal(t, []ai.UserContent{ai.UserText("what is it?")}, prompts)
 }
 
-func TestAnswerReturnsTheRequestsCost(t *testing.T) {
+func TestAnswerRecordsTheRequestsUsage(t *testing.T) {
 	r, _ := newSearchRuntime(t, "openai-responses", "synthetic-key", func(w http.ResponseWriter) {
 		responsesStream(w, "An answer.", nil)
 	})
+	sess := openSearchSession(t, r)
 
-	_, used, err := r.Answer(t.Context(), searchModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, "system", "prompt")
 
 	require.NoError(t, err)
-	assert.Equal(t, 4.0, used.Cost())
-	assert.Equal(t, Usage{Tokens: Tokens{Input: 1, Output: 1}, Models: []ModelUsage{{Model: searchModel, Tokens: 2, Cost: 4}}}, used)
+	assert.Equal(t, Usage{Tokens: Tokens{Input: 1, Output: 1}, Models: []ModelUsage{{Model: searchModel, Tokens: 2, Cost: 4}}}, sess.UsageByModel())
 }
 
 func TestAnswerNamesTheModelTheProviderRepliedAs(t *testing.T) {
@@ -61,22 +61,25 @@ data: [DONE]
 `)
 	})
 
-	_, used, err := r.Answer(t.Context(), searchModel, DefaultEffort, "system", "prompt")
+	sess := openSearchSession(t, r)
+
+	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, "system", "prompt")
 
 	require.NoError(t, err)
-	require.Len(t, used.Models, 1)
-	assert.Equal(t, "kopi-search/search-1-2026-11-01", used.Models[0].Model)
+	require.Len(t, sess.UsageByModel().Models, 1)
+	assert.Equal(t, "kopi-search/search-1-2026-11-01", sess.UsageByModel().Models[0].Model)
 }
 
-func TestAnswerReturnsTheCostOfAnEmptyAnswer(t *testing.T) {
+func TestAnswerRecordsTheUsageOfAnEmptyAnswer(t *testing.T) {
 	r, _ := newSearchRuntime(t, "openai-responses", "synthetic-key", func(w http.ResponseWriter) {
 		responsesStream(w, " ", nil)
 	})
+	sess := openSearchSession(t, r)
 
-	_, used, err := r.Answer(t.Context(), searchModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, "system", "prompt")
 
 	require.ErrorIs(t, err, ErrNoAnswer)
-	assert.Equal(t, 4.0, used.Cost())
+	assert.Equal(t, 4.0, sess.UsageByModel().Cost())
 }
 
 func TestAnswerReportsProviderError(t *testing.T) {
@@ -85,7 +88,7 @@ func TestAnswerReportsProviderError(t *testing.T) {
 		ai.FauxAssistantMessage(ai.FauxContentString(""), ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonError), ErrorMessage: "invalid request: bad thing"}),
 	})
 
-	_, _, err := r.Answer(t.Context(), fauxModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, "system", "prompt")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid request: bad thing")
 }
@@ -94,7 +97,7 @@ func TestAnswerEmptyReplyFails(t *testing.T) {
 	r, faux := newTestRuntime(t, newSandbox(t))
 	faux.SetResponses([]ai.FauxResponseStep{reply(" \n")})
 
-	_, _, err := r.Answer(t.Context(), fauxModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, "system", "prompt")
 	assert.ErrorIs(t, err, ErrNoAnswer)
 }
 
@@ -108,7 +111,7 @@ func TestAnswerCancelledReturnsContextError(t *testing.T) {
 		}),
 	})
 
-	_, _, err := r.Answer(ctx, fauxModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(ctx, nil, fauxModel, DefaultEffort, "system", "prompt")
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
@@ -127,7 +130,7 @@ func TestAnswerUnusableModelFails(t *testing.T) {
 		{name: "missing credential", model: "openai-codex/" + codex.ID, sentinel: ErrNoCredential},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := r.Answer(t.Context(), tc.model, DefaultEffort, "system", "prompt")
+			_, err := r.Answer(t.Context(), nil, tc.model, DefaultEffort, "system", "prompt")
 			require.ErrorIs(t, err, tc.sentinel)
 			assert.Contains(t, err.Error(), tc.model)
 		})
@@ -157,7 +160,7 @@ func TestAnswerEffortSetsThinkingLevel(t *testing.T) {
 				}),
 			})
 
-			_, _, err := r.Answer(t.Context(), "faux-thinker/thinker", tc.effort, "system", "prompt")
+			_, err := r.Answer(t.Context(), nil, "faux-thinker/thinker", tc.effort, "system", "prompt")
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, <-levels)
 		})
@@ -182,7 +185,7 @@ func TestAnswerFromSendsTheMainRequestPlusTheQuestion(t *testing.T) {
 	_, err := sess.Send(t.Context(), Prompt{Text: "one"}, nil, nil)
 	require.NoError(t, err)
 
-	got, _, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	got, err := r.AnswerFrom(t.Context(), sess, "what is it?")
 	require.NoError(t, err)
 	assert.Equal(t, "the answer", got)
 	_, err = sess.Send(t.Context(), Prompt{Text: "two"}, nil, nil)
@@ -217,7 +220,7 @@ func TestAnswerFromUsesCurrentModelAndEffort(t *testing.T) {
 
 	require.NoError(t, r.SetModel(t.Context(), sess, model))
 	require.NoError(t, sess.SetEffort(HighEffort))
-	_, _, err := r.AnswerFrom(t.Context(), sess, sideQuestion)
+	_, err := r.AnswerFrom(t.Context(), sess, sideQuestion)
 	require.NoError(t, err)
 
 	got := <-requests
@@ -236,17 +239,18 @@ func TestAnswerFromCarriesTheSessionIDWithoutContinuation(t *testing.T) {
 	_, err := sess.Send(t.Context(), Prompt{Text: "one"}, nil, nil)
 	require.NoError(t, err)
 
-	_, used, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	before := sess.UsageByModel()
+	_, err = r.AnswerFrom(t.Context(), sess, "what is it?")
 	require.NoError(t, err)
 
 	got := <-opts
 	assert.Equal(t, sess.ID(), got.SessionID)
 	assert.True(t, got.DisableContinuation)
 	assert.Equal(t, ai.TransportSSE, got.Transport)
-	assert.Positive(t, used.Tokens.CacheRead)
+	assert.Positive(t, sess.UsageByModel().Tokens.CacheRead-before.Tokens.CacheRead)
 }
 
-func TestAnswerFromLeavesTheSessionAlone(t *testing.T) {
+func TestAnswerFromAddsOnlyItsUsageToTheSession(t *testing.T) {
 	sb := newSandbox(t)
 	r, faux := newTestRuntime(t, sb)
 	faux.SetResponses([]ai.FauxResponseStep{reply("first"), reply("the answer")})
@@ -257,15 +261,20 @@ func TestAnswerFromLeavesTheSessionAlone(t *testing.T) {
 	require.Len(t, files, 1)
 	before, err := os.ReadFile(files[0])
 	require.NoError(t, err)
-	count := sess.MessageCount()
+	count, history := sess.MessageCount(), sess.History()
 
-	_, _, err = r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err = r.AnswerFrom(t.Context(), sess, "what is it?")
 	require.NoError(t, err)
 
 	assert.Equal(t, count, sess.MessageCount())
+	assert.Equal(t, history, sess.History())
 	after, err := os.ReadFile(files[0])
 	require.NoError(t, err)
-	assert.Equal(t, before, after)
+	added, ok := strings.CutPrefix(string(after), string(before))
+	require.True(t, ok, "the file only grows")
+	assert.Equal(t, 1, strings.Count(added, "\n"))
+	assert.Contains(t, added, `"type":"usage"`)
+	assert.NotContains(t, added, "what is it?")
 }
 
 func TestAnswerFromAnswersWhileAToolCallIsInFlight(t *testing.T) {
@@ -288,7 +297,7 @@ func TestAnswerFromAnswersWhileAToolCallIsInFlight(t *testing.T) {
 	}()
 	<-reached
 
-	got, _, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	got, err := r.AnswerFrom(t.Context(), sess, "what is it?")
 	close(release)
 
 	require.NoError(t, err)
@@ -307,7 +316,7 @@ func TestAnswerFromReplyOfOnlyAToolCallFailsAndRunsNothing(t *testing.T) {
 		return toolOutput, nil
 	}))
 
-	_, _, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err := r.AnswerFrom(t.Context(), sess, "what is it?")
 
 	require.ErrorIs(t, err, ErrNoAnswer)
 	assert.ErrorContains(t, err, "failed to answer the side question")
@@ -316,19 +325,23 @@ func TestAnswerFromReplyOfOnlyAToolCallFailsAndRunsNothing(t *testing.T) {
 
 // The faux provider estimates a request's tokens from its transcript, so the
 // input of a side request is more than that of the question alone.
-func TestAnswerFromReturnsTheRequestsUsage(t *testing.T) {
+func TestAnswerFromRecordsTheRequestsUsage(t *testing.T) {
 	r, faux := newTestRuntime(t, newSandbox(t))
 	faux.SetResponses([]ai.FauxResponseStep{reply("first"), reply("the answer")})
 	sess := openTestSession(t, r)
 	_, err := sess.Send(t.Context(), Prompt{Text: strings.Repeat("a", 4000)}, nil, nil)
 	require.NoError(t, err)
+	before := sess.UsageByModel()
 
-	_, used, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err = r.AnswerFrom(t.Context(), sess, "what is it?")
 
 	require.NoError(t, err)
-	assert.Greater(t, used.Tokens.Input+used.Tokens.CacheRead, 1000)
-	assert.Positive(t, used.Tokens.Output)
-	assert.Equal(t, []ModelUsage{{Model: fauxModel, Tokens: used.Tokens.Input + used.Tokens.CacheRead + used.Tokens.CacheWrite + used.Tokens.Output}}, used.Models)
+	after := sess.UsageByModel()
+	assert.Greater(t, after.Tokens.Input+after.Tokens.CacheRead-before.Tokens.Input-before.Tokens.CacheRead, 1000)
+	assert.Greater(t, after.Tokens.Output, before.Tokens.Output)
+	require.Len(t, after.Models, 1, "the row merges with the session's own")
+	assert.Equal(t, fauxModel, after.Models[0].Model)
+	assert.Equal(t, 2, sess.LoggedMessages(), "the request is no message")
 }
 
 func TestAnswerFromAfterACompactionCarriesTheSummary(t *testing.T) {
@@ -341,7 +354,7 @@ func TestAnswerFromAfterACompactionCarriesTheSummary(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	_, _, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err := r.AnswerFrom(t.Context(), sess, "what is it?")
 
 	require.NoError(t, err)
 	texts := userTexts(<-requests)

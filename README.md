@@ -6,7 +6,7 @@
 >
 > Send a prompt, go for a kopi, come back to click approve.
 
-Kopi is a terminal coding agent in Go, one binary, built on [PiG](https://github.com/MichaelKinsy/PiG), with subagents, workflows, permission rules and an OS sandbox.
+Kopi is a terminal coding agent in Go, one binary, built on [PiG](https://github.com/Pi-in-Go/PiG), with subagents, workflows, permission rules and an OS sandbox.
 It starts in plan mode and asks before acting outside the sandbox.
 
 ## Install
@@ -60,7 +60,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
-- Built on [PiG](https://github.com/MichaelKinsy/PiG) by Michael Kinsy (MIT).
+- Built on [PiG](https://github.com/Pi-in-Go/PiG) by Michael Kinsy (MIT).
 - The macOS sandbox policy is adapted from [OpenAI Codex](https://github.com/openai/codex) (Apache-2.0); its `LICENSE` and `NOTICE` are in `internal/sandbox/codex/`.
 - The Linux sandbox and domain rules are adapted from Anthropic's [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (Apache-2.0); its `LICENSE` is in `internal/sandbox/srt/`.
 

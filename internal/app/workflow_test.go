@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
@@ -225,7 +225,7 @@ func TestWorkflowAgentStartedAfterModelCommandRunsOnTheNewModel(t *testing.T) {
 	assert.Equal(t, 1, a.faux.CallCount(), "the first agent ran on the old model")
 }
 
-func TestWorkflowAgentsAreInTheTotalAsEachEnds(t *testing.T) {
+func TestWorkflowAgentsAreInTheTotalWhileTheyRun(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	def := agentDef("explorer")
 	a := newAgentHarness(t, sb, Config{WorkflowModel: sb.PricedModel(t)}, def)

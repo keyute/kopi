@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -403,6 +403,28 @@ func TestStatusTotalCostKeepsAnEndedSubagent(t *testing.T) {
 	a.untilStatus(t, id, tool.TaskCompleted)
 
 	assert.Equal(t, pigruntimetest.PricedModelCost, a.c.Status().TotalCost)
+}
+
+func TestSubagentUsageIsInTheTotalNotTheMainsOwnCost(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	def := agentDef("explorer")
+	def.Model = sb.PricedModel(t)
+	a := newAgentHarness(t, sb, Config{}, def)
+	a.rootAcks(1)
+	ends := turnEnds(a.c)
+	id := a.launch(t, "explorer", "find it", "go")
+	a.untilStatus(t, id, tool.TaskCompleted)
+	receiveEnd(t, ends)
+
+	assert.Equal(t, pigruntimetest.PricedModelCost, a.c.Status().TotalCost)
+	assert.Zero(t, a.c.Agents()[0].Cost)
+
+	sessID := a.c.Status().SessionID
+	require.NoError(t, a.c.Close(t.Context()))
+	fresh := newHarness(t, sb, Config{})
+	require.NoError(t, fresh.c.Open(t.Context(), OpenRequest{ResumeID: sessID}))
+	assert.Equal(t, pigruntimetest.PricedModelCost, fresh.c.Status().TotalCost)
+	assert.Zero(t, fresh.c.Agents()[0].Cost)
 }
 
 func TestChildWithoutModelRunsUnderTheResolvedDefaultModel(t *testing.T) {
