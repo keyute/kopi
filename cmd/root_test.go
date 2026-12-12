@@ -117,13 +117,13 @@ func TestRootPrintsWithUnsetModelAndSavesNothing(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(e.kopiHome, "config.json"))
 }
 
-func TestRootJSONPrintsTheRunAsLines(t *testing.T) {
+func TestRootStreamJSONPrintsTheRunAsLines(t *testing.T) {
 	pigruntimetest.ClearEnv(t)
 	e := newTestEnv(t)
 	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
 	e.writeMockModels(t, server.URL)
 
-	stdout, _, err := execute(t, "", "--json", "hi")
+	stdout, _, err := execute(t, "", "--output-format", "stream-json", "hi")
 
 	require.NoError(t, err)
 	var lines []map[string]any
@@ -138,6 +138,15 @@ func TestRootJSONPrintsTheRunAsLines(t *testing.T) {
 	assert.Equal(t, kopiVersion(), lines[0]["kopi_version"])
 	assert.Equal(t, "result", lines[1]["type"])
 	assert.Equal(t, "ok", lines[1]["result"])
+}
+
+func TestRootRejectsUnknownOutputFormat(t *testing.T) {
+	pigruntimetest.ClearEnv(t)
+	newTestEnv(t)
+
+	_, _, err := execute(t, "", "--output-format", "yaml", "hi")
+
+	assert.EqualError(t, err, `invalid --output-format "yaml": want text or stream-json`)
 }
 
 func TestRootWithoutModelAndCredentialFails(t *testing.T) {
