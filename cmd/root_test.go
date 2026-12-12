@@ -123,7 +123,7 @@ func TestRootStreamJSONPrintsTheRunAsLines(t *testing.T) {
 	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })
 	e.writeMockModels(t, server.URL)
 
-	stdout, _, err := execute(t, "", "--output-format", "stream-json", "hi")
+	stdout, _, err := execute(t, "", "-p", "--output-format", "stream-json", "hi")
 
 	require.NoError(t, err)
 	var lines []map[string]any
@@ -147,6 +147,15 @@ func TestRootRejectsUnknownOutputFormat(t *testing.T) {
 	_, _, err := execute(t, "", "--output-format", "yaml", "hi")
 
 	assert.EqualError(t, err, `invalid --output-format "yaml": want text or stream-json`)
+}
+
+func TestRootRejectsOutputFormatWithoutPrint(t *testing.T) {
+	pigruntimetest.ClearEnv(t)
+	newTestEnv(t)
+
+	_, _, err := execute(t, "", "--output-format", "stream-json", "hi")
+
+	assert.EqualError(t, err, "--output-format needs -p")
 }
 
 func TestRootWithoutModelAndCredentialFails(t *testing.T) {

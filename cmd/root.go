@@ -95,7 +95,7 @@ func rootCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&cont, "continue", "c", false, "continue the most recent session in this directory")
 	cmd.Flags().StringVarP(&resumeID, "resume", "r", "", "resume the session with this id")
 	cmd.Flags().BoolVarP(&printOnly, "print", "p", false, "print the response to one prompt and exit")
-	cmd.Flags().StringVar(&outputFormat, "output-format", "", "print mode output: text or stream-json; implies --print")
+	cmd.Flags().StringVar(&outputFormat, "output-format", "text", "print mode output: text or stream-json; needs --print")
 	cmd.Flags().BoolVar(&trustRun, "trust", false, "trust the start directory for this run")
 	cmd.PersistentFlags().String("mode", "", "mode sessions start in: plan or execute (overrides the config file)")
 	cmd.PersistentFlags().String("effort", "", "reasoning effort: off, minimal, low, medium, high, xhigh or max (overrides the config file)")
@@ -310,12 +310,11 @@ type rootStart struct {
 func run(cmd *cobra.Command, args []string, flags rootFlags) error {
 	switch flags.outputFormat {
 	case "text", "stream-json":
-	case "":
-		if cmd.Flags().Changed("output-format") {
-			return fmt.Errorf("invalid --output-format %q: want text or stream-json", flags.outputFormat)
-		}
 	default:
 		return fmt.Errorf("invalid --output-format %q: want text or stream-json", flags.outputFormat)
+	}
+	if cmd.Flags().Changed("output-format") && !flags.printOnly {
+		return errors.New("--output-format needs -p")
 	}
 	s := &rootStart{cmd: cmd, flags: flags}
 	if err := s.resolve(args); err != nil {
@@ -447,7 +446,7 @@ func (s *rootStart) resolve(args []string) error {
 	if err != nil {
 		return err
 	}
-	s.fullscreen = !s.flags.printOnly && s.flags.outputFormat == "" && isTerminal(s.cmd.InOrStdin()) && isTerminal(s.cmd.OutOrStdout())
+	s.fullscreen = !s.flags.printOnly && isTerminal(s.cmd.InOrStdin()) && isTerminal(s.cmd.OutOrStdout())
 	if s.fullscreen {
 		if len(args) > 0 {
 			return fmt.Errorf("unexpected argument %q: pass -p to print the response to a prompt", args[0])
