@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
@@ -2977,9 +2977,8 @@ func TestStatusKeepsRootAndChildCostsTogetherDuringSwitch(t *testing.T) {
 	a.turn(t, "old root")
 	receiveEnd(t, ends)
 	child("old child")
-	a.c.chargeSide()(spentCost(3))
 	old := a.c.Status()
-	require.Equal(t, 3+3*pigruntimetest.PricedModelCost, old.TotalCost)
+	require.Equal(t, 3*pigruntimetest.PricedModelCost, old.TotalCost)
 
 	gitDir := filepath.Join(sb.Workspace, ".git")
 	require.NoError(t, os.Mkdir(gitDir, 0o700))
@@ -3019,14 +3018,13 @@ func TestStatusKeepsRootAndChildCostsTogetherDuringSwitch(t *testing.T) {
 	for range 2 {
 		child("new child")
 	}
-	a.c.chargeSide()(spentCost(5))
 	// Unlinking leaves the blocked reader on the pipe, but lets later status
 	// calls read the replacement HEAD without blocking.
 	require.NoError(t, os.Remove(head))
 	require.NoError(t, os.WriteFile(head, []byte("ref: refs/heads/status\n"), 0o600))
 	fresh := a.c.Status()
 	assert.NotEqual(t, old.SessionID, fresh.SessionID)
-	assert.Equal(t, 5+6*pigruntimetest.PricedModelCost, fresh.TotalCost)
+	assert.Equal(t, 6*pigruntimetest.PricedModelCost, fresh.TotalCost)
 	// The writer must close before ReadFile returns.
 	unblock.Do(func() { close(release) })
 	wait(t, written)

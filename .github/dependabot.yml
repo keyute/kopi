@@ -20,7 +20,7 @@ updates:
           - "*"
         # PiG is pre-1.0, so minor bumps can break
         exclude-patterns:
-          - "github.com/MichaelKinsy/PiG*"
+          - "github.com/Pi-in-Go/PiG*"
         update-types:
           - minor
           - patch
@@ -33,7 +33,7 @@ updates:
           - "*"
         # Same as "auto": held names stay held
         exclude-patterns:
-          - "github.com/MichaelKinsy/PiG*"
+          - "github.com/Pi-in-Go/PiG*"
   # Workflow actions are pinned to commit SHAs; this is what keeps them current.
   - package-ecosystem: github-actions
     directory: /

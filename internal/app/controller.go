@@ -236,9 +236,6 @@ type Controller struct {
 	followers map[*WorkQueue]struct{}
 
 	mu sync.Mutex
-	// spent is what the current root session has used outside its open sessions:
-	// side requests and ended workflow agents.
-	spent pigruntime.Usage
 	// model is the session model: Config.Model, or the runtime's default once resolved.
 	model  string
 	sessID string
@@ -1034,16 +1031,17 @@ func (c *Controller) Status() Status {
 	// are one queue section, so a frontend refreshing on a TurnEnd sees Busy
 	// false for a finished Work and true for one that continues.
 	c.queue.Lock()
-	children := maps.Clone(c.children)
 	c.mu.Lock()
 	sess, sessID := c.main.sess, c.sessID
 	busy := c.main.work != nil
-	side := c.spent
 	c.mu.Unlock()
 	c.queue.Unlock()
 
 	mode, _ := c.authority.Snapshot()
-	total := totalUsage(side, sess, children)
+	var total pigruntime.Usage
+	if sess != nil {
+		total = sess.UsageByModel()
+	}
 	s := Status{SessionID: sessID, Mode: mode, Model: c.Model(), Busy: busy, Branch: gitBranch(c.cfg.Workspace), Workspace: c.cfg.Workspace, TotalCost: total.Cost(), Tokens: total.Tokens}
 	if sess != nil {
 		s.MessageCount = sess.MessageCount()
@@ -1494,7 +1492,6 @@ func (c *Controller) install(replacing bool, s openedSession) (cleared bool) {
 	c.main.sess, c.main.rec, c.sessID, c.main.emit, c.main.bound, c.main.unsubscribe = s.sess, s.rec, s.id, s.emit, s.bound, s.unsubscribe
 	c.main.told, c.main.dirsTold = "", c.dirsToldBy[s.id]
 	c.titled = s.sess.Name() != ""
-	c.spent = pigruntime.Usage{}
 	c.stopSideLocked()
 	c.deferred = nil
 	c.mu.Unlock()

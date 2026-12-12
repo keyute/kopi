@@ -12,11 +12,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/MichaelKinsy/PiG/agent"
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/coding"
-	"github.com/MichaelKinsy/PiG/coding/extension"
-	"github.com/MichaelKinsy/PiG/coding/extension/host/subprocess"
+	"github.com/Pi-in-Go/PiG/agent"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/coding"
+	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
@@ -30,6 +30,18 @@ type Session struct {
 	inner *coding.Session
 	// own is the PiG runtime a child session was started on; nil for a root.
 	own *coding.Runtime
+	// root is the top-most ancestor of a child session, whose log records the
+	// child's usage; nil for a root.
+	root *Session
+	// closeMu is held for reading across an append of recordUsage and for
+	// writing by Close, which sets closed, so nothing is appended once Close
+	// has begun. recordedMu guards recorded and is taken after closeMu.
+	closeMu    sync.RWMutex
+	closed     bool
+	recordedMu sync.Mutex
+	// recorded is what recordUsage appended, which PiG's accounting counts with
+	// the session's own requests.
+	recorded recordedUsage
 	// gate admits the session's tool calls; joining is the runtime's extension.
 	gate    *policy.Gate
 	joining *extension.Extension
@@ -367,7 +379,7 @@ func (s *Session) SetEffort(e Effort) error {
 // setModel switches the model, then asks again for the level the session was
 // given, which the old model may have clamped. PiG sets the agent's model
 // before it appends the change and then the level to the session file (PiG
-// v0.9.0 coding/session.go beginModelChangeState; recheck on a bump), so a
+// v0.9.5 coding/session.go beginModelChangeState; recheck on a bump), so a
 // failed append of either leaves the session on model: that error wraps
 // ErrModelNotSaved. A failure that left the model as it was is returned as it
 // is.
@@ -445,11 +457,12 @@ func (s *Session) Efforts() []string {
 	return out
 }
 
-// Usage reports the tool calls the session has made and the cost of its
-// requests in dollars, computed from the model's price.
+// Usage reports the tool calls the session has made and the cost of its own
+// requests in dollars, computed from the model's price; usage recorded in its
+// log for other requests is not in it, as it is in UsageByModel.
 func (s *Session) Usage() (toolCalls int, cost float64) {
 	st := s.inner.GetSessionStats()
-	return st.ToolCalls, st.Cost
+	return st.ToolCalls, s.ownCost(st.Cost)
 }
 
 // Subscribe registers fn to run synchronously on PiG's event executor, and for
@@ -467,7 +480,7 @@ func (s *Session) Subscribe(fn func(event.Event)) func() {
 	var j textJoiner
 	unsubscribe := s.inner.Subscribe(func(ev agent.AgentEvent) {
 		// PiG emits recovery edits in order, including before a resumed prompt
-		// (PiG v0.9.0; recheck on a bump).
+		// (PiG v0.9.5; recheck on a bump).
 		// Snapshot at the edit ID; the session lock can be held by PiG here.
 		if appended, ok := ev.(agent.EntryAppendedEvent); ok {
 			var entry struct{ Type, ID string }
@@ -727,7 +740,7 @@ func (s *Session) Send(ctx context.Context, p Prompt, notices []Notice, more fun
 	s.inner.Agent().ClearSteeringQueue()
 	s.inner.Agent().TakePendingNextTurn()
 	// PiG can omit error or length responses with context edits after MessageEnd
-	// (PiG v0.9.0; recheck on a bump).
+	// (PiG v0.9.5; recheck on a bump).
 	// Only the retained branch is authoritative once delivery and recovery settle.
 	if provisional {
 		text, branchErr := branchCopyTarget(s.inner.SessionManager().GetBranch(), nil)
@@ -843,7 +856,7 @@ func (s *Session) notify(e event.Event) {
 // steerContent resizes p's images to the model's limits and omits one that
 // cannot be processed, noting the omission in the text. PiG's QueueSteer would
 // do both at delivery, but it also appends a note to the text of every image
-// it resizes; resized here, the text stays as typed (PiG v0.9.0; recheck on a
+// it resizes; resized here, the text stays as typed (PiG v0.9.5; recheck on a
 // bump).
 func (s *Session) steerContent(p Prompt) (string, []ai.ImageContent) {
 	text := p.Text
@@ -914,6 +927,9 @@ func abortOnEvent(ctx context.Context, abort func()) func(agent.AgentEvent) {
 // Close aborts any running turn, waits for it within ctx, and always releases
 // the session.
 func (s *Session) Close(ctx context.Context) error {
+	s.closeMu.Lock()
+	s.closed = true
+	s.closeMu.Unlock()
 	abortErr := s.inner.Abort(ctx)
 	closeErr := s.inner.Close()
 	if s.own != nil {

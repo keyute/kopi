@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/agent"
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/agent"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/coding"
+	"github.com/Pi-in-Go/PiG/coding/extension"
 )
 
 // Tokens is what requests read and wrote, by kind.
@@ -24,37 +27,10 @@ type ModelUsage struct {
 	Cost   float64 // dollars, estimated from the model's price
 }
 
-// Usage is what a session's requests, or one request outside a session, cost.
+// Usage is what a session's requests cost.
 type Usage struct {
 	Tokens Tokens
 	Models []ModelUsage // unordered
-}
-
-// Add returns u and more together: tokens summed, rows of one Model merged, a
-// row of no tokens and no cost left out as PiG's breakdown does.
-func (u Usage) Add(more Usage) Usage {
-	sum := Usage{
-		Tokens: Tokens{
-			Input:      u.Tokens.Input + more.Tokens.Input,
-			Output:     u.Tokens.Output + more.Tokens.Output,
-			CacheRead:  u.Tokens.CacheRead + more.Tokens.CacheRead,
-			CacheWrite: u.Tokens.CacheWrite + more.Tokens.CacheWrite,
-		},
-		Models: slices.Clone(u.Models),
-	}
-	for _, row := range more.Models {
-		if row.Tokens == 0 && row.Cost == 0 {
-			continue
-		}
-		i := slices.IndexFunc(sum.Models, func(m ModelUsage) bool { return m.Model == row.Model })
-		if i < 0 {
-			sum.Models = append(sum.Models, row)
-			continue
-		}
-		sum.Models[i].Tokens += row.Tokens
-		sum.Models[i].Cost += row.Cost
-	}
-	return sum
 }
 
 // Cost is the dollars of every row.
@@ -136,6 +112,10 @@ func (s *Session) Record() Record {
 	manager := s.inner.SessionManager()
 	accounting := manager.Accounting()
 	tokens := accounting.Tokens
+	s.recordedMu.Lock()
+	tokens.CacheRead -= s.recorded.cacheRead
+	tokens.CacheWrite -= s.recorded.cacheWrite
+	s.recordedMu.Unlock()
 	rec := Record{Cache: Cache{
 		Misses:     accounting.CacheWaste.MissCount,
 		MissedCost: accounting.CacheWaste.MissedCost,
@@ -269,17 +249,93 @@ func (s *Session) ContextSizes() (parts, tools []Size) {
 	return parts, tools
 }
 
-// usageOf is the one request msg made, as a row keyed the way PiG's session
-// accounting keys an assistant message (the provider and the model the reply
-// names, else the one asked), so it merges with a session's rows.
-func usageOf(msg *ai.AssistantMessage, asked *ai.Model) Usage {
-	u := msg.Usage
-	return Usage{
-		Tokens: Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite},
-		Models: []ModelUsage{{
-			Model:  cmp.Or(msg.Provider, asked.ProviderMeta.ProviderID) + "/" + cmp.Or(msg.ResponseModel, msg.Model, asked.ID),
-			Tokens: u.Input + u.Output + u.CacheRead + u.CacheWrite,
-			Cost:   u.Cost.Total,
-		}},
+// recordedKinds are the Kind values of the usage entries Kopi writes; PiG
+// writes others, such as "cache_warm", for the session's own requests.
+var recordedKinds = []string{"side", "subagent"}
+
+// recordedUsage is the part of a session's accounting that is usage Kopi
+// recorded for requests other than the session's own.
+type recordedUsage struct {
+	cost                  float64
+	cacheRead, cacheWrite int
+}
+
+func (r *recordedUsage) add(u ai.Usage) {
+	r.cost += u.Cost.Total
+	r.cacheRead += u.CacheRead
+	r.cacheWrite += u.CacheWrite
+}
+
+// recordedIn reads what the log of m already holds of recorded usage.
+func recordedIn(m *coding.SessionManager) recordedUsage {
+	var r recordedUsage
+	for _, entry := range m.GetEntries() {
+		if entry.Base().Type != "usage" {
+			continue
+		}
+		var e struct {
+			Kind  string    `json:"kind"`
+			Usage *ai.Usage `json:"usage"`
+		}
+		if err := json.Unmarshal(entry.Raw(), &e); err == nil && e.Usage != nil && slices.Contains(recordedKinds, e.Kind) {
+			r.add(*e.Usage)
+		}
 	}
+	return r
+}
+
+// ownCost is total, the cost PiG's accounting counts, less the recorded usage.
+// Float sums leave a residue where nothing is left, which is dropped.
+func (s *Session) ownCost(total float64) float64 {
+	s.recordedMu.Lock()
+	defer s.recordedMu.Unlock()
+	if own := total - s.recorded.cost; own > 1e-9 {
+		return own
+	}
+	return 0
+}
+
+// recordUsage appends a request's usage to the log of s, under the provider and
+// model PiG's accounting keys it by, so it counts in UsageByModel and is
+// rebuilt on resume without reaching the model. The usage of a request that
+// used nothing is not recorded, nor is any once s has begun to close. A failure
+// is logged: the request is done and the log may since have closed.
+func (s *Session) recordUsage(kind, provider, model, note string, u ai.Usage) {
+	if u.Input+u.Output+u.CacheRead+u.CacheWrite == 0 && u.Cost.Total == 0 {
+		return
+	}
+	s.closeMu.RLock()
+	defer s.closeMu.RUnlock()
+	if s.closed {
+		return
+	}
+	if _, err := s.inner.AppendUsage(extension.UsageRecord{Kind: kind, Provider: provider, Model: model, Usage: u, Note: note}); err != nil {
+		slog.Warn("failed to record usage", "kind", kind, "provider", provider, "model", model, "error", err)
+		return
+	}
+	s.recordedMu.Lock()
+	s.recorded.add(u)
+	s.recordedMu.Unlock()
+}
+
+// recordInRoot has every request of the child session s record its usage in its
+// root session's log as its message or compaction ends, so the root's
+// UsageByModel counts the whole run, nested children included.
+func (s *Session) recordInRoot() {
+	root := s.root
+	s.inner.Subscribe(func(ev agent.AgentEvent) {
+		switch ev := ev.(type) {
+		case agent.MessageEndEvent:
+			if a := ev.Message.Assistant; a != nil && a.Usage != nil {
+				root.recordUsage("subagent", a.Provider, cmp.Or(a.ResponseModel, a.ModelID), "", *a.Usage)
+			}
+		case agent.CompactionEndEvent:
+			// The event names no model, so the request is filed as PiG's accounting
+			// files a session's own compactions.
+			if ev.Usage != nil {
+				provider, model, _ := strings.Cut(summariesKey, "/")
+				root.recordUsage("subagent", provider, model, "compaction", *ev.Usage)
+			}
+		}
+	})
 }

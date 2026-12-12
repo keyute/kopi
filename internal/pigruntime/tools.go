@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/MichaelKinsy/PiG/coding/extension"
-	"github.com/MichaelKinsy/PiG/coding/extension/builtin/toolsearch"
+	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/coding/extension/builtin/toolsearch"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/tool"

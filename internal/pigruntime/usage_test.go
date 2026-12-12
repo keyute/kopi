@@ -1,19 +1,25 @@
 package pigruntime
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
+	"github.com/keyute/kopi/internal/tool"
 )
 
 // assistantRecord is an assistant message of provider/model, optionally
@@ -62,26 +68,164 @@ func TestUsageByModelEqualsTheSessionStats(t *testing.T) {
 	check(t, resume(t, r, sess.ID()))
 }
 
-func TestUsageAddMergesRowsAndSumsTokens(t *testing.T) {
-	a := Usage{Tokens: Tokens{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4}, Models: []ModelUsage{{Model: "p/a", Tokens: 10, Cost: 1}, {Model: "", Tokens: 1, Cost: 0.5}}}
-	b := Usage{Tokens: Tokens{Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40}, Models: []ModelUsage{{Model: "p/a", Tokens: 5, Cost: 2}, {Model: "p/b", Tokens: 7, Cost: 4}}}
+func TestRecordedUsageIsNotTheSessionsOwn(t *testing.T) {
+	sb := newSandbox(t)
+	r, _ := newTestRuntime(t, sb)
+	sess := openTestSession(t, r)
+	manager := sess.inner.SessionManager()
+	appendHistoryMessage(t, manager, `{"role":"user","content":"hi","timestamp":1}`)
+	appendHistoryMessage(t, manager, assistantRecord("p1", "m1", "", 2, usageJSON(100, 10, 0, 0, 0.5, "")))
+	// PiG's own entry for one of the session's requests is not Kopi's.
+	_, err := sess.inner.AppendUsage(extension.UsageRecord{Kind: "cache_warm", Provider: "p1", Model: "m1", Usage: ai.Usage{Input: 1, Cost: ai.UsageCost{Total: 0.125}}})
+	require.NoError(t, err)
 
-	sum := a.Add(b)
+	check := func(t *testing.T, sess *Session) {
+		t.Helper()
+		_, cost := sess.Usage()
+		assert.InDelta(t, 0.625, cost, 1e-12, "the session's own requests")
+		assert.False(t, sess.Record().Cache.Reported, "no request of the session reported a cache")
+		assert.InDelta(t, 1.0, sess.UsageByModel().Cost(), 1e-12, "the whole total")
+	}
+	sess.recordUsage("side", "p2", "m2", "", ai.Usage{Input: 3, CacheRead: 7, CacheWrite: 2, Cost: ai.UsageCost{Total: 0.25}})
+	sess.recordUsage("subagent", "p2", "m2", "", ai.Usage{Output: 1, Cost: ai.UsageCost{Total: 0.125}})
+	check(t, sess)
 
-	assert.Equal(t, Tokens{Input: 11, Output: 22, CacheRead: 33, CacheWrite: 44}, sum.Tokens)
-	assert.ElementsMatch(t, []ModelUsage{{Model: "p/a", Tokens: 15, Cost: 3}, {Model: "", Tokens: 1, Cost: 0.5}, {Model: "p/b", Tokens: 7, Cost: 4}}, sum.Models)
-	assert.Equal(t, 7.5, sum.Cost())
-	assert.Equal(t, 1.5, a.Cost(), "the receiver keeps its rows")
-	assert.Equal(t, Usage{}, Usage{}.Add(Usage{}))
-	assert.Empty(t, Usage{}.Add(Usage{Models: []ModelUsage{{Model: "p/failed"}}}).Models, "a failed request adds no row")
+	require.NoError(t, sess.Close(t.Context()))
+	check(t, resume(t, r, sess.ID()))
 }
 
-func TestUsageOfKeysAnUnnamedReplyAsTheModelAsked(t *testing.T) {
-	asked := &ai.Model{ID: "m1", ProviderMeta: ai.ProviderMetadata{ProviderID: "p1"}}
+func TestRecordUsageRecordsNothingOnceTheSessionClosed(t *testing.T) {
+	sb := newSandbox(t)
+	r, faux := newTestRuntime(t, sb)
+	faux.SetResponses([]ai.FauxResponseStep{reply("ok")})
+	sess := openTestSession(t, r)
+	_, err := sess.Send(t.Context(), Prompt{Text: "hi"}, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, sess.Close(t.Context()))
+	files := sessionFiles(t, filepath.Join(sb.runtimeDir, "sessions"))
+	require.Len(t, files, 1)
+	before, err := os.ReadFile(files[0])
+	require.NoError(t, err)
 
-	got := usageOf(&ai.AssistantMessage{Usage: ai.Usage{Input: 1, Cost: ai.UsageCost{Total: 0.5}}}, asked)
+	sess.recordUsage("side", "p1", "m1", "", ai.Usage{Input: 3, Cost: ai.UsageCost{Total: 0.25}})
 
-	assert.Equal(t, []ModelUsage{{Model: "p1/m1", Tokens: 1, Cost: 0.5}}, got.Models)
+	after, err := os.ReadFile(files[0])
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after))
+}
+
+func TestRecordedUsageCountsAndSurvivesAResume(t *testing.T) {
+	sb := newSandbox(t)
+	r, _ := newTestRuntime(t, sb)
+	sess := openTestSession(t, r)
+	manager := sess.inner.SessionManager()
+	appendHistoryMessage(t, manager, `{"role":"user","content":"hi","timestamp":1}`)
+	appendHistoryMessage(t, manager, assistantRecord("p1", "m1", "", 2, usageJSON(100, 10, 0, 0, 0.5, "")))
+
+	record, history := sess.Record(), sess.History()
+	sess.recordUsage("side", "p1", "m1", "", ai.Usage{Input: 3, Output: 1, Cost: ai.UsageCost{Total: 0.25}})
+	sess.recordUsage("side", "p2", "m2", "", ai.Usage{Input: 1, Output: 2, Cost: ai.UsageCost{Total: 0.125}})
+	sess.recordUsage("side", "p2", "m2", "", ai.Usage{})
+
+	check := func(t *testing.T, sess *Session) {
+		t.Helper()
+		got := sess.UsageByModel()
+		assert.ElementsMatch(t, []ModelUsage{
+			{Model: "p1/m1", Tokens: 114, Cost: 0.75},
+			{Model: "p2/m2", Tokens: 3, Cost: 0.125},
+		}, got.Models)
+		assert.Equal(t, Tokens{Input: 104, Output: 13}, got.Tokens)
+		assert.Equal(t, 2, sess.LoggedMessages(), "usage is no message")
+		assert.Equal(t, record, sess.Record(), "usage is no part of the record")
+		assert.Equal(t, history, sess.History(), "usage is no part of the history")
+	}
+	check(t, sess)
+
+	require.NoError(t, sess.Close(t.Context()))
+	check(t, resume(t, r, sess.ID()))
+}
+
+// openChild opens a session of the provider id under parent, with a faux
+// provider of its own so its rows differ from the parent's.
+func openChild(t *testing.T, r *Runtime, parent *Session, id string, tools ...tool.Tool) (*Session, *ai.FauxProviderHandle) {
+	t.Helper()
+	faux := ai.NewFauxProvider(ai.FauxConfig{ProviderID: id, Model: "faux-1"})
+	require.NoError(t, r.RegisterProvider(faux.Provider()))
+	child, err := r.Open(t.Context(), OpenOptions{Model: id + "/faux-1", Parent: parent, SystemPrompt: kopiPrompt, Tools: tools, Authority: policy.NewAuthority()})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, child.Close(context.Background())) })
+	return child, faux
+}
+
+func TestChildUsageIsCountedOnceInTheRoot(t *testing.T) {
+	r, faux := newTestRuntime(t, newSandbox(t))
+	faux.SetResponses([]ai.FauxResponseStep{reply("root")})
+	root := openTestSession(t, r)
+	_, err := root.Send(t.Context(), Prompt{Text: "hi"}, nil, nil)
+	require.NoError(t, err)
+	own := root.UsageByModel().Models
+	child, childFaux := openChild(t, r, root, "kopi-faux-child")
+	grandchild, grandchildFaux := openChild(t, r, child, "kopi-faux-grandchild")
+	// The child's second turn compacts its context: the first reply is
+	// summarised, so the summary request is the third.
+	childFaux.SetResponses([]ai.FauxResponseStep{reply("first"), reply("second"), reply("the summary")})
+	grandchildFaux.SetResponses([]ai.FauxResponseStep{reply("nested")})
+	for _, prompt := range []string{oldPrompt, keptPrompt} {
+		_, err := child.Send(t.Context(), Prompt{Text: prompt}, nil, nil)
+		require.NoError(t, err)
+	}
+	_, err = grandchild.Send(t.Context(), Prompt{Text: "go"}, nil, nil)
+	require.NoError(t, err)
+
+	check := func(t *testing.T, root *Session) {
+		t.Helper()
+		got := root.UsageByModel()
+		want := slices.Concat(own, child.UsageByModel().Models, grandchild.UsageByModel().Models)
+		assert.ElementsMatch(t, want, got.Models)
+		var summary int
+		for _, row := range got.Models {
+			if row.Model == "" {
+				summary++
+			}
+		}
+		assert.Equal(t, 1, summary, "the child's compaction is a row of its own")
+		assert.Equal(t, 2, root.LoggedMessages(), "usage is no message")
+	}
+	check(t, root)
+
+	require.NoError(t, root.Close(t.Context()))
+	check(t, resume(t, r, root.ID()))
+}
+
+func TestChildUsageDuringTheRootsTurnLeavesItAlone(t *testing.T) {
+	r, faux := newTestRuntime(t, newSandbox(t))
+	var root *Session
+	var child *Session
+	var childFaux *ai.FauxProviderHandle
+	var during Usage
+	faux.SetResponses([]ai.FauxResponseStep{callProbe(), reply("root done")})
+	root = openTestSession(t, r, probeTool(func(ctx context.Context, _ json.RawMessage) (string, error) {
+		_, err := child.Send(ctx, Prompt{Text: "go"}, nil, nil)
+		during = root.UsageByModel()
+		return toolOutput, err
+	}))
+	child, childFaux = openChild(t, r, root, "kopi-faux-child")
+	childFaux.SetResponses([]ai.FauxResponseStep{reply("child done")})
+	var events []event.Event
+	t.Cleanup(root.Subscribe(func(ev event.Event) { events = append(events, ev) }))
+
+	res, err := root.Send(t.Context(), Prompt{Text: "probe"}, nil, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, event.Completed, res.Outcome.Status)
+	assert.Equal(t, "root done", res.Reply)
+	for _, row := range child.UsageByModel().Models {
+		assert.Contains(t, during.Models, row, "the child's usage shows before it ends")
+	}
+	assert.Equal(t, 3, root.LoggedMessages())
+	for _, ev := range events {
+		assert.NotContains(t, fmt.Sprintf("%T", ev), "CopyTarget", "no recovery edit")
+	}
 }
 
 func TestCacheEqualsTheSessionAccounting(t *testing.T) {

@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/agent"
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/agent"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -261,7 +261,7 @@ func TestSeamOpenStreamsFauxTurnWithZeroAmbient(t *testing.T) {
 	assert.Equal(t, []string{"Probe"}, sess.inner.ActiveToolNames())
 	assert.Equal(t, 4, sess.MessageCount())
 
-	// PiG v0.9.0 carries the system prompt and tool set as system messages in
+	// PiG v0.9.5 carries the system prompt and tool set as system messages in
 	// the transcript, not in ai.Context.SystemPrompt/Tools.
 	req := <-requests
 	assert.Equal(t, []string{"Probe"}, toolSchemaNames(ai.GetCurrentTools(req)))
@@ -296,7 +296,7 @@ func sessionFiles(t *testing.T, root string) []string {
 	return jsonl
 }
 
-// PiG v0.9.0 behaviour: an abort during a running tool cancels the tool's
+// PiG v0.9.5 behaviour: an abort during a running tool cancels the tool's
 // ctx, and PiG's Send returns a nil error whose last assistant message has
 // StopReason "aborted" with ErrorMessage "context canceled".
 // Kopi reports Interrupted because it requested the abort.
@@ -532,7 +532,7 @@ func TestAbortOnEvent(t *testing.T) {
 	}
 }
 
-// PiG v0.9.0 behaviour, recorded for the login/diagnostic step: a native
+// PiG v0.9.5 behaviour, recorded for the login/diagnostic step: a native
 // provider with API-key auth reports a check with an empty Source, and a
 // built-in OAuth provider without a credential reports (nil, nil).
 func TestSeamCheckAuthOnFauxProvider(t *testing.T) {

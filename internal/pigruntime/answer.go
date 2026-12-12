@@ -1,14 +1,15 @@
 package pigruntime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/agent"
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/agent"
+	"github.com/Pi-in-Go/PiG/ai"
 )
 
 // Effort is how much the model reasons before it answers.
@@ -62,32 +63,33 @@ func (e Effort) thinkingLevel() ai.ModelThinkingLevel {
 }
 
 // Answer has model ("provider/id") reply once to prompt under system,
-// outside any session. It also returns what the request used, with its cost
-// estimated from the model's price as Session.Usage estimates it.
-func (r *Runtime) Answer(ctx context.Context, model string, effort Effort, system, prompt string) (string, Usage, error) {
+// outside any session. What the request used is recorded in the log of
+// total's session, whose usage it belongs to; nil records nothing.
+func (r *Runtime) Answer(ctx context.Context, total *Session, model string, effort Effort, system, prompt string) (string, error) {
 	m, err := r.usableModel(ctx, model)
 	if err != nil {
-		return "", Usage{}, fmt.Errorf("failed to answer with model %q: %w", model, err)
+		return "", fmt.Errorf("failed to answer with model %q: %w", model, err)
 	}
 	opts := ai.StreamOptions{Thinking: effort.thinkingLevel().ReasoningOption()}
-	text, used, err := r.complete(ctx, m, plainContext(system, prompt), func(content []ai.AssistantContentBlock) string {
+	text, err := r.complete(ctx, total, m, plainContext(system, prompt), func(content []ai.AssistantContentBlock) string {
 		return ai.ContentText(content, "\n")
 	}, opts)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", used, err
+			return "", err
 		}
-		return "", used, fmt.Errorf("failed to answer with model %q: %w", model, err)
+		return "", fmt.Errorf("failed to answer with model %q: %w", model, err)
 	}
-	return text, used, nil
+	return text, nil
 }
 
 // AnswerFrom has sess's own model, at its current effort, reply once to prompt
-// after the session so far, and returns the reply's text and what the request
-// used. The prompt and the reply are not added to the session or its file, a
-// tool call in the reply is ignored and never runs, and the session's turn, if
-// one is running, is not disturbed. A reply of no text fails with ErrNoAnswer.
-func (r *Runtime) AnswerFrom(ctx context.Context, sess *Session, prompt string) (string, Usage, error) {
+// after the session so far, and returns the reply's text. The prompt and the
+// reply are not added to the session's messages, a tool call in the reply is
+// ignored and never runs, and the session's turn, if one is running, is not
+// disturbed. What the request used is recorded in the session's log. A reply of
+// no text fails with ErrNoAnswer.
+func (r *Runtime) AnswerFrom(ctx context.Context, sess *Session, prompt string) (string, error) {
 	// PiG writes the system message, which carries the prompt sections and the
 	// tool declarations, into the session's messages before each of its loop's
 	// requests, so they go out as of the last one: none before the first prompt,
@@ -111,16 +113,16 @@ func (r *Runtime) AnswerFrom(ctx context.Context, sess *Session, prompt string) 
 		DisableContinuation: true,
 		Transport:           ai.TransportSSE,
 	}
-	text, used, err := r.complete(ctx, sess.inner.Model(), c, func(content []ai.AssistantContentBlock) string {
+	text, err := r.complete(ctx, sess, sess.inner.Model(), c, func(content []ai.AssistantContentBlock) string {
 		return ai.ContentText(content, "\n")
 	}, opts)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", used, err
+			return "", err
 		}
-		return "", used, fmt.Errorf("failed to answer the side question: %w", err)
+		return "", fmt.Errorf("failed to answer the side question: %w", err)
 	}
-	return text, used, nil
+	return text, nil
 }
 
 func plainContext(system, prompt string) ai.Context {
@@ -130,28 +132,29 @@ func plainContext(system, prompt string) ai.Context {
 	}
 }
 
-// complete asks m once and returns the text join makes of its content and what
-// the request used, also when it fails. Without text it fails with
-// ErrNoAnswer.
-func (r *Runtime) complete(ctx context.Context, m *ai.Model, c ai.Context, join func([]ai.AssistantContentBlock) string, opts ...ai.StreamOptions) (string, Usage, error) {
+// complete asks m once and returns the text join makes of its content. The
+// request's usage is recorded in total's log, also when it fails; nil records
+// nothing. Without text it fails with ErrNoAnswer.
+func (r *Runtime) complete(ctx context.Context, total *Session, m *ai.Model, c ai.Context, join func([]ai.AssistantContentBlock) string, opts ...ai.StreamOptions) (string, error) {
 	msg := r.svcs.ModelRuntime().CompleteSimple(ctx, m, c, opts...)
-	var used Usage
-	if msg != nil {
-		used = usageOf(msg, m)
+	if msg != nil && total != nil {
+		// The key PiG's accounting gives an assistant message, so the row merges
+		// with the session's own.
+		total.recordUsage("side", cmp.Or(msg.Provider, m.ProviderMeta.ProviderID), cmp.Or(msg.ResponseModel, msg.Model, m.ID), "", msg.Usage)
 	}
 	// PiG reports a failed request only on the message, never as a Go error.
 	if ctx.Err() != nil {
-		return "", used, ctx.Err()
+		return "", ctx.Err()
 	}
 	if msg == nil {
-		return "", used, ErrNoAnswer
+		return "", ErrNoAnswer
 	}
 	if msg.StopReason == ai.StopReasonError || msg.StopReason == ai.StopReasonAborted {
-		return "", used, errors.New(pigTexts.Replace(msg.ErrorMessage))
+		return "", errors.New(pigTexts.Replace(msg.ErrorMessage))
 	}
 	text := strings.TrimSpace(join(msg.Content))
 	if text == "" {
-		return "", used, ErrNoAnswer
+		return "", ErrNoAnswer
 	}
-	return text, used, nil
+	return text, nil
 }

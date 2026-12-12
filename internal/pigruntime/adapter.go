@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/agent"
-	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/coding/extension"
-	"github.com/MichaelKinsy/PiG/coding/extension/host/subprocess"
+	"github.com/Pi-in-Go/PiG/agent"
+	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 
 	"github.com/keyute/kopi/internal/instruction"
 	"github.com/keyute/kopi/internal/policy"
@@ -65,7 +65,7 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 			reached = target.Real
 		}
 		if err == nil && onUpdate != nil {
-			// PiG v0.9.0 emits a call's start event before its before-tool hook
+			// PiG v0.9.5 emits a call's start event before its before-tool hook
 			// runs, so it cannot time the call; an update that carries the time
 			// marks admission instead. Updates are accepted only while Execute
 			// runs, reach listeners before the end event and are not saved to the
@@ -142,7 +142,7 @@ const (
 // registration serves every root session. Its exposure is deferred so that
 // only Kopi makes it callable: on every refresh of a session's tools PiG makes
 // each tool the allowlist names callable again unless its exposure is deferred
-// (PiG v0.9.0 coding/session_tool_registry.go refreshTools; recheck on a bump).
+// (PiG v0.9.5 coding/session_tool_registry.go refreshTools; recheck on a bump).
 func registration(t tool.Tool) (extension.RegisteredTool, error) {
 	parameters, err := json.Marshal(t.Parameters)
 	if err != nil {
@@ -192,7 +192,7 @@ func beforeToolCall(gate *policy.Gate) agent.BeforeToolCallHook {
 		if err := gate.Before(ctx, toolCallID, toolName, args); err != nil {
 			// PiG replaces a Block's Reason with "Operation aborted" when ctx is
 			// done, but keeps an Err's text unless it is the ctx error (PiG
-			// v0.9.0 agent/tool_execution.go prepareToolCall; recheck on a bump).
+			// v0.9.5 agent/tool_execution.go prepareToolCall; recheck on a bump).
 			return agent.ToolCallHookResult{Err: err}
 		}
 		return agent.ToolCallHookResult{}

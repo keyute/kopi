@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MichaelKinsy/PiG/mcp"
+	"github.com/Pi-in-Go/PiG/mcp"
 
 	"github.com/keyute/kopi/internal/config"
 	"github.com/keyute/kopi/internal/policy"

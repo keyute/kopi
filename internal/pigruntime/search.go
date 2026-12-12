@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 
 	"github.com/keyute/kopi/internal/tool"
 )
@@ -122,20 +122,20 @@ func (r *Runtime) CanSearch(model string) bool {
 }
 
 // Search has model ("provider/id") answer query under system with its
-// provider's hosted web search, outside any session. It also returns what the
-// request used, with its cost estimated from the model's price as
-// Session.Usage estimates it.
-func (r *Runtime) Search(ctx context.Context, model, system, query string) (tool.SearchResult, Usage, error) {
+// provider's hosted web search, outside any session. What the request used is
+// recorded in the log of total's session, whose usage it belongs to; nil
+// records nothing.
+func (r *Runtime) Search(ctx context.Context, total *Session, model, system, query string) (tool.SearchResult, error) {
 	m, err := r.usableModel(ctx, model)
 	if err != nil {
-		return tool.SearchResult{}, Usage{}, fmt.Errorf("failed to search with model %q: %w", model, err)
+		return tool.SearchResult{}, fmt.Errorf("failed to search with model %q: %w", model, err)
 	}
 	proto, ok := searchProtocols[m.ProviderMeta.API]
 	if !ok {
-		return tool.SearchResult{}, Usage{}, fmt.Errorf("failed to search with model %q: %w", model, ErrNoSearch)
+		return tool.SearchResult{}, fmt.Errorf("failed to search with model %q: %w", model, ErrNoSearch)
 	}
 	var f found
-	text, used, err := r.complete(ctx, m, plainContext(system, query), func(content []ai.AssistantContentBlock) string {
+	text, err := r.complete(ctx, total, m, plainContext(system, query), func(content []ai.AssistantContentBlock) string {
 		return f.join(content, proto.sep)
 	}, ai.StreamOptions{
 		OnPayload: func(payload any, _ *ai.Model) (any, error) {
@@ -150,11 +150,11 @@ func (r *Runtime) Search(ctx context.Context, model, system, query string) (tool
 	})
 	if err != nil {
 		if ctx.Err() != nil {
-			return tool.SearchResult{}, used, err
+			return tool.SearchResult{}, err
 		}
-		return tool.SearchResult{}, used, fmt.Errorf("failed to search with model %q: %w", model, err)
+		return tool.SearchResult{}, fmt.Errorf("failed to search with model %q: %w", model, err)
 	}
-	return tool.SearchResult{Answer: text, Sources: f.sources()}, used, nil
+	return tool.SearchResult{Answer: text, Sources: f.sources()}, nil
 }
 
 // editPayload returns payload as a JSON object with enable applied. PiG hands

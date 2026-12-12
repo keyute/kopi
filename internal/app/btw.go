@@ -46,8 +46,7 @@ func (c *Controller) btwCommand(_ context.Context, question string) error {
 	go func() {
 		defer c.wg.Done()
 		defer cancel()
-		text, used, err := c.rt.AnswerFrom(ctx, sess, sideQuestionPrefix+"\n\n"+question)
-		c.charge(sess, used)
+		text, err := c.rt.AnswerFrom(ctx, sess, sideQuestionPrefix+"\n\n"+question)
 		// Not through the session's epoch: a request cancelled by a switch or
 		// by Close must still end, and the epoch drops what a switch outdates.
 		c.relay.emit(event.SideQuestionEnded{ID: id, Answer: text, Err: err})

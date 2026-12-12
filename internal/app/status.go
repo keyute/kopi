@@ -28,8 +28,8 @@ type Status struct {
 	// subagents and workflows.
 	Shells, Agents, Workflows int
 	// TotalCost is the current session's whole estimated spend in dollars: the
-	// main session, its subagents, the workflow agents that ended, and the
-	// classifier, WebFetch and WebSearch requests.
+	// main session, its subagents and workflow agents, and the classifier,
+	// WebFetch, WebSearch, title and /btw requests.
 	TotalCost float64
 	// Tokens are what those same requests read and wrote, by kind.
 	Tokens Tokens

@@ -36,7 +36,7 @@ A workflow agent is not a [subagent](subagents.md): it runs the one prompt and r
 
 ## What you see
 
-The call returns a task id such as `t3` and its row opens to the script; the end row opens to the returned value. The agents' cost shows in the status line's `total` and in `/usage`, added as each agent ends.
+The call returns a task id such as `t3` and its row opens to the script; the end row opens to the returned value. The agents' cost shows in the status line's `total` and in `/usage` as the agents run.
 
 A workflow is a [background task](tools.md#background-tasks): `/tasks` lists it as `workflow › <description>`, stops it with the [`stop-agent`](configuration.md#keys) key and opens its progress dialog with Enter. It stops on `/new`, `/resume` and exit, does not survive a restart, and `kopi -p` waits for a running one and prints the reply that follows its result.
 

@@ -4,7 +4,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,11 +12,6 @@ import (
 	"github.com/keyute/kopi/internal/pigruntime/pigruntimetest"
 	"github.com/keyute/kopi/internal/tool"
 )
-
-// spentCost is a request that cost dollars, to charge by hand.
-func spentCost(dollars float64) pigruntime.Usage {
-	return pigruntime.Usage{Models: []pigruntime.ModelUsage{{Model: "p/m", Cost: dollars}}}
-}
 
 func TestSideAnswerChargesTheTotal(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
@@ -33,25 +28,18 @@ func TestSideAnswerChargesTheTotal(t *testing.T) {
 	}
 }
 
-func TestSideChargeAfterASessionSwitchAddsNothing(t *testing.T) {
+// A request that ends once the session it was made for has closed records
+// nothing: its log may be open again elsewhere.
+func TestSideAnswerEndingAfterASessionSwitchRecordsNothing(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
-	h := newHarness(t, sb, Config{Model: sb.PricedModel(t)})
-	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	charge := h.c.chargeSide()
-
-	require.NoError(t, h.c.NewSession(t.Context()))
-	charge(spentCost(5))
-
-	assert.Zero(t, h.c.Status().TotalCost)
-}
-
-func TestSideAnswerOutlivingASessionSwitchChargesNothing(t *testing.T) {
-	sb := pigruntimetest.NewSandbox(t)
-	reached := make(chan struct{}, 1)
-	release := make(chan struct{})
+	reached, release := make(chan struct{}, 2), make(chan struct{}, 2)
 	priced := sb.HeldPricedModel(t, reached, release)
 	h := newHarness(t, sb, Config{Model: priced})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+	release <- struct{}{}
+	h.turn(t, "price me")
+	wait(t, reached)
+	oldID := h.c.Status().SessionID
 	done := make(chan error, 1)
 	go func() {
 		_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
@@ -60,10 +48,55 @@ func TestSideAnswerOutlivingASessionSwitchChargesNothing(t *testing.T) {
 	wait(t, reached)
 
 	require.NoError(t, h.c.NewSession(t.Context()))
-	close(release)
+	release <- struct{}{}
 
 	require.NoError(t, <-done)
-	assert.Zero(t, h.c.Status().TotalCost)
+	assert.Zero(t, h.c.Status().TotalCost, "the new session is not charged")
+	require.NoError(t, h.c.Close(t.Context()))
+	fresh := newHarness(t, sb, Config{Model: priced})
+	require.NoError(t, fresh.c.Open(t.Context(), OpenRequest{ResumeID: oldID}))
+	assert.Equal(t, pigruntimetest.PricedModelCost, fresh.c.Status().TotalCost, "the closed session is not written")
+}
+
+func TestSideAnswerIsInTheTotalNotTheMainsOwnCost(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	priced := sb.PricedModel(t)
+	h := newHarness(t, sb, Config{Model: priced})
+	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+	h.turn(t, "price me")
+	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+	require.NoError(t, err)
+
+	assert.Equal(t, 2*pigruntimetest.PricedModelCost, h.c.Status().TotalCost)
+	assert.Equal(t, pigruntimetest.PricedModelCost, h.c.Agents()[0].Cost)
+
+	id := h.c.Status().SessionID
+	require.NoError(t, h.c.Close(t.Context()))
+	fresh := newHarness(t, sb, Config{Model: priced})
+	require.NoError(t, fresh.c.Open(t.Context(), OpenRequest{ResumeID: id}))
+	assert.Equal(t, 2*pigruntimetest.PricedModelCost, fresh.c.Status().TotalCost)
+	assert.Equal(t, pigruntimetest.PricedModelCost, fresh.c.Agents()[0].Cost)
+}
+
+func TestResumedSessionKeepsItsWholeUsage(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	priced := sb.PricedModel(t)
+	h := newHarness(t, sb, Config{Model: priced})
+	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+	h.turn(t, "price me")
+	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+	require.NoError(t, err)
+	id, total := h.c.Status().SessionID, h.c.Usage()
+	require.Equal(t, 2*pigruntimetest.PricedModelCost, h.c.Status().TotalCost)
+	require.NoError(t, h.c.Close(t.Context()))
+
+	fresh := newHarness(t, sb, Config{Model: priced})
+	require.NoError(t, fresh.c.Open(t.Context(), OpenRequest{ResumeID: id}))
+
+	got := fresh.c.Usage()
+	assert.Equal(t, total.Models, got.Models)
+	assert.Equal(t, total.Tokens, got.Tokens)
+	assert.Equal(t, 2*pigruntimetest.PricedModelCost, fresh.c.Status().TotalCost)
 }
 
 func TestNewSessionZeroesTheTotal(t *testing.T) {
@@ -155,11 +188,18 @@ func TestUsageCountsARunningSubagent(t *testing.T) {
 }
 
 func TestUsageSortsRowsByCostThenModel(t *testing.T) {
-	h, _ := openHarness(t, Config{})
-	root := h.c.main.sess
-	h.c.charge(root, pigruntime.Usage{Models: []pigruntime.ModelUsage{
-		{Model: "p/b", Cost: 1}, {Model: "p/c", Cost: 3}, {Model: "p/a", Cost: 1}, {Model: "", Cost: 2},
-	}})
+	sb := pigruntimetest.NewSandbox(t)
+	priced := sb.PricedModel(t)
+	h := newHarness(t, sb, Config{Model: priced})
+	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+	other, otherModel := pigruntimetest.RegisterFaux(t, h.c.rt, "kopi-aaa")
+	other.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("free")})
+	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("free")})
+	free := fauxProvider + "/faux-1"
+	for _, model := range []string{free, otherModel, priced} {
+		_, err := h.c.SideAnswer(t.Context(), model, pigruntime.DefaultEffort, "system", "prompt")
+		require.NoError(t, err)
+	}
 
 	got := h.c.Usage()
 
@@ -167,8 +207,7 @@ func TestUsageSortsRowsByCostThenModel(t *testing.T) {
 	for _, row := range got.Models {
 		order = append(order, row.Model)
 	}
-	assert.Equal(t, []string{"p/c", "", "p/a", "p/b"}, order)
-	assert.Equal(t, 7.0, pigruntime.Usage{Models: got.Models}.Cost())
+	assert.Equal(t, []string{priced, otherModel, free}, order)
 }
 
 func TestNewSessionEmptiesTheUsage(t *testing.T) {

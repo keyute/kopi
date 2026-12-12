@@ -1,6 +1,7 @@
 package pigruntime
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,10 +9,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
 )
 
@@ -44,6 +46,15 @@ func newSearchRuntime(t *testing.T, api, key string, serve func(http.ResponseWri
 	require.NoError(t, err)
 	t.Cleanup(r.Close)
 	return r, requests
+}
+
+// openSearchSession opens a session on the search model, to record into.
+func openSearchSession(t *testing.T, r *Runtime) *Session {
+	t.Helper()
+	sess, err := r.Open(t.Context(), OpenOptions{Model: searchModel, SystemPrompt: kopiPrompt, Authority: policy.NewAuthority()})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
+	return sess
 }
 
 // sse writes one server-sent event per value, named by its "type" member.
@@ -105,7 +116,7 @@ func TestSearchResponsesAddsHostedToolAndReturnsCitedSources(t *testing.T) {
 		}})
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system text", "latest Go release")
+	got, err := r.Search(t.Context(), nil, searchModel, "system text", "latest Go release")
 
 	require.NoError(t, err)
 	assert.Equal(t, tool.SearchResult{Answer: "Go 1.27 is out.", Sources: []tool.Source{
@@ -120,16 +131,16 @@ func TestSearchResponsesAddsHostedToolAndReturnsCitedSources(t *testing.T) {
 	assert.Contains(t, fmt.Sprint(req.body["input"]), "system text")
 }
 
-func TestSearchReturnsTheRequestsCost(t *testing.T) {
+func TestSearchRecordsTheRequestsUsage(t *testing.T) {
 	r, _ := newSearchRuntime(t, "openai-responses", "synthetic-key", func(w http.ResponseWriter) {
 		responsesStream(w, "An answer.", nil)
 	})
+	sess := openSearchSession(t, r)
 
-	_, used, err := r.Search(t.Context(), searchModel, "system", "q")
+	_, err := r.Search(t.Context(), sess, searchModel, "system", "q")
 
 	require.NoError(t, err)
-	assert.Equal(t, 4.0, used.Cost())
-	assert.Equal(t, Usage{Tokens: Tokens{Input: 1, Output: 1}, Models: []ModelUsage{{Model: searchModel, Tokens: 2, Cost: 4}}}, used)
+	assert.Equal(t, Usage{Tokens: Tokens{Input: 1, Output: 1}, Models: []ModelUsage{{Model: searchModel, Tokens: 2, Cost: 4}}}, sess.UsageByModel())
 }
 
 func TestSearchFallsBackToConsultedSources(t *testing.T) {
@@ -144,7 +155,7 @@ func TestSearchFallsBackToConsultedSources(t *testing.T) {
 		}})
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, "system", "q")
 
 	require.NoError(t, err)
 	assert.Equal(t, []tool.Source{{URL: "https://one.example/"}, {URL: "https://two.example/"}}, got.Sources)
@@ -194,7 +205,7 @@ func TestSearchAnthropicJoinsSplitTextAndReadsCitations(t *testing.T) {
 		)
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system", "latest Go release")
+	got, err := r.Search(t.Context(), nil, searchModel, "system", "latest Go release")
 
 	require.NoError(t, err)
 	assert.Equal(t, tool.SearchResult{Answer: "Go 1.27 is out. Really.", Sources: []tool.Source{
@@ -218,7 +229,7 @@ func TestSearchAnthropicBreaksTheAnswerAfterASearch(t *testing.T) {
 		)
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, "system", "q")
 
 	require.NoError(t, err)
 	assert.Equal(t, "preamble\n\nGo 1.27 is out.", got.Answer)
@@ -246,7 +257,7 @@ func TestSearchResponsesJoinsMessagesWithNewline(t *testing.T) {
 		)
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, "system", "q")
 
 	require.NoError(t, err)
 	assert.Equal(t, "I'll search.\nAnswer.", got.Answer)
@@ -267,7 +278,7 @@ func TestSearchAnthropicReadsConsultedSourcesAndSkipsErrorResults(t *testing.T) 
 		)
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, "system", "q")
 
 	require.NoError(t, err)
 	assert.Equal(t, tool.SearchResult{Answer: "Answer.", Sources: []tool.Source{{Title: "One", URL: "https://one.example/"}}}, got)
@@ -301,7 +312,7 @@ func TestSearchGoogleEnablesGroundingAndTheLastMetadataWins(t *testing.T) {
 		}
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, "system", "q")
 
 	require.NoError(t, err)
 	assert.Equal(t, tool.SearchResult{Answer: "Go 1.27 is out.", Sources: []tool.Source{
@@ -322,7 +333,7 @@ data: {"candidates":[{"finishReason":"STOP"}]}
 `)
 	})
 
-	got, _, err := r.Search(t.Context(), searchModel, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, "system", "q")
 
 	require.NoError(t, err)
 	assert.Equal(t, tool.SearchResult{Answer: "Answer.", Sources: []tool.Source{{Title: "B", URL: "https://b.example/"}}}, got)
@@ -393,11 +404,13 @@ func TestSearchEmptyAnswerFails(t *testing.T) {
 		responsesStream(w, " ", nil)
 	})
 
-	_, used, err := r.Search(t.Context(), searchModel, "system", "q")
+	sess := openSearchSession(t, r)
+
+	_, err := r.Search(t.Context(), sess, searchModel, "system", "q")
 
 	require.ErrorIs(t, err, ErrNoAnswer)
 	assert.Contains(t, err.Error(), searchModel)
-	assert.Equal(t, 4.0, used.Cost())
+	assert.Equal(t, 4.0, sess.UsageByModel().Cost(), "a failed request is recorded too")
 }
 
 func TestSearchReportsProviderError(t *testing.T) {
@@ -407,7 +420,7 @@ func TestSearchReportsProviderError(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":{"message":"web_search is not supported","type":"invalid_request_error"}}`)
 	})
 
-	_, _, err := r.Search(t.Context(), searchModel, "system", "q")
+	_, err := r.Search(t.Context(), nil, searchModel, "system", "q")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "web_search is not supported")
@@ -418,7 +431,7 @@ func TestSearchRefusesModelWithoutHostedSearch(t *testing.T) {
 
 	assert.False(t, r.CanSearch(fauxModel))
 	assert.False(t, r.CanSearch(fauxProvider+"/missing"))
-	_, _, err := r.Search(t.Context(), fauxModel, "system", "q")
+	_, err := r.Search(t.Context(), nil, fauxModel, "system", "q")
 	require.ErrorIs(t, err, ErrNoSearch)
 }
 
