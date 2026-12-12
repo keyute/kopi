@@ -9,7 +9,7 @@ import (
 	"github.com/keyute/kopi/internal/event"
 )
 
-// The lines of a --json run. Each is one JSON object on its own line.
+// The lines of a stream-json run. Each is one JSON object on its own line.
 
 type initLine struct {
 	Type        string `json:"type"`

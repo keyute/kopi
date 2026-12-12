@@ -12,14 +12,14 @@ git diff | kopi -p "review this"
 kopi version
 ```
 
-With stdin and stdout both terminals and neither `-p` nor `--json`, Kopi opens the fullscreen interface. Otherwise it runs [print mode](#print-mode): one prompt, one response, then it exits.
+With stdin and stdout both terminals and neither `-p` nor `--output-format`, Kopi opens the fullscreen interface. Otherwise it runs [print mode](#print-mode): one prompt, one response, then it exits.
 
 | Flag | Short | Argument | Effect |
 | --- | --- | --- | --- |
 | `--continue` | `-c` | | Continue the latest session in this directory |
 | `--resume` | `-r` | `<id>` | Resume the session with this id |
 | `--print` | `-p` | | Print the response to one prompt and exit, see [Print mode](#print-mode) |
-| `--json` | | | Print the run as JSON lines; implies `-p`, see [Print mode](#print-mode) |
+| `--output-format` | | `<format>` | `text` (default) or `stream-json`; implies `-p`, see [Print mode](#print-mode) |
 | `--model` | | `<provider/id>` | Model for one run, see [`model`](configuration.md#model) |
 | `--effort` | | `<level>` | Reasoning effort for one run, see [`effort`](configuration.md#effort) |
 | `--mode` | | `<mode>` | Mode sessions start in, see [modes](tools.md#modes) |
@@ -35,7 +35,7 @@ A path `--add-dir` cannot add stops the start. For `kopi mcp list` see [MCP](mcp
 
 ## Print mode
 
-Print mode is the fullscreen interface with no one at the terminal and one prompt to run. It prints only the reply's final message; Ctrl+C interrupts the turn, and a failed or interrupted turn exits with status 1. `--json` prints the run as JSON lines instead, as things happen, and implies print mode:
+Print mode is the fullscreen interface with no one at the terminal and one prompt to run. `--output-format text`, the default, prints only the reply's final message; `--output-format stream-json` prints the run as JSON lines instead, as things happen. Either implies print mode. Ctrl+C interrupts the turn, and a failed or interrupted turn exits with status 1. The JSON lines look like this:
 
 ```json
 {"type":"init","kopi_version":"v0.6.0","session_id":"…","model":"anthropic/…","mode":"execute"}
@@ -50,7 +50,7 @@ Print mode is the fullscreen interface with no one at the terminal and one promp
 - `agent` is on a `tool`, `retry` or `error` line that comes from a subagent or workflow agent rather than the main session: a subagent's task id, as [`/tasks`](#commands) lists it, or a workflow agent's session id.
 - `usage` and `cost_usd` are the session's totals, as [`/usage`](#usage-1) shows them.
 
-`kopi --json "prompt" | jq -r 'select(.type=="result").result'` prints the reply.
+`kopi --output-format stream-json "prompt" | jq -r 'select(.type=="result").result'` prints the reply.
 
 In print mode tools, rules, the sandbox, subagents, workflows and MCP servers are the same, with these differences:
 
