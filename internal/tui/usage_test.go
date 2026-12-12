@@ -36,6 +36,7 @@ func usageFixture() app.Usage {
 			{Model: "openai-codex/gpt-5-codex", Tokens: 1_200_000, Cost: 3.90},
 			{Model: "openai-codex/gpt-5-mini", Tokens: 310_000, Cost: 0.41},
 		},
+		Split: app.Split{Agents: 0.80, Classifier: 0.21, Web: 0.12, Other: 0.03},
 		Cache: app.Cache{Reported: true, Hit: 91, Misses: 2, MissedCost: 0.42, Expires: now.Add(3*time.Hour + 42*time.Minute)},
 	}
 }
@@ -118,7 +119,13 @@ func TestUsageShowsEveryRow(t *testing.T) {
 			"",
 			"  openai-codex/gpt-5-codex     1.2m   $3.90",
 			"  openai-codex/gpt-5-mini    310.0k   $0.41",
-			"  Total (estimate)             1.5m   $4.31",
+			"  Total cost                   1.5m   $4.31",
+			"",
+			"  Main         $3.15   73%",
+			"  Agents       $0.80   19%",
+			"  Classifier   $0.21    5%",
+			"  Web          $0.12    3%",
+			"  Other        $0.03    1%",
 			"",
 			"  Tokens      502.0k in · 58.0k out · 940.0k read · 12.0k write",
 			"  Cache       91% hit · warm until " + warm + " · 2 misses $0.42",
@@ -186,6 +193,7 @@ func TestUsageWithoutLimitsOrCacheLifetime(t *testing.T) {
 		u := usageFixture()
 		u.Model, u.Limits, u.Cache.Expires = "mock/model-1", quota.Limits{}, time.Time{}
 		u.Models = []app.ModelUsage{{Model: "mock/model-1", Tokens: 1_500, Cost: 0.0049}, {Model: "", Tokens: 20, Cost: 0}}
+		u.Split = app.Split{}
 		u.Context, u.CompactAt, u.Compactions, u.ModelTime, u.ToolTime = app.Context{Messages: 84_200}, 0, 0, 0, 0
 		m, _ := usageModel(t, 60, &u)
 
@@ -198,9 +206,9 @@ func TestUsageWithoutLimitsOrCacheLifetime(t *testing.T) {
 			"",
 			"  Messages   84.2k   8.4%",
 			"",
-			"  mock/model-1       1.5k   $0.00",
-			"  summaries            20   $0.00",
-			"  Total (estimate)   1.5k   $0.00",
+			"  mock/model-1   1.5k   <$0.01",
+			"  summaries        20        —",
+			"  Total cost     1.5k   <$0.01",
 			"",
 			"  Tokens   502.0k in · 58.0k out · 940.0k read · 12.0k write",
 			"  Cache    91% hit · 2 misses $0.42",
@@ -209,6 +217,39 @@ func TestUsageWithoutLimitsOrCacheLifetime(t *testing.T) {
 			"  esc to close",
 			rule,
 		}, openUsage(t, m))
+	})
+}
+
+func TestUsageSplitTableNamesOnlyWhatWasSpent(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		u := usageFixture()
+		u.Split = app.Split{Classifier: 0.21, Other: 0.004}
+		m, _ := usageModel(t, 80, &u)
+
+		rows := openUsage(t, m)
+
+		assert.Equal(t, []string{
+			"  Total cost                   1.5m   $4.31",
+			"",
+			"  Main          $4.10   95%",
+			"  Classifier    $0.21    5%",
+			"  Other        <$0.01   <1%",
+			"",
+		}, rows[17:23])
+	})
+}
+
+func TestUsageSplitTableIsLeftOutWhenAllCostIsTheMainSessions(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		u := usageFixture()
+		u.Split = app.Split{}
+		m, _ := usageModel(t, 80, &u)
+
+		text := strings.Join(openUsage(t, m), "\n")
+
+		assert.NotContains(t, text, "Main")
+		assert.NotContains(t, text, "Classifier")
+		assert.NotContains(t, text, "\n\n\n", "no group leaves its blank behind")
 	})
 }
 
@@ -363,7 +404,7 @@ func TestUsageCutsTheModelNameAndKeepsTheNumbers(t *testing.T) {
 		assert.Equal(t, []string{
 			"  openai-codex/gpt-5-c…     1.2m   $3.90",
 			"  openai-codex/gpt-5-m…   310.0k   $0.41",
-			"  Total (estimate)          1.5m   $4.31",
+			"  Total cost                1.5m   $4.31",
 		}, rows[15:18])
 	})
 }
@@ -375,7 +416,7 @@ func TestUsageReadsAgainOnWhatChangesIt(t *testing.T) {
 		m, c := usageModel(t, 60, &u)
 		assert.NotContains(t, strings.Join(openUsage(t, m), "\n"), "5h")
 
-		for i, ev := range []event.Event{event.TurnStart{}, event.ModeChanged{}, event.LimitsChanged{}, event.TurnEnd{}, event.ToolEnd{}, event.TasksChanged{}, event.ModelChanged{Model: "openai-codex/gpt-5-codex"}, event.SessionNamed{Name: "usage"}} {
+		for i, ev := range []event.Event{event.TurnStart{}, event.ModeChanged{}, event.LimitsChanged{}, event.TurnEnd{}, event.ToolEnd{}, event.TasksChanged{}, event.ModelChanged{Model: "openai-codex/gpt-5-codex"}, event.SessionNamed{Name: "usage"}, event.SideQuestionEnded{}} {
 			c.usage = usageFixture()
 			c.usage.Tokens.Input = 1_000 * (i + 1)
 			send(m, ev)
@@ -444,6 +485,6 @@ func TestUsageCutsEveryRowToTheWidth(t *testing.T) {
 		}
 		assert.True(t, strings.HasSuffix(rows[len(rows)-4], "…"), "the session row is cut")
 		assert.Contains(t, rows, "  openai-codex/gpt-5-c…     1.2m   $3.90")
-		assert.Contains(t, rows, "  Total (estimate)          1.5m   $4.31")
+		assert.Contains(t, rows, "  Total cost                1.5m   $4.31")
 	})
 }

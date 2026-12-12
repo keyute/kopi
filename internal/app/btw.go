@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/keyute/kopi/internal/event"
+	"github.com/keyute/kopi/internal/pigruntime"
 )
 
 // sideQuestionPrefix wraps a side question: the tools declared as of the
@@ -46,7 +47,7 @@ func (c *Controller) btwCommand(_ context.Context, question string) error {
 	go func() {
 		defer c.wg.Done()
 		defer cancel()
-		text, err := c.rt.AnswerFrom(ctx, sess, sideQuestionPrefix+"\n\n"+question)
+		text, err := c.rt.AnswerFrom(ctx, sess, pigruntime.PurposeBtw, sideQuestionPrefix+"\n\n"+question)
 		// Not through the session's epoch: a request cancelled by a switch or
 		// by Close must still end, and the epoch drops what a switch outdates.
 		c.relay.emit(event.SideQuestionEnded{ID: id, Answer: text, Err: err})

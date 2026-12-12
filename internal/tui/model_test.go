@@ -576,6 +576,15 @@ func TestStatusRefreshesOnEffortChanged(t *testing.T) {
 	assert.Equal(t, "  high"+strings.Repeat(" ", 28)+"plan", last())
 }
 
+func TestStatusRefreshesOnATitleRequest(t *testing.T) {
+	m, c := newTestModel(t, 40, 20)
+
+	c.status.TotalCost = 1.5
+	send(m, event.SessionNamed{Name: "usage"})
+
+	assert.InDelta(t, 1.5, m.status.TotalCost, 0)
+}
+
 func TestStatusRefreshesOnModelChanged(t *testing.T) {
 	opts := testOptions()
 	opts.StatusLine = config.StatusLine{Left: []string{"$model"}, Right: []string{"$mode"}, Separator: " "}

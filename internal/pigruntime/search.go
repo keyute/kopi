@@ -123,9 +123,9 @@ func (r *Runtime) CanSearch(model string) bool {
 
 // Search has model ("provider/id") answer query under system with its
 // provider's hosted web search, outside any session. What the request used is
-// recorded in the log of total's session, whose usage it belongs to; nil
-// records nothing.
-func (r *Runtime) Search(ctx context.Context, total *Session, model, system, query string) (tool.SearchResult, error) {
+// recorded in the log of total's session, whose usage it belongs to, as made
+// for purpose; nil records nothing.
+func (r *Runtime) Search(ctx context.Context, total *Session, model, purpose, system, query string) (tool.SearchResult, error) {
 	m, err := r.usableModel(ctx, model)
 	if err != nil {
 		return tool.SearchResult{}, fmt.Errorf("failed to search with model %q: %w", model, err)
@@ -135,7 +135,7 @@ func (r *Runtime) Search(ctx context.Context, total *Session, model, system, que
 		return tool.SearchResult{}, fmt.Errorf("failed to search with model %q: %w", model, ErrNoSearch)
 	}
 	var f found
-	text, err := r.complete(ctx, total, m, plainContext(system, query), func(content []ai.AssistantContentBlock) string {
+	text, err := r.complete(ctx, total, m, plainContext(system, query), purpose, func(content []ai.AssistantContentBlock) string {
 		return f.join(content, proto.sep)
 	}, ai.StreamOptions{
 		OnPayload: func(payload any, _ *ai.Model) (any, error) {

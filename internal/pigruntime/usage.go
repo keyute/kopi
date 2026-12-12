@@ -31,7 +31,14 @@ type ModelUsage struct {
 type Usage struct {
 	Tokens Tokens
 	Models []ModelUsage // unordered
+	// Split is the part of Models' cost that is not the session's own requests.
+	Split Split
 }
+
+// Split is dollars by what the requests were for. Agents is the cost of
+// subagents and workflow agents; Other is the title and /btw requests, and
+// those recorded without a purpose.
+type Split struct{ Agents, Classifier, Web, Other float64 }
 
 // Cost is the dollars of every row.
 func (u Usage) Cost() float64 {
@@ -50,9 +57,14 @@ const summariesKey = "Tools/summaries"
 // It reads PiG's session accounting, which PiG keeps per model and rebuilds
 // from the log on resume; the accounting keeps one token total per model.
 func (s *Session) UsageByModel() Usage {
+	// The split is read first: recordUsage appends to the log before it adds
+	// to recorded, so the rows read after hold at least what the split does.
+	s.recordedMu.Lock()
+	split := s.recorded.split
+	s.recordedMu.Unlock()
 	accounting := s.inner.SessionManager().Accounting()
 	tokens := accounting.Tokens
-	u := Usage{Tokens: Tokens{Input: tokens.Input, Output: tokens.Output, CacheRead: tokens.CacheRead, CacheWrite: tokens.CacheWrite}}
+	u := Usage{Tokens: Tokens{Input: tokens.Input, Output: tokens.Output, CacheRead: tokens.CacheRead, CacheWrite: tokens.CacheWrite}, Split: split}
 	for _, row := range accounting.UsageBreakdown {
 		model := row.Key
 		if model == summariesKey {
@@ -253,17 +265,37 @@ func (s *Session) ContextSizes() (parts, tools []Size) {
 // writes others, such as "cache_warm", for the session's own requests.
 var recordedKinds = []string{"side", "subagent"}
 
+// The purposes of a side request, recorded as the note of its usage entry.
+const (
+	PurposeClassifier = "classifier"
+	PurposeWeb        = "web"
+	PurposeTitle      = "title"
+	PurposeBtw        = "btw"
+)
+
 // recordedUsage is the part of a session's accounting that is usage Kopi
 // recorded for requests other than the session's own.
 type recordedUsage struct {
 	cost                  float64
 	cacheRead, cacheWrite int
+	split                 Split
 }
 
-func (r *recordedUsage) add(u ai.Usage) {
+// add counts u under the kind and note of the entry it was recorded as.
+func (r *recordedUsage) add(kind, note string, u ai.Usage) {
 	r.cost += u.Cost.Total
 	r.cacheRead += u.CacheRead
 	r.cacheWrite += u.CacheWrite
+	switch {
+	case kind == "subagent":
+		r.split.Agents += u.Cost.Total
+	case note == PurposeClassifier:
+		r.split.Classifier += u.Cost.Total
+	case note == PurposeWeb:
+		r.split.Web += u.Cost.Total
+	default:
+		r.split.Other += u.Cost.Total
+	}
 }
 
 // recordedIn reads what the log of m already holds of recorded usage.
@@ -275,10 +307,11 @@ func recordedIn(m *coding.SessionManager) recordedUsage {
 		}
 		var e struct {
 			Kind  string    `json:"kind"`
+			Note  string    `json:"note"`
 			Usage *ai.Usage `json:"usage"`
 		}
 		if err := json.Unmarshal(entry.Raw(), &e); err == nil && e.Usage != nil && slices.Contains(recordedKinds, e.Kind) {
-			r.add(*e.Usage)
+			r.add(e.Kind, e.Note, *e.Usage)
 		}
 	}
 	return r
@@ -314,7 +347,7 @@ func (s *Session) recordUsage(kind, provider, model, note string, u ai.Usage) {
 		return
 	}
 	s.recordedMu.Lock()
-	s.recorded.add(u)
+	s.recorded.add(kind, note, u)
 	s.recordedMu.Unlock()
 }
 

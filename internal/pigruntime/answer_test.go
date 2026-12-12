@@ -23,7 +23,7 @@ func TestAnswerSendsSystemAndPromptAndReturnsTrimmedText(t *testing.T) {
 	requests := make(chan []ai.Message, 1)
 	faux.SetResponses([]ai.FauxResponseStep{captureRequest(requests, "  the answer\n")})
 
-	got, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, "answer from the page", "what is it?")
+	got, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, PurposeWeb, "answer from the page", "what is it?")
 	require.NoError(t, err)
 	assert.Equal(t, "the answer", got)
 	req := <-requests
@@ -43,10 +43,10 @@ func TestAnswerRecordsTheRequestsUsage(t *testing.T) {
 	})
 	sess := openSearchSession(t, r)
 
-	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, PurposeWeb, "system", "prompt")
 
 	require.NoError(t, err)
-	assert.Equal(t, Usage{Tokens: Tokens{Input: 1, Output: 1}, Models: []ModelUsage{{Model: searchModel, Tokens: 2, Cost: 4}}}, sess.UsageByModel())
+	assert.Equal(t, Usage{Tokens: Tokens{Input: 1, Output: 1}, Models: []ModelUsage{{Model: searchModel, Tokens: 2, Cost: 4}}, Split: Split{Web: 4}}, sess.UsageByModel())
 }
 
 func TestAnswerNamesTheModelTheProviderRepliedAs(t *testing.T) {
@@ -63,7 +63,7 @@ data: [DONE]
 
 	sess := openSearchSession(t, r)
 
-	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, PurposeWeb, "system", "prompt")
 
 	require.NoError(t, err)
 	require.Len(t, sess.UsageByModel().Models, 1)
@@ -76,7 +76,7 @@ func TestAnswerRecordsTheUsageOfAnEmptyAnswer(t *testing.T) {
 	})
 	sess := openSearchSession(t, r)
 
-	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), sess, searchModel, DefaultEffort, PurposeWeb, "system", "prompt")
 
 	require.ErrorIs(t, err, ErrNoAnswer)
 	assert.Equal(t, 4.0, sess.UsageByModel().Cost())
@@ -88,7 +88,7 @@ func TestAnswerReportsProviderError(t *testing.T) {
 		ai.FauxAssistantMessage(ai.FauxContentString(""), ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonError), ErrorMessage: "invalid request: bad thing"}),
 	})
 
-	_, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, PurposeWeb, "system", "prompt")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid request: bad thing")
 }
@@ -97,7 +97,7 @@ func TestAnswerEmptyReplyFails(t *testing.T) {
 	r, faux := newTestRuntime(t, newSandbox(t))
 	faux.SetResponses([]ai.FauxResponseStep{reply(" \n")})
 
-	_, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(t.Context(), nil, fauxModel, DefaultEffort, PurposeWeb, "system", "prompt")
 	assert.ErrorIs(t, err, ErrNoAnswer)
 }
 
@@ -111,7 +111,7 @@ func TestAnswerCancelledReturnsContextError(t *testing.T) {
 		}),
 	})
 
-	_, err := r.Answer(ctx, nil, fauxModel, DefaultEffort, "system", "prompt")
+	_, err := r.Answer(ctx, nil, fauxModel, DefaultEffort, PurposeWeb, "system", "prompt")
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
@@ -130,7 +130,7 @@ func TestAnswerUnusableModelFails(t *testing.T) {
 		{name: "missing credential", model: "openai-codex/" + codex.ID, sentinel: ErrNoCredential},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := r.Answer(t.Context(), nil, tc.model, DefaultEffort, "system", "prompt")
+			_, err := r.Answer(t.Context(), nil, tc.model, DefaultEffort, PurposeWeb, "system", "prompt")
 			require.ErrorIs(t, err, tc.sentinel)
 			assert.Contains(t, err.Error(), tc.model)
 		})
@@ -160,7 +160,7 @@ func TestAnswerEffortSetsThinkingLevel(t *testing.T) {
 				}),
 			})
 
-			_, err := r.Answer(t.Context(), nil, "faux-thinker/thinker", tc.effort, "system", "prompt")
+			_, err := r.Answer(t.Context(), nil, "faux-thinker/thinker", tc.effort, PurposeWeb, "system", "prompt")
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, <-levels)
 		})
@@ -185,7 +185,7 @@ func TestAnswerFromSendsTheMainRequestPlusTheQuestion(t *testing.T) {
 	_, err := sess.Send(t.Context(), Prompt{Text: "one"}, nil, nil)
 	require.NoError(t, err)
 
-	got, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	got, err := r.AnswerFrom(t.Context(), sess, PurposeBtw, "what is it?")
 	require.NoError(t, err)
 	assert.Equal(t, "the answer", got)
 	_, err = sess.Send(t.Context(), Prompt{Text: "two"}, nil, nil)
@@ -220,7 +220,7 @@ func TestAnswerFromUsesCurrentModelAndEffort(t *testing.T) {
 
 	require.NoError(t, r.SetModel(t.Context(), sess, model))
 	require.NoError(t, sess.SetEffort(HighEffort))
-	_, err := r.AnswerFrom(t.Context(), sess, sideQuestion)
+	_, err := r.AnswerFrom(t.Context(), sess, PurposeBtw, sideQuestion)
 	require.NoError(t, err)
 
 	got := <-requests
@@ -240,7 +240,7 @@ func TestAnswerFromCarriesTheSessionIDWithoutContinuation(t *testing.T) {
 	require.NoError(t, err)
 
 	before := sess.UsageByModel()
-	_, err = r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err = r.AnswerFrom(t.Context(), sess, PurposeBtw, "what is it?")
 	require.NoError(t, err)
 
 	got := <-opts
@@ -263,7 +263,7 @@ func TestAnswerFromAddsOnlyItsUsageToTheSession(t *testing.T) {
 	require.NoError(t, err)
 	count, history := sess.MessageCount(), sess.History()
 
-	_, err = r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err = r.AnswerFrom(t.Context(), sess, PurposeBtw, "what is it?")
 	require.NoError(t, err)
 
 	assert.Equal(t, count, sess.MessageCount())
@@ -297,7 +297,7 @@ func TestAnswerFromAnswersWhileAToolCallIsInFlight(t *testing.T) {
 	}()
 	<-reached
 
-	got, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	got, err := r.AnswerFrom(t.Context(), sess, PurposeBtw, "what is it?")
 	close(release)
 
 	require.NoError(t, err)
@@ -316,7 +316,7 @@ func TestAnswerFromReplyOfOnlyAToolCallFailsAndRunsNothing(t *testing.T) {
 		return toolOutput, nil
 	}))
 
-	_, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err := r.AnswerFrom(t.Context(), sess, PurposeBtw, "what is it?")
 
 	require.ErrorIs(t, err, ErrNoAnswer)
 	assert.ErrorContains(t, err, "failed to answer the side question")
@@ -333,7 +333,7 @@ func TestAnswerFromRecordsTheRequestsUsage(t *testing.T) {
 	require.NoError(t, err)
 	before := sess.UsageByModel()
 
-	_, err = r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err = r.AnswerFrom(t.Context(), sess, PurposeBtw, "what is it?")
 
 	require.NoError(t, err)
 	after := sess.UsageByModel()
@@ -354,7 +354,7 @@ func TestAnswerFromAfterACompactionCarriesTheSummary(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	_, err := r.AnswerFrom(t.Context(), sess, "what is it?")
+	_, err := r.AnswerFrom(t.Context(), sess, PurposeBtw, "what is it?")
 
 	require.NoError(t, err)
 	texts := userTexts(<-requests)

@@ -20,7 +20,7 @@ func TestSideAnswerChargesTheTotal(t *testing.T) {
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 
 	for i := range 2 {
-		text, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+		text, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 
 		require.NoError(t, err)
 		assert.Equal(t, "priced answer", text)
@@ -42,7 +42,7 @@ func TestSideAnswerEndingAfterASessionSwitchRecordsNothing(t *testing.T) {
 	oldID := h.c.Status().SessionID
 	done := make(chan error, 1)
 	go func() {
-		_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+		_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 		done <- err
 	}()
 	wait(t, reached)
@@ -64,7 +64,7 @@ func TestSideAnswerIsInTheTotalNotTheMainsOwnCost(t *testing.T) {
 	h := newHarness(t, sb, Config{Model: priced})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 	h.turn(t, "price me")
-	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 	require.NoError(t, err)
 
 	assert.Equal(t, 2*pigruntimetest.PricedModelCost, h.c.Status().TotalCost)
@@ -84,7 +84,7 @@ func TestResumedSessionKeepsItsWholeUsage(t *testing.T) {
 	h := newHarness(t, sb, Config{Model: priced})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 	h.turn(t, "price me")
-	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 	require.NoError(t, err)
 	id, total := h.c.Status().SessionID, h.c.Usage()
 	require.Equal(t, 2*pigruntimetest.PricedModelCost, h.c.Status().TotalCost)
@@ -99,12 +99,27 @@ func TestResumedSessionKeepsItsWholeUsage(t *testing.T) {
 	assert.Equal(t, 2*pigruntimetest.PricedModelCost, fresh.c.Status().TotalCost)
 }
 
+func TestSideAnswerPurposesReachTheSplit(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	priced := sb.PricedModel(t)
+	h := newHarness(t, sb, Config{Model: priced})
+	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+	h.turn(t, "price me")
+	for _, purpose := range []string{pigruntime.PurposeClassifier, pigruntime.PurposeWeb, pigruntime.PurposeTitle, pigruntime.PurposeWeb} {
+		_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, purpose, "system", "prompt")
+		require.NoError(t, err)
+	}
+	cost := pigruntimetest.PricedModelCost
+
+	assert.Equal(t, Split{Classifier: cost, Web: 2 * cost, Other: cost}, h.c.Usage().Split, "the turn's own request is in none")
+}
+
 func TestNewSessionZeroesTheTotal(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	priced := sb.PricedModel(t)
 	h := newHarness(t, sb, Config{Model: priced})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 	require.NoError(t, err)
 	require.Positive(t, h.c.Status().TotalCost)
 
@@ -119,7 +134,7 @@ func TestUsageRowsSumToTheTotal(t *testing.T) {
 	h := newHarness(t, sb, Config{Model: priced})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 	h.turn(t, "price me")
-	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 	require.NoError(t, err)
 
 	got := h.c.Usage()
@@ -197,7 +212,7 @@ func TestUsageSortsRowsByCostThenModel(t *testing.T) {
 	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("free")})
 	free := fauxProvider + "/faux-1"
 	for _, model := range []string{free, otherModel, priced} {
-		_, err := h.c.SideAnswer(t.Context(), model, pigruntime.DefaultEffort, "system", "prompt")
+		_, err := h.c.SideAnswer(t.Context(), model, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 		require.NoError(t, err)
 	}
 
@@ -215,7 +230,7 @@ func TestNewSessionEmptiesTheUsage(t *testing.T) {
 	priced := sb.PricedModel(t)
 	h := newHarness(t, sb, Config{Model: priced})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, "system", "prompt")
+	_, err := h.c.SideAnswer(t.Context(), priced, pigruntime.DefaultEffort, pigruntime.PurposeWeb, "system", "prompt")
 	require.NoError(t, err)
 	require.NotEmpty(t, h.c.Usage().Models)
 

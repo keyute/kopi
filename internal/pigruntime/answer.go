@@ -64,14 +64,15 @@ func (e Effort) thinkingLevel() ai.ModelThinkingLevel {
 
 // Answer has model ("provider/id") reply once to prompt under system,
 // outside any session. What the request used is recorded in the log of
-// total's session, whose usage it belongs to; nil records nothing.
-func (r *Runtime) Answer(ctx context.Context, total *Session, model string, effort Effort, system, prompt string) (string, error) {
+// total's session, whose usage it belongs to, as made for purpose; nil records
+// nothing.
+func (r *Runtime) Answer(ctx context.Context, total *Session, model string, effort Effort, purpose, system, prompt string) (string, error) {
 	m, err := r.usableModel(ctx, model)
 	if err != nil {
 		return "", fmt.Errorf("failed to answer with model %q: %w", model, err)
 	}
 	opts := ai.StreamOptions{Thinking: effort.thinkingLevel().ReasoningOption()}
-	text, err := r.complete(ctx, total, m, plainContext(system, prompt), func(content []ai.AssistantContentBlock) string {
+	text, err := r.complete(ctx, total, m, plainContext(system, prompt), purpose, func(content []ai.AssistantContentBlock) string {
 		return ai.ContentText(content, "\n")
 	}, opts)
 	if err != nil {
@@ -87,9 +88,9 @@ func (r *Runtime) Answer(ctx context.Context, total *Session, model string, effo
 // after the session so far, and returns the reply's text. The prompt and the
 // reply are not added to the session's messages, a tool call in the reply is
 // ignored and never runs, and the session's turn, if one is running, is not
-// disturbed. What the request used is recorded in the session's log. A reply of
-// no text fails with ErrNoAnswer.
-func (r *Runtime) AnswerFrom(ctx context.Context, sess *Session, prompt string) (string, error) {
+// disturbed. What the request used is recorded in the session's log, as made
+// for purpose. A reply of no text fails with ErrNoAnswer.
+func (r *Runtime) AnswerFrom(ctx context.Context, sess *Session, purpose, prompt string) (string, error) {
 	// PiG writes the system message, which carries the prompt sections and the
 	// tool declarations, into the session's messages before each of its loop's
 	// requests, so they go out as of the last one: none before the first prompt,
@@ -113,7 +114,7 @@ func (r *Runtime) AnswerFrom(ctx context.Context, sess *Session, prompt string) 
 		DisableContinuation: true,
 		Transport:           ai.TransportSSE,
 	}
-	text, err := r.complete(ctx, sess, sess.inner.Model(), c, func(content []ai.AssistantContentBlock) string {
+	text, err := r.complete(ctx, sess, sess.inner.Model(), c, purpose, func(content []ai.AssistantContentBlock) string {
 		return ai.ContentText(content, "\n")
 	}, opts)
 	if err != nil {
@@ -133,14 +134,14 @@ func plainContext(system, prompt string) ai.Context {
 }
 
 // complete asks m once and returns the text join makes of its content. The
-// request's usage is recorded in total's log, also when it fails; nil records
-// nothing. Without text it fails with ErrNoAnswer.
-func (r *Runtime) complete(ctx context.Context, total *Session, m *ai.Model, c ai.Context, join func([]ai.AssistantContentBlock) string, opts ...ai.StreamOptions) (string, error) {
+// request's usage is recorded in total's log as made for purpose, also when it
+// fails; nil records nothing. Without text it fails with ErrNoAnswer.
+func (r *Runtime) complete(ctx context.Context, total *Session, m *ai.Model, c ai.Context, purpose string, join func([]ai.AssistantContentBlock) string, opts ...ai.StreamOptions) (string, error) {
 	msg := r.svcs.ModelRuntime().CompleteSimple(ctx, m, c, opts...)
 	if msg != nil && total != nil {
 		// The key PiG's accounting gives an assistant message, so the row merges
 		// with the session's own.
-		total.recordUsage("side", cmp.Or(msg.Provider, m.ProviderMeta.ProviderID), cmp.Or(msg.ResponseModel, msg.Model, m.ID), "", msg.Usage)
+		total.recordUsage("side", cmp.Or(msg.Provider, m.ProviderMeta.ProviderID), cmp.Or(msg.ResponseModel, msg.Model, m.ID), purpose, msg.Usage)
 	}
 	// PiG reports a failed request only on the message, never as a Go error.
 	if ctx.Err() != nil {

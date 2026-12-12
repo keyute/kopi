@@ -100,7 +100,11 @@ The whole word `ultrathink`, in any case, in a prompt to the main agent raises i
 
 ### /usage
 
-`/usage` opens a dialog with the context by part against the model's window, the [plan limits](providers.md#plan-limits) where Kopi reads them, and tokens, cost, cache use and time. Cost is an estimate from the listed price, not a subscription's bill, and covers the main session, subagents, workflow agents and Kopi's own model requests, and a resumed session keeps all of it.
+`/usage` opens a dialog with the context by part against the model's window, the [plan limits](providers.md#plan-limits) where Kopi reads them, and tokens, cost, cache use and time.
+
+Cost is each model's tokens at its listed price, not a subscription's bill. It covers the main session, subagents, workflow agents and Kopi's own model requests, and a resumed session keeps all of it. A `—` in place of a model's cost means Kopi knows no price for it; its tokens are counted but add nothing to the total. A provider's per-search fee for `WebSearch` is not counted.
+
+A second table splits the total by what the requests were for: main (the session's own requests), agents (subagents and workflow agents), classifier (the permission classifier), web (`WebFetch` and `WebSearch`), and other (the session title and `/btw`), each with its cost and share of the total. A part with no cost is left out, and so is the table when all the cost is the main session's.
 
 ### /copy
 
