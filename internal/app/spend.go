@@ -19,15 +19,16 @@ func (c *Controller) rootSession() *pigruntime.Session {
 }
 
 // SideAnswer has model reply once to prompt under system, outside any session;
-// its usage counts in the current session's total.
-func (c *Controller) SideAnswer(ctx context.Context, model string, effort pigruntime.Effort, system, prompt string) (string, error) {
-	return c.rt.Answer(ctx, c.rootSession(), model, effort, system, prompt)
+// its usage counts in the current session's total, as made for purpose, one of
+// the pigruntime.Purpose values.
+func (c *Controller) SideAnswer(ctx context.Context, model string, effort pigruntime.Effort, purpose, system, prompt string) (string, error) {
+	return c.rt.Answer(ctx, c.rootSession(), model, effort, purpose, system, prompt)
 }
 
 // sideSearch has model search the web for query under system, outside any
 // session; its usage counts in the current session's total.
 func (c *Controller) sideSearch(ctx context.Context, model, system, query string) (tool.SearchResult, error) {
-	return c.rt.Search(ctx, c.rootSession(), model, system, query)
+	return c.rt.Search(ctx, c.rootSession(), model, pigruntime.PurposeWeb, system, query)
 }
 
 // Usage returns what the current session has used, as Status.TotalCost sums it.
@@ -52,7 +53,7 @@ func (c *Controller) Usage() Usage {
 		rec := sess.Record()
 		u.Cache, u.Compactions, u.ModelTime, u.ToolTime = rec.Cache, rec.Compactions, rec.ModelTime, rec.ToolTime
 		used := sess.UsageByModel()
-		u.Tokens, u.Models = used.Tokens, used.Models
+		u.Tokens, u.Models, u.Split = used.Tokens, used.Models, used.Split
 	}
 	slices.SortFunc(u.Models, func(a, b ModelUsage) int {
 		return cmp.Or(cmp.Compare(b.Cost, a.Cost), cmp.Compare(a.Model, b.Model))

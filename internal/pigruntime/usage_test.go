@@ -123,18 +123,22 @@ func TestRecordedUsageCountsAndSurvivesAResume(t *testing.T) {
 	appendHistoryMessage(t, manager, assistantRecord("p1", "m1", "", 2, usageJSON(100, 10, 0, 0, 0.5, "")))
 
 	record, history := sess.Record(), sess.History()
-	sess.recordUsage("side", "p1", "m1", "", ai.Usage{Input: 3, Output: 1, Cost: ai.UsageCost{Total: 0.25}})
+	sess.recordUsage("side", "p1", "m1", PurposeClassifier, ai.Usage{Input: 3, Output: 1, Cost: ai.UsageCost{Total: 0.25}})
 	sess.recordUsage("side", "p2", "m2", "", ai.Usage{Input: 1, Output: 2, Cost: ai.UsageCost{Total: 0.125}})
 	sess.recordUsage("side", "p2", "m2", "", ai.Usage{})
+	sess.recordUsage("side", "p2", "m2", PurposeWeb, ai.Usage{Input: 1, Cost: ai.UsageCost{Total: 0.0625}})
+	sess.recordUsage("side", "p2", "m2", PurposeTitle, ai.Usage{Input: 1, Cost: ai.UsageCost{Total: 0.03125}})
+	sess.recordUsage("subagent", "p2", "m2", "compaction", ai.Usage{Input: 1, Cost: ai.UsageCost{Total: 0.5}})
 
 	check := func(t *testing.T, sess *Session) {
 		t.Helper()
 		got := sess.UsageByModel()
 		assert.ElementsMatch(t, []ModelUsage{
 			{Model: "p1/m1", Tokens: 114, Cost: 0.75},
-			{Model: "p2/m2", Tokens: 3, Cost: 0.125},
+			{Model: "p2/m2", Tokens: 6, Cost: 0.71875},
 		}, got.Models)
-		assert.Equal(t, Tokens{Input: 104, Output: 13}, got.Tokens)
+		assert.Equal(t, Split{Agents: 0.5, Classifier: 0.25, Web: 0.0625, Other: 0.15625}, got.Split, "an entry with no note is other")
+		assert.Equal(t, Tokens{Input: 107, Output: 13}, got.Tokens)
 		assert.Equal(t, 2, sess.LoggedMessages(), "usage is no message")
 		assert.Equal(t, record, sess.Record(), "usage is no part of the record")
 		assert.Equal(t, history, sess.History(), "usage is no part of the history")

@@ -135,8 +135,8 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 | `effort` | Reasoning level in use; absent when the model does not reason |
 | `tools` | Tool calls made (`12 tools`); absent until the first |
 | `tokens` | Context size (`22.1k tokens`); absent until known |
-| `cost` | The session's cost (`$0.42`); absent while zero |
-| `total` | Estimated cost of the whole session (`$1.87`): main, subagents, workflow agents, classifier, `WebFetch`, `WebSearch` and title requests; absent while zero |
+| `cost` | Cost of the open view's own requests, without its subagents or Kopi's own requests (`$0.42`); absent while zero |
+| `total` | Cost of the whole session (`$1.87`), as [`/usage`](usage.md#usage-1) totals it; absent while zero |
 | `limit_<window>` | Share of a subscription usage window used (`12%`), see [Plan limits](providers.md#plan-limits) |
 | `reset_<window>` | When that window resets (`14:30`, `Wed 09:00`) |
 | `cwd` | The workspace, home as `~` |
@@ -146,7 +146,7 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 | `ultracode` | `ultracode` while `Workflow` is callable; absent otherwise |
 | `changes` | Lines added and removed against `HEAD` in tracked files (`+12 -3`); absent with none, outside a repository and with no commit |
 
-- `model`, `effort`, `context`, `tokens`, `tools` and `cost` follow the open view; `total` is always the whole session. `cost` and `total` are list-price estimates, not what a subscription sign-in bills.
+- `model`, `effort`, `context`, `tokens`, `tools` and `cost` follow the open view; `total` is always the whole session. `cost` and `total` are list-price estimates, see [`/usage`](usage.md#usage-1).
 - `<window>` is `5h`, `wk`, `mo`, `mo_code`, `premium` or `chat`; [Plan limits](providers.md#plan-limits) lists which providers have which. These segments are not in the default layout, and naming one makes Kopi call the provider's usage endpoint.
 - `changes` makes Kopi run `git diff` in the workspace, unsandboxed and in any folder, trusted or not, when the workspace is in a repository at start. A clean or process filter from the repository's or your git config still runs on files `.gitattributes` assigns to it. Untracked files are not counted.
 

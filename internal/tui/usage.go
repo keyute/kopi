@@ -69,7 +69,7 @@ func (u *usageDialog) seen(m *model, msg tea.Msg) bool {
 	switch msg.(type) {
 	case event.SessionChanged:
 		return false
-	case event.TurnStart, event.ModeChanged, event.TurnEnd, event.ToolEnd, event.TasksChanged, event.LimitsChanged, event.ModelChanged, event.SessionNamed:
+	case event.TurnStart, event.ModeChanged, event.TurnEnd, event.ToolEnd, event.TasksChanged, event.LimitsChanged, event.ModelChanged, event.SessionNamed, event.SideQuestionEnded:
 		u.u, u.bodyWidth = m.c.Usage(), 0
 	}
 	return true
@@ -86,7 +86,7 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 }
 
 // usageBody is the dialog's rows for width: the bars, the context's categories,
-// the models and the facts, a group with no rows left out.
+// the models, the split of their cost and the facts, a group with no rows left out.
 func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
 	bars := usageBars(u)
 	facts := usageFacts(u, th, now)
@@ -113,7 +113,7 @@ func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
 		fact = append(fact, label(f.label)+f.value)
 	}
 	body := []string{""}
-	for _, group := range [][]string{bar, usageContext(u, width, th), usageModels(u, width, th), fact} {
+	for _, group := range [][]string{bar, usageContext(u, width, th), usageModels(u, width, th), usageSplit(u, width, th), fact} {
 		if len(group) == 0 {
 			continue
 		}
@@ -217,10 +217,54 @@ func usageModels(u app.Usage, width int, th theme) []string {
 		}
 		total += m.Tokens
 		totalCost += m.Cost
-		rows = append(rows, [3]string{name, compactCount(m.Tokens), fmt.Sprintf("$%.2f", m.Cost)})
+		price := dollars(m.Cost)
+		if m.Tokens > 0 && m.Cost == 0 {
+			price = "—"
+		}
+		rows = append(rows, [3]string{name, compactCount(m.Tokens), price})
 	}
-	rows = append(rows, [3]string{"Total (estimate)", compactCount(total), fmt.Sprintf("$%.2f", totalCost)})
+	rows = append(rows, [3]string{"Total cost", compactCount(total), dollars(totalCost)})
 	return usageColumns(rows, width, fg(th.text), th)
+}
+
+// dollars is cost as two decimals, or <$0.01 where that would show a cost as none.
+func dollars(cost float64) string {
+	if cost > 0 && cost < 0.005 {
+		return "<$0.01"
+	}
+	return fmt.Sprintf("$%.2f", cost)
+}
+
+// usageSplit is a row for each purpose the models' total cost went to, with its
+// share of it; nil when all of it is the main session's.
+func usageSplit(u app.Usage, width int, th theme) []string {
+	total := 0.0
+	for _, m := range u.Models {
+		total += m.Cost
+	}
+	s := u.Split
+	main := total - (s.Agents + s.Classifier + s.Web + s.Other)
+	if main <= 1e-9 {
+		main = 0
+	}
+	if total <= 0 || main == total {
+		return nil
+	}
+	var rows [][3]string
+	for _, p := range []struct {
+		name string
+		cost float64
+	}{{"Main", main}, {"Agents", s.Agents}, {"Classifier", s.Classifier}, {"Web", s.Web}, {"Other", s.Other}} {
+		if p.cost <= 0 {
+			continue
+		}
+		share := fmt.Sprintf("%.0f%%", p.cost*100/total)
+		if share == "0%" {
+			share = "<1%"
+		}
+		rows = append(rows, [3]string{p.name, dollars(p.cost), share})
+	}
+	return usageColumns(rows, width, fg(th.muted), th)
 }
 
 // usageColumns aligns rows of a name and two right-aligned figures, cutting the
@@ -228,7 +272,7 @@ func usageModels(u app.Usage, width int, th theme) []string {
 func usageColumns(rows [][3]string, width int, name lipgloss.Style, th theme) []string {
 	var w, a, b int
 	for _, r := range rows {
-		w, a, b = max(w, lipgloss.Width(r[0])), max(a, len(r[1])), max(b, len(r[2]))
+		w, a, b = max(w, lipgloss.Width(r[0])), max(a, lipgloss.Width(r[1])), max(b, lipgloss.Width(r[2]))
 	}
 	w = min(w, max(1, width-a-b-6))
 	out := make([]string, 0, len(rows))

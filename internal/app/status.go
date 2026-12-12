@@ -43,6 +43,7 @@ type Status struct {
 type (
 	Tokens     = pigruntime.Tokens
 	ModelUsage = pigruntime.ModelUsage
+	Split      = pigruntime.Split
 	Cache      = pigruntime.Cache
 )
 
@@ -63,7 +64,10 @@ type Usage struct {
 	// Models are by cost descending, then model; their costs sum to
 	// Status.TotalCost.
 	Models []ModelUsage
-	Cache  Cache // the main session's
+	// Split is the part of that cost that is not the main session's own
+	// requests, by what it was for.
+	Split Split
+	Cache Cache // the main session's
 	// ModelTime and ToolTime are what the main session's requests and tool runs
 	// took, over its whole log.
 	ModelTime, ToolTime time.Duration

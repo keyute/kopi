@@ -359,10 +359,10 @@ func run(cmd *cobra.Command, args []string, flags rootFlags) error {
 	// c resolves the session model, which the closures read when a call runs.
 	var c *app.Controller
 	answer := func(ctx context.Context, system, prompt string) (string, error) {
-		return c.SideAnswer(ctx, c.SmallModel(), pigruntime.DefaultEffort, system, prompt)
+		return c.SideAnswer(ctx, c.SmallModel(), pigruntime.DefaultEffort, pigruntime.PurposeWeb, system, prompt)
 	}
 	classify := func(ctx context.Context, effort pigruntime.Effort, system, prompt string) (string, error) {
-		return c.SideAnswer(ctx, cmp.Or(s.resolved.Config.Classifier.Model, c.Model()), effort, system, prompt)
+		return c.SideAnswer(ctx, cmp.Or(s.resolved.Config.Classifier.Model, c.Model()), effort, pigruntime.PurposeClassifier, system, prompt)
 	}
 	if err := s.buildTools(sb, planSB, answer, classify); err != nil {
 		return err
