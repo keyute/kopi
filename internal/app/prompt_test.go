@@ -227,7 +227,7 @@ func TestWorkflowAgentPreambleReplacesTheSubagentSentence(t *testing.T) {
 
 func TestOnlyTheMainSessionWithAUserShellIsToldToHandOverCommands(t *testing.T) {
 	const line = "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you."
-	const drawn = "A `mermaid` sequence diagram or ER diagram in a code block is drawn for the user as the diagram."
+	const drawn = "Only `sequenceDiagram` and `erDiagram` render in `mermaid` blocks; others show as code."
 	sb := pigruntimetest.NewSandbox(t)
 
 	with := newHarness(t, sb, Config{UserShell: tool.NewShell(sb.Workspace, nil), Agents: []subagent.Definition{agentDef("worker")}})
@@ -260,7 +260,7 @@ func TestPromptSentencesFollowWhatTheyAreAbout(t *testing.T) {
 	text := root([]tool.Tool{offered}, true, true)
 	assert.True(t, strings.HasSuffix(text, "\n"+retry+"\n"+
 		"If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.\n"+
-		"A `mermaid` sequence diagram or ER diagram in a code block is drawn for the user as the diagram."))
+		"Only `sequenceDiagram` and `erDiagram` render in `mermaid` blocks; others show as code."))
 
 	unattended := root([]tool.Tool{offered}, false, false)
 	assert.True(t, strings.HasSuffix(unattended, "\n"+retry))

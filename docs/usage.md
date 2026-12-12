@@ -140,7 +140,7 @@ A call that did not succeed says why on its `↳` line: `rejected` (you answered
 
 A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command that ran outside the [sandbox](sandbox.md#outside-the-sandbox) ends its row `· unsandboxed`.
 
-A closed `mermaid` sequence or ER diagram that fits is drawn as the diagram; other diagram types show as code. Footnotes are not supported.
+A `sequenceDiagram` or `erDiagram` in a closed `mermaid` fence renders if it fits. Other diagram types, including flowcharts, show as code. Footnotes are not supported.
 
 ## Menus and highlighting
 
