@@ -18,7 +18,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/creack/pty v1.1.24
 	github.com/elastic/go-seccomp-bpf v1.6.0
-	github.com/go-git/go-git/v5 v5.19.3
+	github.com/go-git/go-git/v5 v5.19.4
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/gofrs/flock v0.13.2
 	github.com/google/uuid v1.6.0
@@ -36,7 +36,7 @@ require (
 	go.uber.org/goleak v1.3.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/net v0.64.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	mvdan.cc/sh/v3 v3.15.0
 )
