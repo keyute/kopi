@@ -1019,6 +1019,22 @@ func TestBackspaceAtTheStartOfACollapsedCommandMakesItAPrompt(t *testing.T) {
 	assert.Equal(t, linesOf(pasteMaxLines+1), text)
 }
 
+func TestBackspaceAtTheStartOfACollapsedCommandKeepsTheBangOfTheText(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	tail := "\n" + linesOf(pasteMaxLines)
+	pasteText(m, "!!ls"+tail)
+	require.True(t, m.composer.bang)
+	require.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
+
+	press(m, home)
+	press(m, backspace)
+	m.syncInput(false)
+	text, _ := m.draft()
+
+	assert.False(t, m.composer.bang)
+	assert.Equal(t, " !ls"+tail, text)
+}
+
 func TestAFieldKeepsACollapsedBangPasteAsText(t *testing.T) {
 	m, _ := newTestModel(t, 40, 20)
 	f := newField(m.th, m.keys.newline, "")

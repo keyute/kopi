@@ -245,8 +245,12 @@ func (c *composer) update(msg tea.Msg) tea.Cmd {
 		switch {
 		case key.Matches(k, c.ta.KeyMap.DeleteCharacterBackward) && c.bang && c.ta.Line() == 0 && c.ta.Column() == 0:
 			c.bang = false
-			// The textarea may itself start with "!", which would be swallowed again.
-			if v := app.AsPrompt(c.ta.Value()); v != c.ta.Value() {
+			// A remaining "!" in the textarea or its opening block would be swallowed again.
+			v := app.AsPrompt(c.ta.Value())
+			if _, ok := c.openingBlock(); ok {
+				v = " " + v
+			}
+			if v != c.ta.Value() {
 				c.setDraft(v)
 				c.ta.MoveToBegin()
 			}
