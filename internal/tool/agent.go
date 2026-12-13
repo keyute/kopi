@@ -117,7 +117,7 @@ func NewAgent(defs []subagent.Definition, agents Agents) Tool {
 
 // launchTail ends the result of a launch with how the task's end arrives and
 // that the model does not redo the task meanwhile.
-const launchTail = " Its end is reported to you and starts a new turn if yours has ended: to wait for it, end your turn, and do not sleep or do its task yourself."
+const launchTail = " Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work."
 
 // launchResult matches a launch's result with or without launchTail, which a
 // session saved before it existed lacks.

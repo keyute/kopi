@@ -88,7 +88,7 @@ func TestWorkflowStarts(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, admitted)
-	assert.Equal(t, "Workflow t3 started. Its end is reported to you and starts a new turn if yours has ended: to wait for it, end your turn, and do not sleep or do its task yourself.", out.Text)
+	assert.Equal(t, "Workflow t3 started. Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work.", out.Text)
 	assert.Equal(t, [][2]string{{"audit", "return 1"}}, w.started)
 }
 
@@ -137,7 +137,7 @@ func TestWorkflowDisplay(t *testing.T) {
 
 	assert.Equal(t, "Workflow › audit", tool.Display.Title(json.RawMessage(`{"description":"audit","script":"s"}`)))
 	assert.Equal(t, "Workflow", tool.Display.Title(json.RawMessage(`{`)))
-	assert.Equal(t, "launched", tool.Display.Summary("Workflow t3 started. Its end is reported to you and starts a new turn if yours has ended: to wait for it, end your turn, and do not sleep or do its task yourself."))
+	assert.Equal(t, "launched", tool.Display.Summary("Workflow t3 started. Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work."))
 	assert.Equal(t, "launched", tool.Display.Summary("Workflow t3 started."))
 	assert.Empty(t, tool.Display.Summary("too many"))
 	assert.Nil(t, tool.Display.Done)
