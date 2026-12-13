@@ -838,7 +838,7 @@ func TestSubmitSendsExpandedTextAndImages(t *testing.T) {
 	assert.Empty(t, m.composer.blocks)
 }
 
-func TestSubmitSendsOnlyAVisibleCommandAsOne(t *testing.T) {
+func TestSubmitSendsADraftOpeningWithBangAsACommand(t *testing.T) {
 	long := "!" + linesOf(11)
 	for name, tc := range map[string]struct {
 		paste bool
@@ -851,7 +851,7 @@ func TestSubmitSendsOnlyAVisibleCommandAsOne(t *testing.T) {
 		"typed command":   {text: "!ls", want: "!ls", shell: true, box: "ls"},
 		"short paste":     {paste: true, text: "!ls", want: "!ls", shell: true, box: "ls"},
 		"spaced paste":    {paste: true, text: "! ls", want: "!ls", shell: true, box: "ls"},
-		"collapsed paste": {paste: true, text: long, want: " " + long},
+		"collapsed paste": {paste: true, text: long, want: long, shell: true, box: "[paste #1 +11 lines]"},
 		"plain prompt":    {text: "hello", want: "hello"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -874,15 +874,15 @@ func TestSubmitSendsOnlyAVisibleCommandAsOne(t *testing.T) {
 	}
 }
 
-func TestSendNowSendsACollapsedBangPasteAsAPrompt(t *testing.T) {
+func TestSendNowSendsACollapsedBangPasteAsACommand(t *testing.T) {
 	m, c := newTestModel(t, 40, 20)
 	pasteText(m, "!"+linesOf(11))
-	require.False(t, m.composer.bang)
+	require.True(t, m.composer.bang)
 	assert.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
 
 	press(m, ctrlEnter)
 
-	assert.Equal(t, []string{" !" + linesOf(11)}, c.sentNow)
+	assert.Equal(t, []string{"!" + linesOf(11)}, c.sentNow)
 }
 
 func TestBlankEnterDoesNothing(t *testing.T) {

@@ -132,13 +132,15 @@ func (c *composer) fieldStyle(th theme) {
 // without setSpans running since.
 func (c *composer) stale() bool { return c.bang != c.looksShell }
 
-// setSpans takes the draft's spans. A draft the spans say is a shell command
-// loses its "!" and the spaces after it to the prompt, the cursor staying on
-// the same rune. A swallowed command draws no spans.
+// setSpans takes the draft's spans. A draft the spans say is a shell command,
+// or that opens with a paste block whose text does, loses its "!" and the
+// spaces after it to the prompt, the cursor staying on the same rune. A
+// swallowed command draws no spans.
 func (c *composer) setSpans(spans []app.Span, th theme) {
+	_, blockBang := c.openingBlock()
 	if c.bang {
 		spans = nil
-	} else if len(spans) > 0 && spans[0].Kind == app.KindShell {
+	} else if blockBang || (len(spans) > 0 && spans[0].Kind == app.KindShell) {
 		c.swallow()
 		spans = nil
 	}
@@ -148,8 +150,35 @@ func (c *composer) setSpans(spans []app.Span, th theme) {
 	}
 }
 
-// swallow moves the "!" that opens the draft out of the textarea.
+// openingBlock is the marker the textarea opens with when it stands for a text
+// block whose text opens with "!".
+func (c *composer) openingBlock() (marker string, ok bool) {
+	loc := markerPattern.FindStringIndex(c.ta.Value())
+	if loc == nil || loc[0] != 0 {
+		return "", false
+	}
+	marker = c.ta.Value()[:loc[1]]
+	b, ok := c.blocks[marker]
+	if !ok || b.image != "" || !strings.HasPrefix(b.text, "!") {
+		return "", false
+	}
+	return marker, true
+}
+
+// swallow moves the "!" that opens the draft out of the textarea, or out of
+// the paste block the textarea opens with, which keeps the clipboard text in
+// source.
 func (c *composer) swallow() {
+	if mk, ok := c.openingBlock(); ok {
+		b := c.blocks[mk]
+		if b.source == "" {
+			b.source = b.text
+		}
+		b.text = strings.TrimLeft(b.text[1:], " ")
+		c.blocks[mk] = b
+		c.bang = true
+		return
+	}
 	lines := strings.Split(c.ta.Value(), "\n")
 	line, col := c.ta.Line(), c.ta.Column()
 	rest := strings.TrimLeft(lines[0][1:], " ")
@@ -398,7 +427,7 @@ func (c *composer) paste(text string) tea.Cmd {
 	if b, ok := c.blocks[last]; ok && ((b.source == "" && b.text == text) || (b.source != "" && b.source == text)) && c.markerBefore() == last {
 		before, after := c.cursorLine()
 		lines := strings.Split(c.ta.Value(), "\n")
-		lines[c.ta.Line()] = strings.TrimSuffix(before, last) + sanitizedText(text) + after
+		lines[c.ta.Line()] = strings.TrimSuffix(before, last) + sanitizedText(b.text) + after
 		want := strings.Join(lines, "\n")
 
 		// SetValue detaches the trial's content before editing: a shallow
@@ -408,7 +437,7 @@ func (c *composer) paste(text string) tea.Cmd {
 		p := point{c.ta.Line(), c.ta.Column()}
 		trial.selectRange(selection{anchor: p, head: p})
 		del := trial.repeat(tea.KeyPressMsg{Code: tea.KeyBackspace}, len([]rune(last)))
-		ins := trial.forward(tea.PasteMsg{Content: text})
+		ins := trial.forward(tea.PasteMsg{Content: b.text})
 		if trial.ta.Value() != want {
 			c.lastPaste = last
 			return nil
@@ -543,11 +572,8 @@ func (c *composer) setDraft(v string) {
 }
 
 // collapseDraft replaces the draft with one block holding want, the intended
-// text of the textarea; a command's "!" goes into the block, which is never one.
+// text of the textarea. A command draft stays one.
 func (c *composer) collapseDraft(want string) {
-	if c.bang {
-		want, c.bang = "!"+want, false
-	}
 	full, imgs := c.expand(want)
 	c.ta.SetValue(c.collapse(full, imgs))
 }
