@@ -844,6 +844,69 @@ func TestDuplicatePasteExpansionKeepsOtherOccurrence(t *testing.T) {
 	assert.NotContains(t, c.blocks, mk)
 }
 
+func TestDuplicatePasteOnlySwallowsTheOpeningBang(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	c := &m.composer
+	body := "cmd\n" + linesOf(10)
+	payload := "! " + body
+	typeText(m, "x")
+	pasteText(m, payload)
+	mk := c.lastPaste
+	require.NotEmpty(t, mk)
+	c.ta.InsertString(mk)
+	require.Equal(t, "x"+mk+mk, c.value())
+	require.False(t, c.bang)
+
+	c.update(home)
+	c.update(del)
+	m.syncInput(false)
+
+	require.True(t, c.bang)
+	text, _ := m.draft()
+	assert.Equal(t, "!"+body+payload, text)
+
+	press(m, backspace)
+	m.syncInput(false)
+
+	assert.False(t, c.bang)
+	text, _ = m.draft()
+	assert.Equal(t, body+payload, text)
+}
+
+func TestDuplicatePasteSwallowingAtCapacityPreservesTheDraft(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	c := &m.composer
+	c.pastes = 8 // The new marker needs one more digit than the original.
+	body := "cmd\n" + linesOf(10)
+	payload := "! " + body
+	typeText(m, "x")
+	pasteText(m, payload)
+	mk := c.lastPaste
+	c.ta.InsertString(mk)
+	c.insertImage("/synthetic/draft.png")
+	image := strings.TrimPrefix(c.value(), "x"+mk+mk)
+	require.Regexp(t, imageMarker, image)
+	c.update(home)
+	c.update(del)
+	c.ta.CharLimit = len(c.value())
+
+	m.syncInput(false)
+
+	require.True(t, c.bang)
+	assert.Equal(t, markerPattern.FindString(c.ta.Value()), c.ta.Value(), "the whole draft collapses")
+	text, imgs := m.draft()
+	assert.Equal(t, "!"+body+payload+image, text)
+	assert.Equal(t, []string{"/synthetic/draft.png"}, imgs)
+
+	press(m, backspace)
+	m.syncInput(false)
+
+	assert.False(t, c.bang)
+	text, imgs = m.draft()
+	assert.Equal(t, body+payload+image, text)
+	assert.Equal(t, []string{"/synthetic/draft.png"}, imgs)
+}
+
 func TestRestoreRegistersOnlyMarkersThatWereImages(t *testing.T) {
 	m, _ := newTestModel(t, 60, 30)
 	typeText(m, "see [image #999] ")

@@ -169,30 +169,60 @@ func (c *composer) openingBlock() (marker string, ok bool) {
 // the paste block the textarea opens with, which keeps the clipboard text in
 // source.
 func (c *composer) swallow() {
+	value := c.ta.Value()
+	line, col := c.ta.Line(), c.ta.Column()
+	c.bang = true
 	if mk, ok := c.openingBlock(); ok {
 		b := c.blocks[mk]
 		if b.source == "" {
 			b.source = b.text
 		}
 		b.text = strings.TrimLeft(b.text[1:], " ")
-		c.blocks[mk] = b
-		c.bang = true
-		return
+		tail := value[len(mk):]
+		if !strings.Contains(tail, mk) {
+			c.blocks[mk] = b
+			return
+		}
+		opening := c.collapse(b.text, b.images)
+		for strings.Contains(tail, opening) {
+			delete(c.blocks, opening)
+			opening = c.collapse(b.text, b.images)
+		}
+		c.blocks[opening] = b
+		if line == 0 {
+			if col == len(mk) && c.lastPaste == mk {
+				c.lastPaste = opening
+			}
+			if col >= len(mk) {
+				col += len(opening) - len(mk)
+			} else {
+				col = min(col, len(opening))
+			}
+		}
+		want := opening + tail
+		c.ta.SetValue(want)
+		if c.ta.Value() != want {
+			c.collapseDraft(want)
+			c.lastPaste = ""
+			if line == 0 && col == 0 {
+				c.ta.MoveToBegin()
+			}
+			return
+		}
+	} else {
+		lines := strings.Split(value, "\n")
+		rest := strings.TrimLeft(lines[0][1:], " ")
+		if line == 0 {
+			col = max(col-(len(lines[0])-len(rest)), 0)
+		}
+		lines[0] = rest
+		c.ta.SetValue(strings.Join(lines, "\n"))
 	}
-	lines := strings.Split(c.ta.Value(), "\n")
-	line, col := c.ta.Line(), c.ta.Column()
-	rest := strings.TrimLeft(lines[0][1:], " ")
-	if line == 0 {
-		col = max(col-(len(lines[0])-len(rest)), 0)
-	}
-	lines[0] = rest
-	c.ta.SetValue(strings.Join(lines, "\n"))
 	c.ta.MoveToBegin()
 	for c.ta.Line() < line {
 		c.ta.CursorDown()
 	}
 	c.ta.SetCursorColumn(col)
-	c.bang = true
 }
 
 // shade is the composer's shade: the command's while the draft is a shell command.
