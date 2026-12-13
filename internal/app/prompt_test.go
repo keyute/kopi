@@ -226,7 +226,7 @@ func TestWorkflowAgentPreambleReplacesTheSubagentSentence(t *testing.T) {
 }
 
 func TestOnlyTheMainSessionWithAUserShellIsToldToHandOverCommands(t *testing.T) {
-	const line = "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you."
+	const line = "If a command you need `is denied by rule` or `was denied by the approval classifier`, or only the user can run it, give them `! command` in a code block; its output is sent to you."
 	const drawn = "Only `sequenceDiagram` and `erDiagram` render in `mermaid` blocks; others show as code."
 	sb := pigruntimetest.NewSandbox(t)
 
@@ -259,7 +259,7 @@ func TestPromptSentencesFollowWhatTheyAreAbout(t *testing.T) {
 
 	text := root([]tool.Tool{offered}, true, true)
 	assert.True(t, strings.HasSuffix(text, "\n"+retry+"\n"+
-		"If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.\n"+
+		"If a command you need `is denied by rule` or `was denied by the approval classifier`, or only the user can run it, give them `! command` in a code block; its output is sent to you.\n"+
 		"Only `sequenceDiagram` and `erDiagram` render in `mermaid` blocks; others show as code."))
 
 	unattended := root([]tool.Tool{offered}, false, false)

@@ -92,7 +92,7 @@ func buildPrompt(workspace string, tools []tool.Tool, groups []instruction.Group
 		lines = append(lines, "If the OS sandbox blocks a command, retry it with `unsandboxed` before handing it to the user.")
 	}
 	if opts.userShell {
-		lines = append(lines, "If a command will not work when you run it, give the user `! command` in a code block; its output is sent to you.")
+		lines = append(lines, "If a command you need `is denied by rule` or `was denied by the approval classifier`, or only the user can run it, give them `! command` in a code block; its output is sent to you.")
 	}
 	if opts.screen {
 		lines = append(lines, "Only `sequenceDiagram` and `erDiagram` render in `mermaid` blocks; others show as code.")
