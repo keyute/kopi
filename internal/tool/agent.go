@@ -132,7 +132,7 @@ func launchSummary(output string) string {
 
 // agentDescription lists the subagents in the order given.
 func agentDescription(defs []subagent.Definition) string {
-	desc := "A subagent is another agent with its own context, instructions and tools; it sees only the prompt it is given. " +
+	desc := "A subagent is another agent with its own context, instructions and tools. " +
 		"A call returns at once with a task id while the subagent runs in the background; its end is reported to you with its final message. " +
 		"TaskStop stops it, and SendMessage sends it a further message."
 	if len(defs) == 0 {

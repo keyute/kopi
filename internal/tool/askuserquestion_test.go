@@ -27,7 +27,7 @@ func TestAskUserQuestionDescribesItself(t *testing.T) {
 
 	assert.Equal(t, "AskUserQuestion", tool.Name)
 	assert.Equal(t, "AskUserQuestion", tool.Label)
-	assert.Equal(t, "Asks the user one to four questions and waits for the answers. Each question offers two to four options, and the user can always type an answer of their own instead, so an option labelled \"Other\" is refused. The user may add a note to an option they choose, or dismiss the questions without answering; the result says which.", tool.Description)
+	assert.Equal(t, "Asks the user one to four questions and waits for the answers. Each question offers two to four options, and the user can always type an answer of their own instead, so an option labelled \"Other\" is refused.", tool.Description)
 	assert.Equal(t, []string{"questions"}, tool.Parameters["required"])
 	assert.Equal(t, false, tool.Parameters["additionalProperties"])
 	assert.Equal(t, policy.Read, tool.Capability)

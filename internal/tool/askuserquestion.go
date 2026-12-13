@@ -51,8 +51,7 @@ func NewAskUserQuestion(ask Ask) Tool {
 		Name:  "AskUserQuestion",
 		Label: "AskUserQuestion",
 		Description: "Asks the user one to four questions and waits for the answers. " +
-			"Each question offers two to four options, and the user can always type an answer of their own instead, so an option labelled \"Other\" is refused. " +
-			"The user may add a note to an option they choose, or dismiss the questions without answering; the result says which.",
+			"Each question offers two to four options, and the user can always type an answer of their own instead, so an option labelled \"Other\" is refused.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

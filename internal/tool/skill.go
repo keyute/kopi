@@ -53,7 +53,7 @@ func NewSkill(skills []skill.Skill, home string) Tool {
 				},
 				"file": map[string]any{
 					"type":        "string",
-					"description": "Path of a file of the skill, relative to the skill's directory. Omit it to get the skill's instructions.",
+					"description": "Path of a file of the skill, relative to the skill's directory.",
 				},
 				"offset": map[string]any{
 					"type":        "integer",

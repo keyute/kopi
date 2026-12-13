@@ -47,7 +47,7 @@ func TestAgentDescribesItself(t *testing.T) {
 
 	assert.Equal(t, "Agent", tool.Name)
 	assert.Equal(t, "Agent", tool.Label)
-	assert.Equal(t, "A subagent is another agent with its own context, instructions and tools; it sees only the prompt it is given. "+
+	assert.Equal(t, "A subagent is another agent with its own context, instructions and tools. "+
 		"A call returns at once with a task id while the subagent runs in the background; its end is reported to you with its final message. "+
 		"TaskStop stops it, and SendMessage sends it a further message. Subagents:\n"+
 		"explore: Finds things.\nreview: Reviews a change.", tool.Description)

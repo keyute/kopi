@@ -33,7 +33,7 @@ func TestBashDescribesItself(t *testing.T) {
 	assert.False(t, tool.Sandboxed)
 	assert.False(t, tool.PlanSandboxed)
 	assert.NotContains(t, tool.Description, "sandbox")
-	for _, s := range []string{"the file its output is saved to", "TaskStop"} {
+	for _, s := range []string{"keeps running as a background task, which TaskStop stops."} {
 		assert.Contains(t, tool.Description, s)
 	}
 	assert.NotContains(t, tool.Description, "run_in_background")

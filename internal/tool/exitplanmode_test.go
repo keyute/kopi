@@ -43,7 +43,7 @@ func TestExitPlanModeDescribesItself(t *testing.T) {
 	tool := NewExitPlanMode(nil, nil)
 
 	assert.Equal(t, "ExitPlanMode", tool.Name)
-	assert.Equal(t, "Puts the plan in the session's plan file before the user and waits for their answer. It takes no arguments: it reads the plan from that file, which the plan-mode message names. The user approves it, which switches the session to execute mode, asks for changes with feedback, or dismisses it; the result says which, and whether the user edited the file. It works only in plan mode.", tool.Description)
+	assert.Equal(t, "Puts the plan in the session's plan file before the user and waits for their answer. It takes no arguments: it reads the plan from that file, which the plan-mode message names. The user approves it, which switches the session to execute mode, asks for changes with feedback, or dismisses it. It works only in plan mode.", tool.Description)
 	assert.Equal(t, map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, tool.Parameters)
 	assert.Equal(t, policy.Read, tool.Capability)
 	assert.True(t, tool.Exclusive)

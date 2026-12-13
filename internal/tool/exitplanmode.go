@@ -39,7 +39,7 @@ func NewExitPlanMode(plans *Plans, review ReviewPlan) Tool {
 		Label: "ExitPlanMode",
 		Description: "Puts the plan in the session's plan file before the user and waits for their answer. " +
 			"It takes no arguments: it reads the plan from that file, which the plan-mode message names. " +
-			"The user approves it, which switches the session to execute mode, asks for changes with feedback, or dismisses it; the result says which, and whether the user edited the file. " +
+			"The user approves it, which switches the session to execute mode, asks for changes with feedback, or dismisses it. " +
 			"It works only in plan mode.",
 		Parameters: map[string]any{
 			"type":                 "object",

@@ -106,7 +106,7 @@ func NewStructuredOutput(schema map[string]any, record func(json.RawMessage)) To
 	return Tool{
 		Name:        "StructuredOutput",
 		Label:       "StructuredOutput",
-		Description: "Returns your result: the arguments of your last call are returned as the result of your task, in place of your final message.",
+		Description: "The arguments of your last call are returned as the result of your task, in place of your final message.",
 		Parameters:  schema,
 		Capability:  policy.Read,
 		Exclusive:   true,
