@@ -168,7 +168,7 @@ func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model
 	}
 	m := &model{
 		ctx: ctx, c: c, bridge: b, version: opts.Version,
-		th: th, themes: opts.Themes, keys: km, composer: newComposer(th, km.newline), spinner: newSpinner(th),
+		th: th, themes: opts.Themes, keys: km, composer: newComposer(th, km.newline), spinner: newSpinner(),
 		layout:     newStatusLayout(opts.StatusLine),
 		commandOut: map[string]string{},
 		clip:       systemClipboard{},
@@ -263,7 +263,6 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			m.th = th
 			m.ptr.clearSelection()
 			m.composer.style(m.th)
-			m.spinner.Style = fg(m.th.accent)
 			m.relayout()
 		}
 	case eventsMsg:
@@ -931,7 +930,7 @@ func (m *model) place() {
 	rows = append(rows, m.pending...)
 	if shown {
 		m.geo.working = len(rows)
-		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.width, m.th)})...)
+		rows = append(rows, plain([]string{workingRow(time.Now(), working, m.width, m.th)})...)
 		if spacer {
 			rows = append(rows, blank())
 		}

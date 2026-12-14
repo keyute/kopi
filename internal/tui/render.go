@@ -179,6 +179,7 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 	case transcript.Command:
 		return commandRows(b.UserCommand, commandOptions{
 			Lines:    transcriptCommandLines,
+			Now:      now,
 			Expanded: len(f.expanded) > 0 && f.expanded[0],
 			Hit:      hit{kind: hitOutput, id: b.Key()},
 		}, width, th)
@@ -236,7 +237,7 @@ const (
 func (t tone) styles(th theme) (bullet, under lipgloss.Style) {
 	switch t {
 	case toneRunning:
-		return fg(th.muted), fg(th.dim)
+		return fg(th.muted), fg(th.muted)
 	case toneOK:
 		return fg(th.success), fg(th.dim)
 	case toneRefused:
@@ -269,25 +270,11 @@ func taskTone(s tool.TaskStatus) tone {
 	return toneFailed
 }
 
-// callStyles are the colours of a call's bullet and of its line, which is muted
-// while the call runs.
-func callStyles(c transcript.Call, th theme) (bullet, line lipgloss.Style) {
-	bullet, line = callTone(c.State).styles(th)
-	if c.State == transcript.Running {
-		line = fg(th.muted)
-	}
-	return bullet, line
-}
-
 func renderRow(c transcript.Call, f blockFolds, bg string, now time.Time, width int, th theme) *outline {
-	bullet, lineStyle := callStyles(c, th)
+	bullet, lineStyle := callTone(c.State).styles(th)
 	text, h := callLine(c, bg, now)
 	o := &outline{width: width}
-	glyph := "• "
-	if showsRunning(c, now) {
-		glyph = spinnerFrame(now) + " "
-	}
-	o.title(glyph, bullet, c.Title, fg(th.text), h)
+	o.title(marker("•", showsRunning(c, now), now)+" ", bullet, c.Title, fg(th.text), h)
 	if text != "" {
 		o.under("↳", text, lineStyle, h)
 	}
@@ -320,12 +307,8 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, wid
 		if line != "" {
 			label += " · " + line
 		}
-		_, style := callStyles(c, th)
-		marker := "↳"
-		if showsRunning(c, now) {
-			marker = spinnerFrame(now)
-		}
-		o.under(marker, label, style, h)
+		_, style := callTone(c.State).styles(th)
+		o.under(marker("↳", showsRunning(c, now), now), label, style, h)
 		o.body(body(c, f.expanded[i], now, o.bodyWidth(), th))
 	}
 	return o.rows
@@ -340,10 +323,18 @@ func showsRunning(c transcript.Call, now time.Time) bool {
 	return c.State == transcript.Running && c.Waiting == policy.NotWaiting && !c.Began.IsZero() && now.Sub(c.Began) >= hintDelay
 }
 
-// spinnerFrame is the frame of the working spinner that now falls on.
+// spinnerFrame is the frame every spinner on screen shows at now.
 func spinnerFrame(now time.Time) string {
 	sp := spinner.MiniDot
 	return sp.Frames[int(now.UnixNano()/int64(sp.FPS))%len(sp.Frames)]
+}
+
+// marker is a row's one-column marker: idle, or the spinner's frame while spinning.
+func marker(idle string, spinning bool, now time.Time) string {
+	if spinning {
+		return spinnerFrame(now)
+	}
+	return idle
 }
 
 // callLine is what shows under a row's title, or after a member's title, and
@@ -606,6 +597,8 @@ type commandOptions struct {
 	Lines    int
 	Expanded bool
 	Unread   bool
+	// Now is the instant the spinner's frame is drawn for.
+	Now time.Time
 	// Elapsed is the time a running command has run so far.
 	Elapsed time.Duration
 	// BackgroundKey and StopKey name the keys of the running hints; empty omits one.
@@ -627,12 +620,8 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 		h = o.Hit
 	}
 	text, style, exit := commandHint(c, o, th)
-	marker := "↳"
-	if c.State == event.CommandRunning {
-		marker = spinnerFrame(time.Now())
-	}
 	first := len(out.rows)
-	out.under(marker, text, style, h)
+	out.under(marker("↳", c.State == event.CommandRunning, o.Now), text, style, h)
 	if exit != nil {
 		// The exit text leads the hint, so it sits on the first row unless the width cuts it.
 		out.rows[first].text = lipgloss.StyleRanges(out.rows[first].text, lipgloss.NewRange(out.col, out.col+lipgloss.Width(c.Exit), *exit))
@@ -664,9 +653,10 @@ func commandHint(c event.UserCommand, o commandOptions, th theme) (text string, 
 		unread = " · unread"
 	}
 	_, running := toneRunning.styles(th)
+	dim := fg(th.dim)
 	switch c.State {
 	case event.CommandQueued:
-		return "queued", running, nil
+		return "queued", dim, nil
 	case event.CommandRunning:
 		text := "running" + since(" ", o.Elapsed)
 		if o.BackgroundKey != "" {
@@ -688,7 +678,7 @@ func commandHint(c event.UserCommand, o commandOptions, th theme) (text string, 
 		_, stopped := toneRefused.styles(th)
 		return "stopped" + since(" after ", c.Elapsed) + unread, stopped, nil
 	}
-	return "moved to background" + since(" after ", c.Elapsed), running, nil
+	return "moved to background" + since(" after ", c.Elapsed), dim, nil
 }
 
 // formatDuration renders d as "41s", "1m 12s" or "1h 2m".

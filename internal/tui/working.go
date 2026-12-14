@@ -16,14 +16,14 @@ const hintDelay = 2 * time.Second
 
 // newSpinner uses MiniDot, whose frames are one column wide, so the text
 // after it starts two in.
-func newSpinner(th theme) spinner.Model {
-	return spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(fg(th.accent)))
+func newSpinner() spinner.Model {
+	return spinner.New(spinner.WithSpinner(spinner.MiniDot))
 }
 
 // workingRow is the row above the composer while a turn runs, its text cut to
 // width.
-func workingRow(sp *spinner.Model, text string, width int, th theme) string {
-	return sp.View() + " " + fg(th.muted).Render(cut(text, width-2))
+func workingRow(now time.Time, text string, width int, th theme) string {
+	return fg(th.accent).Render(spinnerFrame(now)) + " " + fg(th.muted).Render(cut(text, width-2))
 }
 
 // workingText is the working row's text, false when it is not shown. A

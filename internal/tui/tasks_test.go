@@ -349,7 +349,7 @@ func TestTasksOpensMidTurn(t *testing.T) {
 		submitText(m, "/tasks")
 
 		assert.Equal(t, "  Background tasks", dialogRows(t, m)[1])
-		assert.Contains(t, screen(m), "⠋ Working… 0s")
+		assert.Contains(t, screen(m), spin("Working… 0s"))
 	})
 }
 

@@ -155,7 +155,7 @@ func TestToneStylesBulletAndLine(t *testing.T) {
 		tone         tone
 		bullet, line lipgloss.Style
 	}{
-		"running": {toneRunning, fg(th.muted), fg(th.dim)},
+		"running": {toneRunning, fg(th.muted), fg(th.muted)},
 		"ok":      {toneOK, fg(th.success), fg(th.dim)},
 		"refused": {toneRefused, fg(th.warning), fg(th.warning)},
 		"failed":  {toneFailed, fg(th.error), fg(th.error)},
@@ -949,7 +949,8 @@ func TestShadedBoxStylesSpansOnWrappedRows(t *testing.T) {
 
 func TestCommandHint(t *testing.T) {
 	th := mocha()
-	dim, success, errc, warn := fg(th.dim), fg(th.success), fg(th.error), fg(th.warning)
+	dim, muted, success, errc, warn := fg(th.dim), fg(th.muted), fg(th.success), fg(th.error), fg(th.warning)
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name string
 		c    event.UserCommand
@@ -970,20 +971,18 @@ func TestCommandHint(t *testing.T) {
 		{"moved under a second", event.UserCommand{State: event.CommandMoved}, commandOptions{}, "moved to background"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				got := commandHintRows(tc.c, tc.o, th)
-				require.Len(t, got, 1)
-				marker := "↳"
-				if tc.c.State == event.CommandRunning {
-					marker = spinnerFrame(time.Now())
-				}
-				assert.Equal(t, "  "+marker+" "+tc.want, ansi.Strip(got[0]))
-			})
+			tc.o.Now = now
+			got := commandHintRows(tc.c, tc.o, th)
+			require.Len(t, got, 1)
+			assert.Equal(t, "  "+marker("↳", tc.c.State == event.CommandRunning, now)+" "+tc.want, ansi.Strip(got[0]))
 		})
 	}
 
 	t.Run("colours", func(t *testing.T) {
-		hint := func(c event.UserCommand, o commandOptions) string { return commandHintRows(c, o, th)[0] }
+		hint := func(c event.UserCommand, o commandOptions) string {
+			o.Now = now
+			return commandHintRows(c, o, th)[0]
+		}
 		exited := hint(event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 12 * time.Second}, commandOptions{Unread: true})
 		assert.Contains(t, exited, success.Render("exit 0"))
 		assert.Contains(t, exited, dim.Render(" · 12s · unread"))
@@ -996,7 +995,7 @@ func TestCommandHint(t *testing.T) {
 
 		assert.Contains(t, hint(event.UserCommand{State: event.CommandQueued}, commandOptions{}), dim.Render("queued"))
 		assert.Contains(t, hint(event.UserCommand{State: event.CommandMoved, Elapsed: 12 * time.Second}, commandOptions{}), dim.Render("moved to background after 12s"))
-		assert.Contains(t, hint(event.UserCommand{State: event.CommandRunning}, commandOptions{StopKey: "esc"}), dim.Render("running · esc to stop"))
+		assert.Contains(t, hint(event.UserCommand{State: event.CommandRunning}, commandOptions{StopKey: "esc"}), muted.Render("running · esc to stop"))
 	})
 }
 

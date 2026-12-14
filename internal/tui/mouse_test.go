@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
@@ -513,7 +514,7 @@ func TestRowSelectionClearsWhenTheWorkingRowTakesItsPlace(t *testing.T) {
 	send(m, event.TurnStart{Prompt: "go"})
 
 	require.Len(t, m.below, n, "the busy rows are paid for by queue rows")
-	require.True(t, strings.HasPrefix(screen(m)[y], "⠋ Working"))
+	require.True(t, strings.HasPrefix(afterFrame(screen(m)[y]), "Working"))
 	assert.True(t, m.ptr.sel.empty())
 }
 
@@ -532,16 +533,19 @@ func TestRowSelectionSurvivesSpinnerTicks(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m, c := newTestModel(t, 60, 30)
-			setup(t, m, c)
-			reversed := reversedRows(m)
-			require.NotEmpty(t, reversed)
-			working := screen(m)[m.geo.transcript+len(m.pending)+1]
+			synctest.Test(t, func(t *testing.T) {
+				m, c := newTestModel(t, 60, 30)
+				setup(t, m, c)
+				reversed := reversedRows(m)
+				require.NotEmpty(t, reversed)
+				working := screen(m)[m.geo.transcript+len(m.pending)+1]
 
-			m.Update(m.spinner.Tick())
+				time.Sleep(spinner.MiniDot.FPS)
+				m.Update(m.spinner.Tick())
 
-			require.NotEqual(t, working, screen(m)[m.geo.transcript+len(m.pending)+1], "the spinner moved")
-			assert.Equal(t, reversed, reversedRows(m))
+				require.NotEqual(t, working, screen(m)[m.geo.transcript+len(m.pending)+1], "the spinner moved")
+				assert.Equal(t, reversed, reversedRows(m))
+			})
 		})
 	}
 }

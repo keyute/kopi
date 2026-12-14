@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestTurnUsesPickedVerbOnWorkingRowAndTurnLine(t *testing.T) {
 	m.pickVerb = func() verb { return brewing }
 
 	send(m, event.TurnStart{Prompt: "go"})
-	assert.Contains(t, screen(m), "⠋ Brewing… 0s")
+	assert.Contains(t, strings.Join(screen(m), "\n"), " Brewing… 0s")
 
 	send(m, event.TurnEnd{Elapsed: 41 * time.Second})
 	assert.Equal(t, []string{"", "", "❯ go", "", "", "κ Brewed for 41s"}, body(m))

@@ -166,12 +166,13 @@ func (c *pendingCache) command(cmd event.UserCommand) event.UserCommand {
 }
 
 func (c *pendingCache) options(cmd event.UserCommand, km *keyMap) commandOptions {
-	o := commandOptions{Lines: c.lines}
+	now := time.Now()
+	o := commandOptions{Lines: c.lines, Now: now}
 	switch cmd.State {
 	case event.CommandExited, event.CommandStopped:
 		o.Unread = true
 	case event.CommandRunning:
-		o.Elapsed = time.Since(cmd.Started)
+		o.Elapsed = now.Sub(cmd.Started)
 		if o.Elapsed >= hintDelay {
 			if ks := km.background.Keys(); len(ks) > 0 && c.backgroundable {
 				o.BackgroundKey = ks[0]

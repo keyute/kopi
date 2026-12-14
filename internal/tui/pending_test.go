@@ -32,7 +32,7 @@ func TestPendingAreaSitsAboveWorkingRow(t *testing.T) {
 	send(m, event.QueueChanged{Pending: []event.Queued{{Text: "a"}, {Text: "b"}}})
 
 	s, w := screen(m), workingIndex(m)
-	require.Equal(t, "⠋ Working… 0s", s[w])
+	require.Equal(t, "Working… 0s", afterFrame(s[w]))
 	assert.Equal(t, []string{
 		"",
 		"", "❯ a", "", "  b", "",
@@ -334,8 +334,8 @@ func TestPendingRunningCommandShowsClockTailAndStopKey(t *testing.T) {
 		s := strings.Join(pendingText(m), "\n")
 		assert.Contains(t, s, "  "+first+" running\n")
 		assert.Contains(t, s, "… 3 earlier lines\n      line 3\n      line 4\n      line 5\n      line 6\n      line 7")
-		dim := fg(m.th.dim)
-		assert.Equal(t, dim.Render("  "+first+" ")+dim.Render("running"), m.pending[4].text)
+		muted := fg(m.th.muted)
+		assert.Equal(t, muted.Render("  "+first+" ")+muted.Render("running"), m.pending[4].text)
 		assert.True(t, strings.HasPrefix(m.pending[1].text, commandShade(m.th).Foreground(m.th.error).Render("! ")))
 
 		time.Sleep(spinner.MiniDot.FPS)

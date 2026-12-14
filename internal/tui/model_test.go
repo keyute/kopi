@@ -919,7 +919,7 @@ func TestEnterWhileBusyQueuesAndClears(t *testing.T) {
 	assert.Equal(t, []string{"more"}, c.submitted)
 	assert.Empty(t, m.composer.value())
 	s := screen(m)
-	assert.Equal(t, "⠋ Working… 0s", s[len(s)-6], "no hint on the working row")
+	assert.Equal(t, "Working… 0s", afterFrame(s[len(s)-6]), "no hint on the working row")
 }
 
 func TestWorkingRowOnShortScreen(t *testing.T) {
@@ -1794,12 +1794,12 @@ func TestWorkingRowWaitsDuringApproval(t *testing.T) {
 		m, _ := newTestModel(t, 60, 30)
 		ask := editApproval()
 		send(m, event.TurnStart{}, ask)
-		assert.Contains(t, screen(m), "⠋ Waiting for you…")
-		assert.NotContains(t, screen(m), "⠋ Working… 0s")
+		assert.Contains(t, screen(m), spin("Waiting for you…"))
+		assert.NotContains(t, screen(m), spin("Working… 0s"))
 
 		send(m, event.ApprovalEnded{Token: ask.Token})
-		assert.Contains(t, screen(m), "⠋ Working… 0s")
-		assert.NotContains(t, screen(m), "⠋ Waiting for you…")
+		assert.Contains(t, screen(m), spin("Working… 0s"))
+		assert.NotContains(t, screen(m), spin("Waiting for you…"))
 	})
 }
 
