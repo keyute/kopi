@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -201,8 +202,10 @@ func (o *outline) title(glyph string, gs lipgloss.Style, text string, ts lipglos
 	o.col = lipgloss.Width(glyph)
 }
 
-func (o *outline) under(text string, style lipgloss.Style, h hit) {
-	o.rows = append(o.rows, hitRows(h, underLines(text, style, o.width))...)
+// under draws a line below the text above, led by marker, which is one column
+// wide: ↳, or a spinner frame while the call shows as running.
+func (o *outline) under(marker, text string, style lipgloss.Style, h hit) {
+	o.rows = append(o.rows, hitRows(h, underLines(marker, text, style, o.width))...)
 	o.col = step + lipgloss.Width("↳ ")
 }
 
@@ -280,9 +283,13 @@ func renderRow(c transcript.Call, f blockFolds, bg string, now time.Time, width 
 	bullet, lineStyle := callStyles(c, th)
 	text, h := callLine(c, bg, now)
 	o := &outline{width: width}
-	o.title("• ", bullet, c.Title, fg(th.text), h)
+	glyph := "• "
+	if showsRunning(c, now) {
+		glyph = spinnerFrame(now) + " "
+	}
+	o.title(glyph, bullet, c.Title, fg(th.text), h)
 	if text != "" {
-		o.under(text, lineStyle, h)
+		o.under("↳", text, lineStyle, h)
 	}
 	o.body(callBody(c, f.expanded[0], now, o.bodyWidth(), th))
 	return o
@@ -296,7 +303,14 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, wid
 	text := fg(th.text)
 	switch {
 	case !g.Sealed:
-		o.title("• ", fg(th.success), g.Sentence(), text, hit{})
+		bullet, glyph := fg(th.success), "• "
+		if slices.ContainsFunc(g.Calls, func(c transcript.Call) bool { return c.State == transcript.Running }) {
+			bullet = fg(th.muted)
+			if slices.ContainsFunc(g.Calls, func(c transcript.Call) bool { return showsRunning(c, now) }) {
+				glyph = spinnerFrame(now) + " "
+			}
+		}
+		o.title(glyph, bullet, g.Sentence(), text, hit{})
 	case f.open:
 		o.title("▾ ", text, g.Sentence(), text, hit{kind: hitHandle, id: g.Key()})
 	default:
@@ -310,7 +324,11 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, wid
 			label += " · " + line
 		}
 		_, style := callStyles(c, th)
-		o.under(label, style, h)
+		marker := "↳"
+		if showsRunning(c, now) {
+			marker = spinnerFrame(now)
+		}
+		o.under(marker, label, style, h)
 		o.body(body(c, f.expanded[i], now, o.bodyWidth(), th))
 	}
 	return o.rows
@@ -318,6 +336,18 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, wid
 
 // liveRows is how many rows of a call's output show before it is opened.
 const liveRows = 5
+
+// showsRunning reports that a call shows its running text, which its marker
+// is a spinner frame for.
+func showsRunning(c transcript.Call, now time.Time) bool {
+	return c.State == transcript.Running && c.Waiting == policy.NotWaiting && !c.Began.IsZero() && now.Sub(c.Began) >= hintDelay
+}
+
+// spinnerFrame is the frame of the working spinner that now falls on.
+func spinnerFrame(now time.Time) string {
+	sp := spinner.MiniDot
+	return sp.Frames[int(now.UnixNano()/int64(sp.FPS))%len(sp.Frames)]
+}
 
 // callLine is what shows under a row's title, or after a member's title, and
 // the click it takes. A running call shows nothing until it has run or waited
@@ -335,7 +365,7 @@ func callLine(c transcript.Call, bg string, now time.Time) (string, hit) {
 			}
 			return "waiting for approval", hit{}
 		}
-		if !c.Began.IsZero() && now.Sub(c.Began) >= hintDelay {
+		if showsRunning(c, now) {
 			text := "running " + formatDuration(now.Sub(c.Began))
 			if c.Backgroundable && bg != "" {
 				text += " · " + bg + " to background"
@@ -454,10 +484,10 @@ func failedHit(c transcript.Call) hit {
 	return commandHit(c)
 }
 
-// underLines is the line below a row: its arrow sits step in, and wrapped text
+// underLines is the line below a row: its marker sits step in, and wrapped text
 // hangs under the text.
-func underLines(text string, style lipgloss.Style, width int) []line {
-	return hangLines(strings.Repeat(" ", step)+"↳ ", style, text, style, width)
+func underLines(marker, text string, style lipgloss.Style, width int) []line {
+	return hangLines(strings.Repeat(" ", step)+marker+" ", style, text, style, width)
 }
 
 // opened is what a successful call opens to, drawn flush left: its command when
@@ -560,7 +590,7 @@ func renderTask(t transcript.Task, expanded bool, width int, th theme) []line {
 		parts = append(parts, t.Reason)
 	}
 	if len(parts) > 0 {
-		o.under(strings.Join(parts, " · "), lineStyle, h)
+		o.under("↳", strings.Join(parts, " · "), lineStyle, h)
 	}
 	if expanded {
 		o.body(bodyLines(result, fg(th.muted), o.bodyWidth()))
@@ -601,7 +631,7 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 	}
 	text, style, exit := commandHint(c, o, th)
 	first := len(out.rows)
-	out.under(text, style, h)
+	out.under("↳", text, style, h)
 	if exit != nil {
 		// The exit text leads the hint, so it sits on the first row unless the width cuts it.
 		out.rows[first].text = lipgloss.StyleRanges(out.rows[first].text, lipgloss.NewRange(out.col, out.col+lipgloss.Width(c.Exit), *exit))

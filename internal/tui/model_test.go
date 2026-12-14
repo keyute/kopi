@@ -2232,6 +2232,11 @@ func TestScreenProperties(t *testing.T) {
 				send(m, event.TurnStart{Prompt: "p"}, goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)}, event.ToolOutput{CallID: "b", Text: strings.Repeat("y", 400)})
 			})
 		}},
+		{"running group with a spinning member", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "p"}, start("a"), okOut("a", "1 line", "x"), goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)})
+			})
+		}},
 		{"opened calls with a preview and a plan", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {
 				send(m, event.TurnStart{Prompt: "p"},

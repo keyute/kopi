@@ -872,7 +872,7 @@ func liveDrag(t *testing.T) (*model, int) {
 	send(m, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()}, event.Notice{Text: "below"})
 	time.Sleep(3 * time.Second)
 	m.Update(m.spinner.Tick())
-	row := rowOf(t, m, "• Bash go test ./...")
+	row := rowOf(t, m, spinnerFrame(time.Now())+" Bash go test ./...")
 	pressAt(m, 2, row)
 	moveTo(m, 6, row)
 	require.Equal(t, regionTranscript, m.ptr.drag.region)

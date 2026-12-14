@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -229,7 +230,7 @@ func TestOutlineBodyIsStepPastTheTextAbove(t *testing.T) {
 		{"title", func(o *outline) { o.title("• ", fg(th.text), "t", fg(th.text), hit{}) }, 4},
 		{"under", func(o *outline) {
 			o.title("• ", fg(th.text), "t", fg(th.text), hit{})
-			o.under("u", fg(th.dim), hit{})
+			o.under("↳", "u", fg(th.dim), hit{})
 		}, 6},
 	} {
 		o := &outline{width: 40}
@@ -1097,10 +1098,11 @@ func TestRunningRowShowsItsClockOnlyAfterHintDelay(t *testing.T) {
 	} {
 		tr, c, f := liveTranscript(start, event.ToolBegan{CallID: "a", At: t0})
 		title := "• " + start.Title
+		spinning := func(now time.Time) string { return spinnerFrame(now) + " " + start.Title }
 
 		assert.Equal(t, []string{title}, shown(tr, c, f, t0.Add(hintDelay-time.Millisecond)), name)
-		assert.Equal(t, []string{title, "  ↳ running 2s"}, shown(tr, c, f, t0.Add(hintDelay)), name)
-		assert.Equal(t, []string{title, "  ↳ running 1m 12s"}, shown(tr, c, f, t0.Add(72*time.Second)), name)
+		assert.Equal(t, []string{spinning(t0.Add(hintDelay)), "  ↳ running 2s"}, shown(tr, c, f, t0.Add(hintDelay)), name)
+		assert.Equal(t, []string{spinning(t0.Add(72 * time.Second)), "  ↳ running 1m 12s"}, shown(tr, c, f, t0.Add(72*time.Second)), name)
 		assert.Empty(t, c.entries, "a running row is never stored")
 	}
 
@@ -1121,12 +1123,12 @@ func TestRunningBashRowShowsTheEndOfItsOutput(t *testing.T) {
 
 	assert.Equal(t, []string{"• Bash go test ./..."}, shown(tr, c, f, t0.Add(time.Second)), "nothing until hintDelay")
 	assert.Equal(t, []string{
-		"• Bash go test ./...", "  ↳ running 12s",
+		spinnerFrame(t0.Add(12*time.Second)) + " Bash go test ./...", "  ↳ running 12s",
 		"      … 37 earlier lines", "      line 38", "      line 39", "      line 40", "      line 41", "      line 42",
 	}, shown(tr, c, f, t0.Add(12*time.Second)))
 
 	tr.Apply(event.ToolOutput{CallID: "a", Text: "short"})
-	assert.Equal(t, []string{"• Bash go test ./...", "  ↳ running 13s", "      short"}, shown(tr, c, f, t0.Add(13*time.Second)), "the newest output replaces the last")
+	assert.Equal(t, []string{spinnerFrame(t0.Add(13*time.Second)) + " Bash go test ./...", "  ↳ running 13s", "      short"}, shown(tr, c, f, t0.Add(13*time.Second)), "the newest output replaces the last")
 
 	th := mocha()
 	rows := c.lines(tr.Blocks()[0], f.of(tr.Blocks()[0]), nil, "", t0.Add(13*time.Second), 40, th)
@@ -1188,7 +1190,7 @@ func TestWaitingMarksShowOnlyAfterHintDelayAndNeverTheClock(t *testing.T) {
 
 	tr.Apply(event.ToolWaiting{CallID: "a", On: policy.NotWaiting})
 	tr.Apply(event.ToolBegan{CallID: "a", At: t0.Add(time.Minute)})
-	assert.Equal(t, []string{title, "  ↳ running 5s"}, shown(tr, c, f, t0.Add(65*time.Second)))
+	assert.Equal(t, []string{spinnerFrame(t0.Add(65*time.Second)) + " Bash go test ./...", "  ↳ running 5s"}, shown(tr, c, f, t0.Add(65*time.Second)))
 }
 
 func TestACallAwaitingApprovalNeverShowsRunning(t *testing.T) {
@@ -1229,7 +1231,61 @@ func TestRunningCallNamesTheBackgroundKeyOnlyWhenItActs(t *testing.T) {
 	rows := renderRow(call, blockFolds{expanded: []bool{false}}, "ctrl+b", t0.Add(12*time.Second), 60, th).rows
 	assert.Equal(t, fg(th.muted).Render("  ↳ ")+fg(th.muted).Render("running 12s · ctrl+b to background"), rows[1].text)
 	member := renderGroup(transcript.Group{Calls: []transcript.Call{call}}, blockFolds{open: true, expanded: []bool{false}}, "ctrl+b", t0.Add(12*time.Second), 60, th, callBody)
-	assert.Contains(t, plainRows(texts(member)), "  ↳ Bash x · running 12s · ctrl+b to background")
+	frame := spinnerFrame(t0.Add(12 * time.Second))
+	assert.Contains(t, plainRows(texts(member)), "  "+frame+" Bash x · running 12s · ctrl+b to background")
+}
+
+func TestRowSpinsOnlyWhileItShowsRunning(t *testing.T) {
+	th := mocha()
+	call := transcript.Call{ID: "a", State: transcript.Running, Title: "t", Began: t0}
+	title := func(c transcript.Call, now time.Time) string {
+		return renderRow(c, blockFolds{expanded: []bool{false}}, "", now, 40, th).rows[0].text
+	}
+	dot := fg(th.muted).Render("• ") + fg(th.text).Render("t")
+	frame := func(now time.Time) string {
+		return fg(th.muted).Render(spinnerFrame(now)+" ") + fg(th.text).Render("t")
+	}
+
+	assert.Equal(t, dot, title(call, t0.Add(hintDelay-time.Millisecond)), "held back for hintDelay")
+	assert.Equal(t, frame(t0.Add(hintDelay)), title(call, t0.Add(hintDelay)))
+	assert.Contains(t, spinner.MiniDot.Frames, spinnerFrame(t0.Add(hintDelay)))
+	assert.NotEqual(t, title(call, t0.Add(hintDelay)), title(call, t0.Add(hintDelay+spinner.MiniDot.FPS)), "the frame advances")
+
+	for _, on := range []policy.Wait{policy.WaitApproval, policy.WaitReview} {
+		waiting := call
+		waiting.Waiting, waiting.WaitingSince = on, t0
+		assert.Equal(t, dot, title(waiting, t0.Add(12*time.Second)), "no spinner while it waits")
+	}
+}
+
+func TestGroupMarksItsRunningMembersAndTitle(t *testing.T) {
+	th := mocha()
+	done := transcript.Call{ID: "a", State: transcript.OK, Title: "Read a.go", Summary: "1 line", Action: readAction}
+	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash x", Began: t0}
+	draw := func(now time.Time, calls ...transcript.Call) []line {
+		return renderGroup(transcript.Group{Calls: calls}, blockFolds{expanded: make([]bool, len(calls))}, "", now, 60, th, callBody)
+	}
+
+	before := draw(t0.Add(hintDelay-time.Millisecond), done, running)
+	assert.Equal(t, fg(th.muted).Render("• ")+fg(th.text).Render("Read 1 file"), before[0].text, "a running member turns the title muted")
+	assert.Equal(t, fg(th.dim).Render("  ↳ ")+fg(th.dim).Render("Read a.go · 1 line"), before[1].text, "a finished sibling keeps its arrow")
+	assert.Equal(t, fg(th.muted).Render("  ↳ ")+fg(th.muted).Render("Bash x"), before[2].text, "held back for hintDelay")
+
+	now := t0.Add(12 * time.Second)
+	frame := spinnerFrame(now)
+	after := draw(now, done, running)
+	assert.Equal(t, fg(th.muted).Render(frame+" ")+fg(th.text).Render("Read 1 file"), after[0].text)
+	assert.Equal(t, before[1].text, after[1].text)
+	assert.Equal(t, fg(th.muted).Render("  "+frame+" ")+fg(th.muted).Render("Bash x · running 12s"), after[2].text)
+
+	waiting := running
+	waiting.Waiting, waiting.WaitingSince = policy.WaitApproval, t0
+	held := draw(now, done, waiting)
+	assert.Equal(t, fg(th.muted).Render("• ")+fg(th.text).Render("Read 1 file"), held[0].text, "no spinner while a member waits")
+	assert.Equal(t, fg(th.muted).Render("  ↳ ")+fg(th.muted).Render("Bash x · waiting for approval"), held[2].text)
+
+	settled := draw(now, done, done)
+	assert.Equal(t, fg(th.success).Render("• ")+fg(th.text).Render("Read 2 files"), settled[0].text, "no member runs")
 }
 
 func TestRetryRowCountsDownThenReadsStatic(t *testing.T) {
@@ -1259,8 +1315,9 @@ func TestGroupDrawsItsRunningMemberLikeARow(t *testing.T) {
 	*c = renderCache{}
 	tr.Apply(event.ToolBegan{CallID: "c", At: t0})
 	tr.Apply(event.ToolOutput{CallID: "c", Text: numbered(42)})
+	frame := spinnerFrame(t0.Add(12 * time.Second))
 	assert.Equal(t, []string{
-		"• Read 2 files", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  ↳ Bash go test ./... · running 12s",
+		frame + " Read 2 files", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  " + frame + " Bash go test ./... · running 12s",
 		"      … 37 earlier lines", "      line 38", "      line 39", "      line 40", "      line 41", "      line 42",
 	}, rows(t0.Add(12*time.Second)))
 	assert.Empty(t, c.entries, "a group with a running member that began is never stored")
@@ -1268,7 +1325,8 @@ func TestGroupDrawsItsRunningMemberLikeARow(t *testing.T) {
 	th := mocha()
 	ls := c.lines(tr.Blocks()[0], f.of(tr.Blocks()[0]), nil, "", t0.Add(12*time.Second), 40, th)
 	assert.Equal(t, fg(th.dim).Render("  ↳ ")+fg(th.dim).Render("a.go · 120 lines"), ls[1].text, "a settled member is dim")
-	assert.Equal(t, fg(th.muted).Render("  ↳ ")+fg(th.muted).Render("Bash go test ./... · running 12s"), ls[3].text, "a running one is muted")
+	assert.Equal(t, fg(th.muted).Render("  "+frame+" ")+fg(th.muted).Render("Bash go test ./... · running 12s"), ls[3].text, "a running one is muted")
+	assert.Equal(t, fg(th.muted).Render(frame+" ")+fg(th.text).Render("Read 2 files"), ls[0].text, "the title is muted while a member runs")
 	assert.Equal(t, hit{}, ls[3].hit, "and inert")
 
 	tr.Apply(event.ToolEnd{CallID: "c", Name: "Bash", Summary: "42 lines", Body: numbered(42)})
@@ -1292,15 +1350,17 @@ func TestRunningMemberIsNeverExpanded(t *testing.T) {
 		send(m, start("a"), okOut("a", "1 line", "out a"), goTest("b"), event.ToolBegan{CallID: "b", At: time.Now()}, event.ToolOutput{CallID: "b", Text: "tail"})
 		time.Sleep(3 * time.Second)
 		m.Update(m.spinner.Tick())
-		want := []string{"", "• Read 1 file", "  ↳ a.go · 1 line", "  ↳ Bash go test ./... · running 3s", "      tail"}
+		frame := spinnerFrame(time.Now())
+		want := []string{"", frame + " Read 1 file", "  ↳ a.go · 1 line", "  " + frame + " Bash go test ./... · running 3s", "      tail"}
 		require.Equal(t, want, body(m))
 
-		clickText(t, m, "  ↳ Bash go test ./... · running 3s")
+		clickText(t, m, "  "+frame+" Bash go test ./... · running 3s")
 		assert.Equal(t, want, body(m), "its line is inert")
 
 		press(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 		require.True(t, m.view().folds.all)
-		assert.Equal(t, []string{"", "• Read 1 file", "  ↳ a.go · 1 line", "      out a", "  ↳ Bash go test ./... · running 4s", "      tail"}, body(m), "expand-all opens the settled member only")
+		frame = spinnerFrame(time.Now())
+		assert.Equal(t, []string{"", frame + " Read 1 file", "  ↳ a.go · 1 line", "      out a", "  " + frame + " Bash go test ./... · running 4s", "      tail"}, body(m), "expand-all opens the settled member only")
 	})
 }
 
