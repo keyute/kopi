@@ -365,7 +365,7 @@ func TestSpacesAfterATypedBangAreSwallowedAtTheCursor(t *testing.T) {
 	assert.Equal(t, "!xls", m.composer.value())
 }
 
-func TestCollapsingACommandDraftMakesItAPrompt(t *testing.T) {
+func TestCollapsingACommandDraftKeepsItACommand(t *testing.T) {
 	m, _ := newTestModel(t, 30, 30)
 	// The textarea is 28 wide, so two rows hold 55 cells: 52 leaves no room for the image marker.
 	typeText(m, "!"+strings.Repeat("w", 52))
@@ -376,8 +376,8 @@ func TestCollapsingACommandDraftMakesItAPrompt(t *testing.T) {
 	m.composer.insertImage("/synthetic/draft.png")
 	m.syncInput(false)
 
-	assert.False(t, m.composer.bang)
-	assert.True(t, strings.HasPrefix(m.composer.value(), "[paste"))
+	assert.True(t, m.composer.bang)
+	assert.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
 	text, _ := m.composer.expanded()
 	assert.True(t, strings.HasPrefix(text, "!www"))
 }
@@ -844,6 +844,69 @@ func TestDuplicatePasteExpansionKeepsOtherOccurrence(t *testing.T) {
 	assert.NotContains(t, c.blocks, mk)
 }
 
+func TestDuplicatePasteOnlySwallowsTheOpeningBang(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	c := &m.composer
+	body := "cmd\n" + linesOf(10)
+	payload := "! " + body
+	typeText(m, "x")
+	pasteText(m, payload)
+	mk := c.lastPaste
+	require.NotEmpty(t, mk)
+	c.ta.InsertString(mk)
+	require.Equal(t, "x"+mk+mk, c.value())
+	require.False(t, c.bang)
+
+	c.update(home)
+	c.update(del)
+	m.syncInput(false)
+
+	require.True(t, c.bang)
+	text, _ := m.draft()
+	assert.Equal(t, "!"+body+payload, text)
+
+	press(m, backspace)
+	m.syncInput(false)
+
+	assert.False(t, c.bang)
+	text, _ = m.draft()
+	assert.Equal(t, body+payload, text)
+}
+
+func TestDuplicatePasteSwallowingAtCapacityPreservesTheDraft(t *testing.T) {
+	m, _ := newTestModel(t, 60, 30)
+	c := &m.composer
+	c.pastes = 8 // The new marker needs one more digit than the original.
+	body := "cmd\n" + linesOf(10)
+	payload := "! " + body
+	typeText(m, "x")
+	pasteText(m, payload)
+	mk := c.lastPaste
+	c.ta.InsertString(mk)
+	c.insertImage("/synthetic/draft.png")
+	image := strings.TrimPrefix(c.value(), "x"+mk+mk)
+	require.Regexp(t, imageMarker, image)
+	c.update(home)
+	c.update(del)
+	c.ta.CharLimit = len(c.value())
+
+	m.syncInput(false)
+
+	require.True(t, c.bang)
+	assert.Equal(t, markerPattern.FindString(c.ta.Value()), c.ta.Value(), "the whole draft collapses")
+	text, imgs := m.draft()
+	assert.Equal(t, "!"+body+payload+image, text)
+	assert.Equal(t, []string{"/synthetic/draft.png"}, imgs)
+
+	press(m, backspace)
+	m.syncInput(false)
+
+	assert.False(t, c.bang)
+	text, imgs = m.draft()
+	assert.Equal(t, body+payload+image, text)
+	assert.Equal(t, []string{"/synthetic/draft.png"}, imgs)
+}
+
 func TestRestoreRegistersOnlyMarkersThatWereImages(t *testing.T) {
 	m, _ := newTestModel(t, 60, 30)
 	typeText(m, "see [image #999] ")
@@ -943,7 +1006,7 @@ func TestPastingABlockIntoACommandDraftKeepsItACommand(t *testing.T) {
 	assert.True(t, strings.HasPrefix(text, "!ls"))
 }
 
-func TestPastingPastTheCapIntoACommandDraftMakesItAPrompt(t *testing.T) {
+func TestPastingPastTheCapIntoACommandDraftKeepsItACommand(t *testing.T) {
 	m, _ := newTestModel(t, 30, 30)
 	// The textarea is 28 wide, so two rows hold 55 cells: 52 leaves no room for the pasted " more".
 	typeText(m, "!"+strings.Repeat("w", 52))
@@ -955,9 +1018,96 @@ func TestPastingPastTheCapIntoACommandDraftMakesItAPrompt(t *testing.T) {
 	m.syncInput(false)
 	text, _ := m.draft()
 
+	assert.True(t, m.composer.bang)
+	assert.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
+	assert.True(t, strings.HasPrefix(text, "!www"))
+}
+
+func TestPastingACollapsedBangIntoAnEmptyDraftMakesItACommand(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+
+	pasteText(m, "!"+linesOf(pasteMaxLines+1))
+
+	require.True(t, m.composer.bang)
+	assert.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
+	assert.Len(t, markerPattern.FindAllString(m.composer.ta.Value(), -1), 1)
+	assert.Equal(t, m.composer.ta.Value(), markerPattern.FindString(m.composer.ta.Value()))
+	assert.Contains(t, strings.Join(m.composer.view(40, m.th), "\n"), "! ")
+	text, _ := m.draft()
+	assert.Equal(t, "!"+linesOf(pasteMaxLines+1), text)
+}
+
+func TestPastingACollapsedBangAgainExpandsItWithOneBang(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	clip := "!" + linesOf(pasteMaxLines+1)
+	pasteText(m, clip)
+	require.True(t, m.composer.bang)
+
+	pasteText(m, clip)
+	m.syncInput(false)
+
+	assert.True(t, m.composer.bang)
+	assert.Equal(t, "!"+linesOf(pasteMaxLines+1), m.composer.value())
+	assert.Empty(t, m.composer.blocks)
+}
+
+func TestACollapsedBangAfterTextIsACommandOnlyOnceTheTextIsGone(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	typeText(m, "x")
+	pasteText(m, "!"+linesOf(pasteMaxLines+1))
+	m.syncInput(false)
+
 	assert.False(t, m.composer.bang)
-	assert.True(t, strings.HasPrefix(m.composer.value(), "[paste"))
-	assert.True(t, strings.HasPrefix(text, " !www"), "a collapsed draft is sent as a prompt")
+
+	press(m, home)
+	press(m, del)
+	m.syncInput(false)
+
+	assert.True(t, m.composer.bang)
+	assert.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
+}
+
+func TestBackspaceAtTheStartOfACollapsedCommandMakesItAPrompt(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	pasteText(m, "!"+linesOf(pasteMaxLines+1))
+	require.True(t, m.composer.bang)
+	press(m, home)
+
+	press(m, backspace)
+	m.syncInput(false)
+	text, _ := m.draft()
+
+	assert.False(t, m.composer.bang)
+	assert.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
+	assert.Equal(t, linesOf(pasteMaxLines+1), text)
+}
+
+func TestBackspaceAtTheStartOfACollapsedCommandKeepsTheBangOfTheText(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	tail := "\n" + linesOf(pasteMaxLines)
+	pasteText(m, "!!ls"+tail)
+	require.True(t, m.composer.bang)
+	require.True(t, strings.HasPrefix(m.composer.ta.Value(), "[paste"))
+
+	press(m, home)
+	press(m, backspace)
+	m.syncInput(false)
+	text, _ := m.draft()
+
+	assert.False(t, m.composer.bang)
+	assert.Equal(t, " !ls"+tail, text)
+}
+
+func TestAFieldKeepsACollapsedBangPasteAsText(t *testing.T) {
+	m, _ := newTestModel(t, 40, 20)
+	f := newField(m.th, m.keys.newline, "")
+	clip := "!" + linesOf(pasteMaxLines+1)
+
+	f.paste(clip)
+
+	assert.False(t, f.bang)
+	text, _ := f.expanded()
+	assert.Equal(t, clip, text)
 }
 
 func TestABareBangDraft(t *testing.T) {

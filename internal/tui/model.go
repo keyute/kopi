@@ -488,8 +488,8 @@ func (m *model) flash(text string) tea.Cmd {
 	return tea.Tick(flashFor, func(time.Time) tea.Msg { return flashMsg{seq} })
 }
 
-// draft is the composer's text with pastes expanded. Only a draft that shows as a
-// shell command is sent as one: a "!" that a collapsed paste brings in is not.
+// draft is the composer's text with pastes expanded. Only a draft that is a
+// shell command is sent as one; any other is guarded against opening with "!".
 func (m *model) draft() (string, []string) {
 	text, images := m.composer.expanded()
 	if !m.composer.bang {
