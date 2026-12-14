@@ -43,7 +43,7 @@ var testDefs = []subagent.Definition{
 }
 
 func TestAgentDescribesItself(t *testing.T) {
-	tool := NewAgent(testDefs, &fakeAgents{})
+	tool := NewAgent(testDefs, &fakeAgents{}, true)
 
 	assert.Equal(t, "Agent", tool.Name)
 	assert.Equal(t, "Agent", tool.Label)
@@ -64,7 +64,7 @@ func TestAgentDescribesItself(t *testing.T) {
 }
 
 func TestAgentConstructsWithoutDefinitions(t *testing.T) {
-	tool := NewAgent(nil, nil)
+	tool := NewAgent(nil, nil, true)
 
 	assert.NotContains(t, tool.Description, "Subagents:")
 	assert.Empty(t, tool.Parameters["properties"].(map[string]any)["subagent_type"].(map[string]any)["enum"])
@@ -80,17 +80,24 @@ func TestAgentLaunches(t *testing.T) {
 		return policy.Execute, nil
 	}
 
-	out, err := NewAgent(testDefs, agents).Run(t.Context(), json.RawMessage(`{"description":"look","prompt":"find it","subagent_type":"explore"}`), admit)
+	out, err := NewAgent(testDefs, agents, true).Run(t.Context(), json.RawMessage(`{"description":"look","prompt":"find it","subagent_type":"explore"}`), admit)
 
 	require.NoError(t, err)
 	assert.True(t, admitted)
-	assert.Equal(t, "Agent t3 started. Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work.", out.Text)
+	assert.Equal(t, "Agent t3 started. Its end is reported to you; TaskWait waits for it.", out.Text)
 	assert.Equal(t, [][3]string{{"explore", "look", "find it"}}, agents.launched)
+}
+
+func TestAgentLaunchResultOmitsTaskWaitWhenNotOffered(t *testing.T) {
+	out, err := NewAgent(testDefs, &fakeAgents{}, false).Run(t.Context(), json.RawMessage(`{"description":"look","prompt":"find it","subagent_type":"explore"}`), allowTarget)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Agent t3 started. Its end is reported to you.", out.Text)
 }
 
 func TestAgentRejectsInvalidArgsBeforeAdmission(t *testing.T) {
 	agents := &fakeAgents{}
-	tool := NewAgent(testDefs, agents)
+	tool := NewAgent(testDefs, agents, true)
 	admit := func(policy.Target) (policy.Mode, error) {
 		t.Error("admit called")
 		return policy.Execute, nil
@@ -117,7 +124,7 @@ func TestAgentDoesNotLaunchWithoutAdmission(t *testing.T) {
 	agents := &fakeAgents{}
 	refused := errors.New("refused")
 
-	out, err := NewAgent(testDefs, agents).Run(t.Context(), json.RawMessage(`{"description":"d","prompt":"p","subagent_type":"explore"}`), func(policy.Target) (policy.Mode, error) {
+	out, err := NewAgent(testDefs, agents, true).Run(t.Context(), json.RawMessage(`{"description":"d","prompt":"p","subagent_type":"explore"}`), func(policy.Target) (policy.Mode, error) {
 		return policy.Execute, refused
 	})
 
@@ -129,17 +136,19 @@ func TestAgentDoesNotLaunchWithoutAdmission(t *testing.T) {
 func TestAgentReturnsLaunchError(t *testing.T) {
 	failed := errors.New("failed to start")
 
-	_, err := NewAgent(testDefs, &fakeAgents{err: failed}).Run(t.Context(), json.RawMessage(`{"description":"d","prompt":"p","subagent_type":"explore"}`), allowTarget)
+	_, err := NewAgent(testDefs, &fakeAgents{err: failed}, true).Run(t.Context(), json.RawMessage(`{"description":"d","prompt":"p","subagent_type":"explore"}`), allowTarget)
 
 	assert.ErrorIs(t, err, failed)
 }
 
 func TestAgentDisplay(t *testing.T) {
-	tool := NewAgent(testDefs, nil)
+	tool := NewAgent(testDefs, nil, true)
 
 	assert.Equal(t, "explore › look", tool.Display.Title(json.RawMessage(`{"description":"look","prompt":"p","subagent_type":"explore"}`)))
 	assert.Equal(t, "Agent", tool.Display.Title(json.RawMessage(`{`)))
-	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started. Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work."))
+	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started. Its end is reported to you; TaskWait waits for it."))
+	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started. Its end is reported to you."))
+	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started. Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work."), "a session saved with an earlier result")
 	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started."), "a session saved before the result said how the end arrives")
 	_, lines := tool.Display.Change(json.RawMessage(`{"description":"look","prompt":"a\nb","subagent_type":"explore"}`))
 	assert.Equal(t, []PreviewLine{{Kind: Context, Text: "a"}, {Kind: Context, Text: "b"}}, lines)

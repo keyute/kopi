@@ -409,8 +409,8 @@ func TestRootOffersWebSearchForSearchingSmallModel(t *testing.T) {
 
 	require.NoError(t, err)
 	tools := toolNames(server.next(t))
-	require.GreaterOrEqual(t, len(tools), 2)
-	assert.Equal(t, []string{"WebFetch", "WebSearch"}, tools[len(tools)-2:])
+	require.GreaterOrEqual(t, len(tools), 3)
+	assert.Equal(t, []string{"WebFetch", "TaskWait", "WebSearch"}, tools[len(tools)-3:])
 }
 
 // toolNames lists the function tools of a chat-completions request.
@@ -503,7 +503,7 @@ func TestSubagentToolsNeverBackgroundOrDelegate(t *testing.T) {
 	}
 	require.NotNil(t, child.body, "the subagent made no request")
 	tools := toolNames(child)
-	for _, name := range []string{"Agent", "SendMessage", "TaskStop"} {
+	for _, name := range []string{"Agent", "SendMessage", "TaskStop", "TaskWait"} {
 		assert.NotContains(t, tools, name)
 	}
 	require.Contains(t, tools, "Bash")
@@ -1016,7 +1016,7 @@ func TestRootStreamsTurnFromMockServer(t *testing.T) {
 	for _, tl := range req.body["tools"].([]any) {
 		tools = append(tools, tl.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	assert.Equal(t, []string{"Read", "Glob", "Grep", "LS", "Write", "Edit", "Bash", "TaskStop", "WebFetch"}, tools)
+	assert.Equal(t, []string{"Read", "Glob", "Grep", "LS", "Write", "Edit", "Bash", "TaskStop", "WebFetch", "TaskWait"}, tools)
 	messages := req.body["messages"].([]any)
 	first := messages[0].(map[string]any)
 	assert.Contains(t, []string{"system", "developer"}, first["role"])

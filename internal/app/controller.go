@@ -97,7 +97,7 @@ type Config struct {
 	// Agent or SendMessage tool.
 	Agents []subagent.Definition
 	// AgentTools are the tools a subagent may have, besides the MCP servers'
-	// tools; Agent, SendMessage, TaskStop, ToolSearch and Workflow are never
+	// tools; Agent, SendMessage, TaskStop, TaskWait, ToolSearch and Workflow are never
 	// given to one.
 	AgentTools []tool.Tool
 	// Plans is the root session's plan file; nil means there is none, and no
@@ -359,6 +359,10 @@ func NewController(rt *pigruntime.Runtime, cfg Config) *Controller {
 // setup sets the tools every session opens with besides the MCP servers'.
 func (c *Controller) setup() {
 	tools := slices.Clone(c.cfg.Tools)
+	waitOffered := !c.cfg.Rules.Removes("TaskWait")
+	if waitOffered {
+		tools = append(tools, tool.NewTaskWait(c.taskWaking))
+	}
 	if ask := tool.NewAskUserQuestion(c.askQuestion); !c.cfg.Unattended && !c.cfg.Rules.Removes(ask.Name) {
 		tools = append(tools, ask)
 	}
@@ -374,7 +378,7 @@ func (c *Controller) setup() {
 	agentOffered := len(c.cfg.Agents) > 0 && !c.cfg.Rules.Removes("Agent")
 	if agentOffered {
 		launcher := agentLauncher{c}
-		tools = append(tools, tool.NewAgent(c.cfg.Agents, launcher))
+		tools = append(tools, tool.NewAgent(c.cfg.Agents, launcher, waitOffered))
 		if send := tool.NewSendMessage(launcher); !c.cfg.Rules.Removes(send.Name) {
 			tools = append(tools, send)
 		}
@@ -390,7 +394,7 @@ func (c *Controller) setup() {
 	// Workflow never reaches a subagent's tools, which buildAgents builds from
 	// search and the servers' tools.
 	if c.workflowOffered() {
-		c.workflow = []tool.Tool{tool.NewWorkflow(c.cfg.Agents, workflowLauncher{c}, c.cfg.MaxWorkflows, c.cfg.MaxAgents, agentOffered, !c.cfg.Rules.Allows("Workflow"))}
+		c.workflow = []tool.Tool{tool.NewWorkflow(c.cfg.Agents, workflowLauncher{c}, c.cfg.MaxWorkflows, c.cfg.MaxAgents, agentOffered, waitOffered, !c.cfg.Rules.Allows("Workflow"))}
 	}
 	c.rebuild()
 }

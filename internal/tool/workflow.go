@@ -31,9 +31,10 @@ type workflowArgs struct {
 // NewWorkflow returns the tool that starts a script whose agents may use the types in defs;
 // maxWorkflows and maxAgents are the limits the description states. agentOffered says the
 // Agent tool is offered with the same defs, so the description does not list them again.
+// waitOffered says TaskWait is offered, which the launch result then names.
 // typed says the user's typing ultracode is what makes the tool callable, which the
 // description then says.
-func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgents int, agentOffered, typed bool) Tool {
+func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgents int, agentOffered, waitOffered, typed bool) Tool {
 	return Tool{
 		Name:        "Workflow",
 		Label:       "Workflow",
@@ -73,7 +74,7 @@ func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgent
 			if err != nil {
 				return Result{}, err
 			}
-			return Result{Text: fmt.Sprintf("Workflow %s started.", id) + launchTail}, nil
+			return Result{Text: fmt.Sprintf("Workflow %s started.", id) + launchTail(waitOffered)}, nil
 		},
 		Display: Display{
 			// It runs before the arguments are validated, so it decodes leniently.

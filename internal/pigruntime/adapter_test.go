@@ -1041,3 +1041,70 @@ func TestReadResultWithNestedInstructionsDisplaysAsWithout(t *testing.T) {
 	}
 	assert.Equal(t, "empty file", read.Display.Summary(run("empty.go", nil).Output))
 }
+
+func endTurnTool(name string) tool.Tool {
+	probe := probeTool(nil)
+	probe.Name, probe.Label = name, name
+	probe.Run = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (tool.Result, error) {
+		if _, err := admit(policy.Target{}); err != nil {
+			return tool.Result{}, err
+		}
+		return tool.Result{Text: "waiting", EndTurn: true}, nil
+	}
+	return probe
+}
+
+func callTools(names ...string) ai.FauxResponseStep {
+	var calls ai.FauxContentBlocks
+	for i, name := range names {
+		calls = append(calls, ai.FauxToolCall(name, map[string]any{}, &ai.FauxToolCallOptions{ID: fmt.Sprintf("call-%d", i+1)}))
+	}
+	return ai.FauxAssistantMessage(calls, ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)})
+}
+
+func TestEndTurnResultEndsTheSendAfterTheBatch(t *testing.T) {
+	sb := newSandbox(t)
+	r, faux := newTestRuntime(t, sb)
+	faux.SetResponses([]ai.FauxResponseStep{callTools("Wait"), reply("never requested")})
+	sess := openTestSession(t, r, endTurnTool("Wait"))
+
+	res, err := sess.Send(t.Context(), Prompt{Text: "go"}, nil, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, event.Outcome{Status: event.Completed}, res.Outcome)
+	assert.True(t, res.Sent)
+	assert.Equal(t, 1, faux.CallCount())
+}
+
+func TestEndTurnResultAmongOthersContinuesTheTurn(t *testing.T) {
+	sb := newSandbox(t)
+	r, faux := newTestRuntime(t, sb)
+	requests := make(chan []ai.Message, 1)
+	faux.SetResponses([]ai.FauxResponseStep{callTools("Wait", "Probe"), captureRequest(requests, "done")})
+	sess := openTestSession(t, r, endTurnTool("Wait"), probeTool(okProbe))
+
+	res, err := sess.Send(t.Context(), Prompt{Text: "go"}, nil, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, event.Completed, res.Outcome.Status)
+	assert.Equal(t, "done", res.Reply)
+	assert.Equal(t, 2, faux.CallCount())
+	assert.ElementsMatch(t, []string{"waiting", toolOutput}, toolResultTexts(<-requests))
+}
+
+func TestEndTurnResultStillTakesWhatIsHandedOverAtTheBatchEnd(t *testing.T) {
+	sb := newSandbox(t)
+	r, faux := newTestRuntime(t, sb)
+	requests := make(chan []ai.Message, 1)
+	faux.SetResponses([]ai.FauxResponseStep{callTools("Wait"), captureRequest(requests, "done")})
+	sess := openTestSession(t, r, endTurnTool("Wait"))
+	n := testNotice("t1")
+	more, _ := handOnce(nil, []Notice{n})
+
+	res, err := sess.Send(t.Context(), Prompt{Text: "go"}, nil, more)
+
+	require.NoError(t, err)
+	assert.Equal(t, "done", res.Reply)
+	assert.Empty(t, res.UndeliveredNotices)
+	assert.Equal(t, []string{"go", n.Text}, userTexts(<-requests))
+}

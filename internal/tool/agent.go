@@ -40,8 +40,9 @@ type agentArgs struct {
 	SubagentType string `json:"subagent_type"`
 }
 
-// NewAgent returns the tool that starts a subagent defined in defs.
-func NewAgent(defs []subagent.Definition, agents Agents) Tool {
+// NewAgent returns the tool that starts a subagent defined in defs. waitOffered
+// says TaskWait is offered, which the launch result then names.
+func NewAgent(defs []subagent.Definition, agents Agents, waitOffered bool) Tool {
 	names := make([]string, len(defs))
 	for i, d := range defs {
 		names[i] = d.Name
@@ -92,7 +93,7 @@ func NewAgent(defs []subagent.Definition, agents Agents) Tool {
 			if err != nil {
 				return Result{}, err
 			}
-			return Result{Text: fmt.Sprintf("Agent %s started.", id) + launchTail}, nil
+			return Result{Text: fmt.Sprintf("Agent %s started.", id) + launchTail(waitOffered)}, nil
 		},
 		Display: Display{
 			// It runs before the arguments are validated, so it decodes leniently.
@@ -115,9 +116,14 @@ func NewAgent(defs []subagent.Definition, agents Agents) Tool {
 	}
 }
 
-// launchTail ends the result of a launch with how the task's end arrives and
-// that the model does not redo the task meanwhile.
-const launchTail = " Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work."
+// launchTail ends the result of a launch with how the task's end arrives and,
+// when TaskWait is offered, that it waits for it.
+func launchTail(waitOffered bool) string {
+	if waitOffered {
+		return " Its end is reported to you; TaskWait waits for it."
+	}
+	return " Its end is reported to you."
+}
 
 // launchResult matches a launch's result with or without launchTail, which a
 // session saved before it existed lacks.

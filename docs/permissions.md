@@ -29,7 +29,7 @@ Deny beats ask, and ask beats allow. Plan mode refuses `Write` and `Edit` (excep
 
 With no rule matching:
 
-- Allowed: `Read`, `Glob`, `Grep`, `LS`, `Skill`, `ToolSearch`, `Agent`, `SendMessage`, `Workflow`, `StructuredOutput`, `TaskStop`, `AskUserQuestion`, `ExitPlanMode` and sandboxed `Bash` without `unsandboxed`.
+- Allowed: `Read`, `Glob`, `Grep`, `LS`, `Skill`, `ToolSearch`, `Agent`, `SendMessage`, `Workflow`, `StructuredOutput`, `TaskStop`, `TaskWait`, `AskUserQuestion`, `ExitPlanMode` and sandboxed `Bash` without `unsandboxed`.
 - Everything else asks: `Write`, `Edit`, every `WebFetch`, `WebSearch` and MCP call, every `Bash` command without the sandbox, and every `Bash` call that sets [`unsandboxed`](sandbox.md#outside-the-sandbox) where it is offered.
 
 Two built-ins sit above the defaults. `Edit` and `Write` under any `.git` directory, and of any `.mcp.json` (including the file a symlinked `.mcp.json` in the start directory or an added directory resolves to), always ask unless a deny rule refuses them. The session's [plan file](tools.md#exitplanmode) and [saved output](tools.md#saved-output) are reachable without asking (`Read` and `Grep` for output); deny and ask rules still apply to them first.
@@ -42,7 +42,7 @@ Two built-ins sit above the defaults. `Edit` and `Write` under any `.git` direct
 | `Glob`, `Grep`, `LS` | A path |
 | `Skill` | The skill's directory, or the file when the call names one; a skill outside the start directory needs an absolute or `~/` path |
 | `Bash` | A command pattern, not a path |
-| `Agent`, `SendMessage`, `Workflow`, `StructuredOutput`, `TaskStop`, `ToolSearch`, `AskUserQuestion`, `ExitPlanMode`, `WebFetch`, `WebSearch` | Nothing: only a bare rule or `*` applies, and `Name(path)` is rejected at start |
+| `Agent`, `SendMessage`, `Workflow`, `StructuredOutput`, `TaskStop`, `TaskWait`, `ToolSearch`, `AskUserQuestion`, `ExitPlanMode`, `WebFetch`, `WebSearch` | Nothing: only a bare rule or `*` applies, and `Name(path)` is rejected at start |
 
 - `Glob`, `Grep` and `LS` leave out entries that a `deny` or `ask` rule with a path for that tool or `*` matches. `Read(path)` rules do not apply to them; use `*(path)` to keep a path from every tool.
 - Path rules, `*(~/.ssh)` included, never apply to `Bash`.

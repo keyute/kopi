@@ -1918,8 +1918,8 @@ func TestBareDenyRemovesTool(t *testing.T) {
 	h.turn(t, "what can you use?")
 
 	req := receive(t, requests)
-	assert.Equal(t, []string{"Read", "AskUserQuestion"}, req.ToolNames)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil)}, nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion"}, req.ToolNames)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewTaskWait(nil), tool.NewAskUserQuestion(nil)}, nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
 	assert.NotContains(t, req.SystemPrompt, "Exec")
 }
 
@@ -2110,7 +2110,7 @@ func TestWebSearchIsAbsentWhenRulesRemoveIt(t *testing.T) {
 
 	h := newHarness(t, sb, Config{SmallModel: "kopi-search/search-1", Rules: rules})
 
-	assert.Equal(t, []string{"AskUserQuestion", "Workflow"}, toolNames(h.c.offer.Load().tools))
+	assert.Equal(t, []string{"TaskWait", "AskUserQuestion", "Workflow"}, toolNames(h.c.offer.Load().tools))
 }
 
 func serverTool(name string) tool.Tool {
@@ -2251,9 +2251,9 @@ func TestOpenWaitsForServersAndAddsTheirTools(t *testing.T) {
 	h.turn(t, "what can you use?")
 
 	req := receive(t, requests)
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "ToolSearch"}, req.ToolNames)
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion", "ToolSearch"}, req.ToolNames)
 	search := tool.NewToolSearch(nil, nil, nil, nil)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil), search, mcp}, nil, []mcpServer{{name: "s", instructions: "use t wisely", tools: []string{mcp.Name}}}, nil, promptOptions{joining: true, screen: true})), req.SystemPrompt)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewTaskWait(nil), tool.NewAskUserQuestion(nil), search, mcp}, nil, []mcpServer{{name: "s", instructions: "use t wisely", tools: []string{mcp.Name}}}, nil, promptOptions{joining: true, screen: true})), req.SystemPrompt)
 	assert.Contains(t, req.SystemPrompt, "use t wisely")
 	assert.Contains(t, req.SystemPrompt, "MCP server s tools, loaded by ToolSearch: mcp__s__t.")
 
@@ -2714,8 +2714,8 @@ func TestBareDenyRemovesServerTool(t *testing.T) {
 	h.turn(t, "what can you use?")
 
 	req := receive(t, requests)
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "ToolSearch"}, req.ToolNames)
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", kept.Name, "Workflow"}, toolNames(h.c.offer.Load().tools))
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion", "ToolSearch"}, req.ToolNames)
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion", "WebSearch", "ToolSearch", kept.Name, "Workflow"}, toolNames(h.c.offer.Load().tools))
 	assert.NotContains(t, req.SystemPrompt, denied.Name)
 }
 
@@ -2791,8 +2791,8 @@ func TestOpenDefersServerTools(t *testing.T) {
 		Servers: servers(pigruntime.ServerStatus{Name: "s", Tools: []tool.Tool{a, b}}),
 	})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	require.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", a.Name, b.Name, "Workflow"}, toolNames(h.c.offer.Load().tools))
-	for i, deferred := range []bool{false, false, true, false, true, true} {
+	require.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion", "WebSearch", "ToolSearch", a.Name, b.Name, "Workflow"}, toolNames(h.c.offer.Load().tools))
+	for i, deferred := range []bool{false, false, false, true, false, true, true} {
 		assert.Equal(t, deferred, h.c.offer.Load().tools[i].Deferred, h.c.offer.Load().tools[i].Name)
 	}
 	requests := make(chan pigruntimetest.Request, 1)
@@ -2806,7 +2806,7 @@ func TestOpenDefersServerTools(t *testing.T) {
 	ends := ofType[event.ToolEnd](h.rec.all())
 	require.Len(t, ends, 1)
 	assert.False(t, ends[0].IsError, "ToolSearch runs in plan mode without asking")
-	assert.ElementsMatch(t, []string{"Read", "AskUserQuestion", "ToolSearch", a.Name}, receive(t, requests).ToolNames)
+	assert.ElementsMatch(t, []string{"Read", "TaskWait", "AskUserQuestion", "ToolSearch", a.Name}, receive(t, requests).ToolNames)
 }
 
 func TestToolSearchIsThereOnlyWhenAServerIsConfigured(t *testing.T) {
@@ -2814,7 +2814,7 @@ func TestToolSearchIsThereOnlyWhenAServerIsConfigured(t *testing.T) {
 	read := readTool(t, sb)
 	h := newHarness(t, sb, Config{Tools: []tool.Tool{read}})
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "Workflow"}, toolNames(h.c.offer.Load().tools))
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion", "WebSearch", "Workflow"}, toolNames(h.c.offer.Load().tools))
 	assert.NotContains(t, joinPrompt(h.c.offer.Load().prompt), "deferred")
 
 	denySB := pigruntimetest.NewSandbox(t)
@@ -2829,7 +2829,7 @@ func TestToolSearchIsThereOnlyWhenAServerIsConfigured(t *testing.T) {
 	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
 	// What a server will offer is not known when a session opens, so
 	// ToolSearch is there whenever a server is configured.
-	assert.Equal(t, []string{"Read", "AskUserQuestion", "WebSearch", "ToolSearch", "Workflow"}, toolNames(h.c.offer.Load().tools))
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion", "WebSearch", "ToolSearch", "Workflow"}, toolNames(h.c.offer.Load().tools))
 	assert.NotContains(t, joinPrompt(h.c.offer.Load().prompt), " available: ")
 	assert.NotContains(t, joinPrompt(h.c.offer.Load().prompt), "MCP server s tools")
 }
@@ -3084,8 +3084,8 @@ func TestTurnUsesNoAmbientState(t *testing.T) {
 	require.NoError(t, h.c.Close(t.Context()))
 
 	req := receive(t, requests)
-	assert.Equal(t, []string{"Read", "AskUserQuestion"}, req.ToolNames)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, append(tools, tool.NewAskUserQuestion(nil)), nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion"}, req.ToolNames)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, append(tools, tool.NewTaskWait(nil), tool.NewAskUserQuestion(nil)), nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
 	for _, marker := range pigruntimetest.DecoyMarkers {
 		assert.NotContains(t, req.Raw, marker)
 	}

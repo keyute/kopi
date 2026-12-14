@@ -108,7 +108,7 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 		}
 		images = append(images, ai.ImageContent{Data: data, MimeType: img.MimeType})
 	}
-	result := agent.AgentToolResult{}
+	result := agent.AgentToolResult{Terminate: res.EndTurn}
 	if a.nested != nil && reached != "" {
 		var loaded []string
 		appended := 0

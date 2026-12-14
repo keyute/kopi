@@ -58,6 +58,9 @@ type Tool struct {
 type Result struct {
 	Text   string
 	Images []Image
+	// EndTurn ends the turn after this response's calls when every result of the
+	// response has it set.
+	EndTurn bool
 }
 
 type Image struct {

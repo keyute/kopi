@@ -7,6 +7,7 @@
 | `Agent`, `SendMessage` | [Start and message a subagent](subagents.md); present only when you define one |
 | `Workflow` | [Runs a script of agents](workflows.md) |
 | `TaskStop` | Stops a [background task](#background-tasks) |
+| `TaskWait` | Ends the turn while [background tasks](#background-tasks) run |
 | `AskUserQuestion`, `ExitPlanMode` | [Ask you a question or for plan approval](#askuserquestion) (fullscreen only) |
 | `WebFetch`, `WebSearch` | [Read a page or search the web](#webfetch) through `smallModel` |
 | `Skill` | Loads a [skill](skills.md); present when one is loaded |
@@ -54,6 +55,7 @@ Tasks are background commands, [subagents](subagents.md) and [workflows](workflo
 - `/tasks` lists running tasks, then the finished ones. Enter opens one, Esc goes back.
 - When a task completes or fails, the model is told: a command's status and last 20 non-empty output lines, a subagent's final message, a workflow's value or error. It has no tool that reads a running task; a command's output is in its [saved output](#saved-output) file.
 - `TaskStop` kills a command task's process group (on Windows, only the shell), whatever mode it started in, and stops a subagent or workflow.
+- `TaskWait` ends the main agent's turn while a subagent, a workflow or, in the fullscreen interface, a command runs; the task's end or your next message starts the next turn. A bare `deny` rule for `TaskWait` removes it.
 - Tasks are stopped on exit, on `/new` or `/resume`, and at the end of `kopi -p`. They live in memory and do not survive a restart.
 - Outside the Linux sandbox, a process a command leaves running (`cmd &`) can outlive the call and its task, and a running command keeps running if Kopi is killed. In the Linux sandbox everything a command started ends with it or with Kopi.
 

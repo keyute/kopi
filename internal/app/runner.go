@@ -901,6 +901,22 @@ func (r *runner) waking() bool {
 	})
 }
 
+// taskWaking reports whether a running task's end would resume the main
+// session's model, by the rule of waking, or a notice that would is already
+// queued: a task that has just ended still counts. It is what TaskWait asks.
+func (c *Controller) taskWaking() bool {
+	// Tasks is never called with queue held.
+	running := slices.ContainsFunc(c.cfg.Tasks.List(), func(info tool.TaskInfo) bool {
+		return info.Status == tool.TaskRunning && (c.cfg.Wake || info.Agent != "")
+	})
+	if running {
+		return true
+	}
+	c.queue.Lock()
+	defer c.queue.Unlock()
+	return c.main.waking()
+}
+
 // requeue puts notices the model never read back ahead of those queued since;
 // it must be called with queue held.
 func (r *runner) requeue(ns []pigruntime.Notice) {
