@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -304,7 +305,7 @@ func TestPendingDrawsTheQueueInOrder(t *testing.T) {
 			"  ↳ queued · ctrl+enter to send now · up to edit",
 			"", "",
 			"! sleep 9", "", "",
-			"  ↳ running",
+			"  " + spinnerFrame(time.Now()) + " running",
 			"      tail",
 			"", "",
 			"! pwd", "", "",
@@ -329,26 +330,42 @@ func TestPendingRunningCommandShowsClockTailAndStopKey(t *testing.T) {
 		running := queuedCommand("make", event.CommandRunning)
 		running.Command.Started = time.Now()
 		send(m, event.QueueChanged{Pending: []event.Queued{running}})
+		first := spinnerFrame(time.Now())
 		s := strings.Join(pendingText(m), "\n")
-		assert.Contains(t, s, "↳ running\n")
+		assert.Contains(t, s, "  "+first+" running\n")
 		assert.Contains(t, s, "… 3 earlier lines\n      line 3\n      line 4\n      line 5\n      line 6\n      line 7")
+		dim := fg(m.th.dim)
+		assert.Equal(t, dim.Render("  "+first+" ")+dim.Render("running"), m.pending[4].text)
+		assert.True(t, strings.HasPrefix(m.pending[1].text, commandShade(m.th).Foreground(m.th.error).Render("! ")))
 
-		time.Sleep(hintDelay - time.Millisecond)
-		m.arrange()
+		time.Sleep(spinner.MiniDot.FPS)
+		tick(m)
+		next := spinnerFrame(time.Now())
+		assert.NotEqual(t, first, next)
+		assert.Equal(t, "  "+next+" running", pendingText(m)[4], "the tick advances the frame before the elapsed text changes")
+
+		time.Sleep(hintDelay - spinner.MiniDot.FPS - time.Millisecond)
+		tick(m)
 		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "ctrl+b")
 		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "esc to stop")
 		time.Sleep(time.Millisecond)
-		m.arrange()
-		assert.Contains(t, strings.Join(pendingText(m), "\n"), "↳ running 2s · ctrl+b to background · esc to stop")
+		tick(m)
+		assert.Contains(t, strings.Join(pendingText(m), "\n"), spinnerFrame(time.Now())+" running 2s · ctrl+b to background · esc to stop")
 
 		time.Sleep(12*time.Second - hintDelay)
-		m.arrange()
-		assert.Contains(t, strings.Join(pendingText(m), "\n"), "↳ running 12s · ctrl+b to background")
+		tick(m)
+		assert.Contains(t, strings.Join(pendingText(m), "\n"), spinnerFrame(time.Now())+" running 12s · ctrl+b to background")
 
 		send(m, event.TurnStart{Prompt: "go"})
 		s = strings.Join(pendingText(m), "\n")
-		assert.Contains(t, s, "↳ running 12s · ctrl+b to background\n")
+		assert.Contains(t, s, spinnerFrame(time.Now())+" running 12s · ctrl+b to background\n")
 		assert.NotContains(t, s, "esc to stop")
+
+		send(m, event.QueueChanged{Pending: []event.Queued{queuedCommand("make", event.CommandExited)}})
+		assert.Equal(t, "  ↳ exit 0 · 12s · unread", pendingText(m)[4])
+		time.Sleep(spinner.MiniDot.FPS)
+		tick(m)
+		assert.Equal(t, "  ↳ exit 0 · 12s · unread", pendingText(m)[4], "an exited command keeps its arrow on later ticks")
 	})
 }
 
@@ -402,7 +419,7 @@ func TestPendingCapShrinksARunningCommandsTailBeforeHidingThePrompt(t *testing.T
 
 		assert.Equal(t, []string{
 			"! make", "", "",
-			"  ↳ running",
+			"  " + spinnerFrame(time.Now()) + " running",
 			"      … 6 earlier lines",
 			"      line 6", "      line 7",
 			"", "",
@@ -485,7 +502,7 @@ func TestPendingBackgroundKeyYieldsToADialog(t *testing.T) {
 		ask := editApproval()
 		send(m, ask)
 		require.NotNil(t, m.front())
-		require.Contains(t, strings.Join(pendingText(m), "\n"), "↳ running")
+		require.Contains(t, strings.Join(pendingText(m), "\n"), spinnerFrame(time.Now())+" running")
 		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "ctrl+b")
 
 		send(m, event.ApprovalEnded{Token: ask.Token})

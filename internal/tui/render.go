@@ -203,7 +203,7 @@ func (o *outline) title(glyph string, gs lipgloss.Style, text string, ts lipglos
 }
 
 // under draws a line below the text above, led by marker, which is one column
-// wide: ↳, or a spinner frame while the call shows as running.
+// wide: ↳, or a spinner frame while the operation shows as running.
 func (o *outline) under(marker, text string, style lipgloss.Style, h hit) {
 	o.rows = append(o.rows, hitRows(h, underLines(marker, text, style, o.width))...)
 	o.col = step + lipgloss.Width("↳ ")
@@ -303,14 +303,11 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, wid
 	text := fg(th.text)
 	switch {
 	case !g.Sealed:
-		bullet, glyph := fg(th.success), "• "
+		bullet := fg(th.success)
 		if slices.ContainsFunc(g.Calls, func(c transcript.Call) bool { return c.State == transcript.Running }) {
 			bullet = fg(th.muted)
-			if slices.ContainsFunc(g.Calls, func(c transcript.Call) bool { return showsRunning(c, now) }) {
-				glyph = spinnerFrame(now) + " "
-			}
 		}
-		o.title(glyph, bullet, g.Sentence(), text, hit{})
+		o.title("• ", bullet, g.Sentence(), text, hit{})
 	case f.open:
 		o.title("▾ ", text, g.Sentence(), text, hit{kind: hitHandle, id: g.Key()})
 	default:
@@ -630,8 +627,12 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 		h = o.Hit
 	}
 	text, style, exit := commandHint(c, o, th)
+	marker := "↳"
+	if c.State == event.CommandRunning {
+		marker = spinnerFrame(time.Now())
+	}
 	first := len(out.rows)
-	out.under("↳", text, style, h)
+	out.under(marker, text, style, h)
 	if exit != nil {
 		// The exit text leads the hint, so it sits on the first row unless the width cuts it.
 		out.rows[first].text = lipgloss.StyleRanges(out.rows[first].text, lipgloss.NewRange(out.col, out.col+lipgloss.Width(c.Exit), *exit))

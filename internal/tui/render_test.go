@@ -956,23 +956,29 @@ func TestCommandHint(t *testing.T) {
 		o    commandOptions
 		want string
 	}{
-		{"queued", event.UserCommand{State: event.CommandQueued}, commandOptions{}, "  ↳ queued"},
-		{"running", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: 12 * time.Second, BackgroundKey: "ctrl+b", StopKey: "esc"}, "  ↳ running 12s · ctrl+b to background · esc to stop"},
-		{"running under a second", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: time.Second - 1, BackgroundKey: "ctrl+b"}, "  ↳ running · ctrl+b to background"},
-		{"running without keys", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: 3 * time.Second}, "  ↳ running 3s"},
-		{"exited", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 12 * time.Second}, commandOptions{}, "  ↳ exit 0 · 12s"},
-		{"exited unread", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 12 * time.Second}, commandOptions{Unread: true}, "  ↳ exit 0 · 12s · unread"},
-		{"exited under a second", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 10 * time.Millisecond}, commandOptions{}, "  ↳ exit 0"},
-		{"failed", event.UserCommand{State: event.CommandExited, Exit: "exit 1", Failed: true, Elapsed: 12 * time.Second}, commandOptions{Unread: true}, "  ↳ exit 1 · 12s · unread"},
-		{"stopped", event.UserCommand{State: event.CommandStopped, Elapsed: 12 * time.Second}, commandOptions{Unread: true}, "  ↳ stopped after 12s · unread"},
-		{"stopped under a second", event.UserCommand{State: event.CommandStopped}, commandOptions{}, "  ↳ stopped"},
-		{"moved", event.UserCommand{State: event.CommandMoved, Elapsed: 12 * time.Second}, commandOptions{}, "  ↳ moved to background after 12s"},
-		{"moved under a second", event.UserCommand{State: event.CommandMoved}, commandOptions{}, "  ↳ moved to background"},
+		{"queued", event.UserCommand{State: event.CommandQueued}, commandOptions{}, "queued"},
+		{"running", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: 12 * time.Second, BackgroundKey: "ctrl+b", StopKey: "esc"}, "running 12s · ctrl+b to background · esc to stop"},
+		{"running under a second", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: time.Second - 1, BackgroundKey: "ctrl+b"}, "running · ctrl+b to background"},
+		{"running without keys", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: 3 * time.Second}, "running 3s"},
+		{"exited", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 12 * time.Second}, commandOptions{}, "exit 0 · 12s"},
+		{"exited unread", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 12 * time.Second}, commandOptions{Unread: true}, "exit 0 · 12s · unread"},
+		{"exited under a second", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 10 * time.Millisecond}, commandOptions{}, "exit 0"},
+		{"failed", event.UserCommand{State: event.CommandExited, Exit: "exit 1", Failed: true, Elapsed: 12 * time.Second}, commandOptions{Unread: true}, "exit 1 · 12s · unread"},
+		{"stopped", event.UserCommand{State: event.CommandStopped, Elapsed: 12 * time.Second}, commandOptions{Unread: true}, "stopped after 12s · unread"},
+		{"stopped under a second", event.UserCommand{State: event.CommandStopped}, commandOptions{}, "stopped"},
+		{"moved", event.UserCommand{State: event.CommandMoved, Elapsed: 12 * time.Second}, commandOptions{}, "moved to background after 12s"},
+		{"moved under a second", event.UserCommand{State: event.CommandMoved}, commandOptions{}, "moved to background"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := commandHintRows(tc.c, tc.o, th)
-			require.Len(t, got, 1)
-			assert.Equal(t, tc.want, ansi.Strip(got[0]))
+			synctest.Test(t, func(t *testing.T) {
+				got := commandHintRows(tc.c, tc.o, th)
+				require.Len(t, got, 1)
+				marker := "↳"
+				if tc.c.State == event.CommandRunning {
+					marker = spinnerFrame(time.Now())
+				}
+				assert.Equal(t, "  "+marker+" "+tc.want, ansi.Strip(got[0]))
+			})
 		})
 	}
 
@@ -1260,32 +1266,39 @@ func TestRowSpinsOnlyWhileItShowsRunning(t *testing.T) {
 
 func TestGroupMarksItsRunningMembersAndTitle(t *testing.T) {
 	th := mocha()
+	muted, text := fg(th.muted), fg(th.text)
 	done := transcript.Call{ID: "a", State: transcript.OK, Title: "Read a.go", Summary: "1 line", Action: readAction}
-	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash x", Began: t0}
-	draw := func(now time.Time, calls ...transcript.Call) []line {
-		return renderGroup(transcript.Group{Calls: calls}, blockFolds{expanded: make([]bool, len(calls))}, "", now, 60, th, callBody)
+	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash x", Began: t0, Action: goTest("b").Action}
+	waiting := transcript.Call{ID: "c", State: transcript.Running, Title: "Read c.go", Waiting: policy.WaitApproval, WaitingSince: t0, Action: readAction}
+	draw := func(now time.Time) []line {
+		return renderGroup(transcript.Group{Calls: []transcript.Call{done, running, waiting}}, blockFolds{expanded: []bool{false, false, false}}, "", now, 60, th, callBody)
 	}
 
-	before := draw(t0.Add(hintDelay-time.Millisecond), done, running)
-	assert.Equal(t, fg(th.muted).Render("• ")+fg(th.text).Render("Read 1 file"), before[0].text, "a running member turns the title muted")
+	before := draw(t0.Add(hintDelay - time.Millisecond))
+	assert.Equal(t, muted.Render("• ")+text.Render("Read 1 file"), before[0].text)
 	assert.Equal(t, fg(th.dim).Render("  ↳ ")+fg(th.dim).Render("Read a.go · 1 line"), before[1].text, "a finished sibling keeps its arrow")
-	assert.Equal(t, fg(th.muted).Render("  ↳ ")+fg(th.muted).Render("Bash x"), before[2].text, "held back for hintDelay")
+	assert.Equal(t, muted.Render("  ↳ ")+muted.Render("Bash x"), before[2].text, "held back for hintDelay")
 
 	now := t0.Add(12 * time.Second)
-	frame := spinnerFrame(now)
-	after := draw(now, done, running)
-	assert.Equal(t, fg(th.muted).Render(frame+" ")+fg(th.text).Render("Read 1 file"), after[0].text)
+	after := draw(now)
+	assert.Equal(t, before[0].text, after[0].text, "the summary stays a muted dot")
 	assert.Equal(t, before[1].text, after[1].text)
-	assert.Equal(t, fg(th.muted).Render("  "+frame+" ")+fg(th.muted).Render("Bash x · running 12s"), after[2].text)
+	assert.Equal(t, muted.Render("  "+spinnerFrame(now)+" ")+muted.Render("Bash x · running 12s"), after[2].text)
+	assert.Equal(t, muted.Render("  ↳ ")+muted.Render("Read c.go · waiting for approval"), after[3].text)
 
-	waiting := running
-	waiting.Waiting, waiting.WaitingSince = policy.WaitApproval, t0
-	held := draw(now, done, waiting)
-	assert.Equal(t, fg(th.muted).Render("• ")+fg(th.text).Render("Read 1 file"), held[0].text, "no spinner while a member waits")
-	assert.Equal(t, fg(th.muted).Render("  ↳ ")+fg(th.muted).Render("Bash x · waiting for approval"), held[2].text)
+	next := draw(now.Add(spinner.MiniDot.FPS))
+	assert.Equal(t, after[0], next[0])
+	assert.NotEqual(t, after[2].text, next[2].text, "only the executing member spins")
+	assert.Equal(t, after[3], next[3])
 
-	settled := draw(now, done, done)
-	assert.Equal(t, fg(th.success).Render("• ")+fg(th.text).Render("Read 2 files"), settled[0].text, "no member runs")
+	running.State = transcript.OK
+	held := draw(now)
+	assert.Equal(t, muted.Render("• ")+text.Render("Read 1 file, ran 1 command"), held[0].text, "the dot stays muted while a member waits")
+	assert.Equal(t, after[3], held[3])
+
+	waiting.State, waiting.Waiting = transcript.OK, policy.NotWaiting
+	settled := draw(now)
+	assert.Equal(t, fg(th.success).Render("• ")+text.Render("Read 2 files, ran 1 command"), settled[0].text, "all members succeeded")
 }
 
 func TestRetryRowCountsDownThenReadsStatic(t *testing.T) {
@@ -1317,7 +1330,7 @@ func TestGroupDrawsItsRunningMemberLikeARow(t *testing.T) {
 	tr.Apply(event.ToolOutput{CallID: "c", Text: numbered(42)})
 	frame := spinnerFrame(t0.Add(12 * time.Second))
 	assert.Equal(t, []string{
-		frame + " Read 2 files", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  " + frame + " Bash go test ./... · running 12s",
+		"• Read 2 files", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  " + frame + " Bash go test ./... · running 12s",
 		"      … 37 earlier lines", "      line 38", "      line 39", "      line 40", "      line 41", "      line 42",
 	}, rows(t0.Add(12*time.Second)))
 	assert.Empty(t, c.entries, "a group with a running member that began is never stored")
@@ -1326,7 +1339,7 @@ func TestGroupDrawsItsRunningMemberLikeARow(t *testing.T) {
 	ls := c.lines(tr.Blocks()[0], f.of(tr.Blocks()[0]), nil, "", t0.Add(12*time.Second), 40, th)
 	assert.Equal(t, fg(th.dim).Render("  ↳ ")+fg(th.dim).Render("a.go · 120 lines"), ls[1].text, "a settled member is dim")
 	assert.Equal(t, fg(th.muted).Render("  "+frame+" ")+fg(th.muted).Render("Bash go test ./... · running 12s"), ls[3].text, "a running one is muted")
-	assert.Equal(t, fg(th.muted).Render(frame+" ")+fg(th.text).Render("Read 2 files"), ls[0].text, "the title is muted while a member runs")
+	assert.Equal(t, fg(th.muted).Render("• ")+fg(th.text).Render("Read 2 files"), ls[0].text, "the dot is muted while a member runs")
 	assert.Equal(t, hit{}, ls[3].hit, "and inert")
 
 	tr.Apply(event.ToolEnd{CallID: "c", Name: "Bash", Summary: "42 lines", Body: numbered(42)})
@@ -1351,7 +1364,7 @@ func TestRunningMemberIsNeverExpanded(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		m.Update(m.spinner.Tick())
 		frame := spinnerFrame(time.Now())
-		want := []string{"", frame + " Read 1 file", "  ↳ a.go · 1 line", "  " + frame + " Bash go test ./... · running 3s", "      tail"}
+		want := []string{"", "• Read 1 file", "  ↳ a.go · 1 line", "  " + frame + " Bash go test ./... · running 3s", "      tail"}
 		require.Equal(t, want, body(m))
 
 		clickText(t, m, "  "+frame+" Bash go test ./... · running 3s")
@@ -1360,7 +1373,7 @@ func TestRunningMemberIsNeverExpanded(t *testing.T) {
 		press(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 		require.True(t, m.view().folds.all)
 		frame = spinnerFrame(time.Now())
-		assert.Equal(t, []string{"", frame + " Read 1 file", "  ↳ a.go · 1 line", "      out a", "  " + frame + " Bash go test ./... · running 4s", "      tail"}, body(m), "expand-all opens the settled member only")
+		assert.Equal(t, []string{"", "• Read 1 file", "  ↳ a.go · 1 line", "      out a", "  " + frame + " Bash go test ./... · running 4s", "      tail"}, body(m), "expand-all opens the settled member only")
 	})
 }
 
