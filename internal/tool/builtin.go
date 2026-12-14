@@ -76,7 +76,7 @@ func SubagentToolNames(tools []Tool) []string {
 
 // RuleSpecs is Specs of tools and of the tools rules know even when the
 // session lacks them: ToolSearch, Skill, WebSearch, AskUserQuestion,
-// ExitPlanMode, Agent, SendMessage, Workflow and StructuredOutput.
+// ExitPlanMode, Agent, SendMessage, TaskWait, Workflow and StructuredOutput.
 func RuleSpecs(tools []Tool) map[string]policy.ToolSpec {
-	return Specs(slices.Concat(tools, []Tool{NewToolSearch(nil, nil, nil, nil), NewSkill(nil, ""), NewWebSearch(nil), NewAskUserQuestion(nil), NewExitPlanMode(nil, nil), NewAgent(nil, nil), NewSendMessage(nil), NewWorkflow(nil, nil, 1, 1, false, false), NewStructuredOutput(nil, nil)}))
+	return Specs(slices.Concat(tools, []Tool{NewToolSearch(nil, nil, nil, nil), NewSkill(nil, ""), NewWebSearch(nil), NewAskUserQuestion(nil), NewExitPlanMode(nil, nil), NewAgent(nil, nil, false), NewSendMessage(nil), NewTaskWait(nil), NewWorkflow(nil, nil, 1, 1, false, false, false), NewStructuredOutput(nil, nil)}))
 }

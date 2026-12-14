@@ -344,6 +344,24 @@ func TestWaitsForChildAndPrintsTheWokenTurnsReply(t *testing.T) {
 	assert.Equal(t, "the child found it\n", h.out.String())
 }
 
+func TestPrintsTheReplyThatFollowsAChildAfterATurnEndedByTaskWait(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	gate := make(chan struct{})
+	steps := []ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(launchCall("c1", "look")),
+		pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "TaskWait", ID: "w1"}),
+		pigruntimetest.Text("the child found it"),
+	}
+
+	h := startWith(t, sb, agentConfig(), policy.Plan, "delegate", steps, []ai.FauxResponseStep{gatedText(gate, "child result")})
+	untilIdleWaiting(t, h.c)
+	close(gate)
+
+	require.NoError(t, h.wait(t))
+	assert.Equal(t, "the child found it\n", h.out.String())
+	assert.Equal(t, 3, h.faux.CallCount())
+}
+
 func TestWaitsForWorkflowAndPrintsTheWokenTurnsReply(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	gate := make(chan struct{})

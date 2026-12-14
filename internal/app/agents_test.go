@@ -194,8 +194,8 @@ func TestNoDefinitionsMeansNoAgentTools(t *testing.T) {
 	h.turn(t, "hi")
 
 	req := receive(t, requests)
-	assert.Equal(t, []string{"Read", "AskUserQuestion"}, req.ToolNames)
-	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewAskUserQuestion(nil)}, nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
+	assert.Equal(t, []string{"Read", "TaskWait", "AskUserQuestion"}, req.ToolNames)
+	assert.Equal(t, joinPrompt(buildPrompt(sb.Workspace, []tool.Tool{read, tool.NewTaskWait(nil), tool.NewAskUserQuestion(nil)}, nil, nil, nil, promptOptions{screen: true})), req.SystemPrompt)
 }
 
 func TestDefinitionsAddAgentAndSendMessageUnlessRuleRemovesThem(t *testing.T) {
@@ -207,9 +207,9 @@ func TestDefinitionsAddAgentAndSendMessageUnlessRuleRemovesThem(t *testing.T) {
 		// listed is whether the Workflow description lists agent types.
 		listed bool
 	}{
-		{"no rule", "", []string{"AskUserQuestion", "WebSearch", "Agent", "SendMessage", "Workflow"}, false},
-		{"agent", "Agent", []string{"AskUserQuestion", "WebSearch", "Workflow"}, true},
-		{"send message", "SendMessage", []string{"AskUserQuestion", "WebSearch", "Agent", "Workflow"}, false},
+		{"no rule", "", []string{"TaskWait", "AskUserQuestion", "WebSearch", "Agent", "SendMessage", "Workflow"}, false},
+		{"agent", "Agent", []string{"TaskWait", "AskUserQuestion", "WebSearch", "Workflow"}, true},
+		{"send message", "SendMessage", []string{"TaskWait", "AskUserQuestion", "WebSearch", "Agent", "Workflow"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sb := pigruntimetest.NewSandbox(t)
@@ -2156,4 +2156,169 @@ func TestSubagentsAreSentNestedInstructionsEachWithItsOwnSet(t *testing.T) {
 
 		assert.Equal(t, tc.want, strings.Count(req.raw, rule), tc.agent)
 	}
+}
+
+func taskWaitCall() ai.FauxResponseStep {
+	return pigruntimetest.ToolCalls(call("TaskWait", "w1"))
+}
+
+func launchCall(description string) pigruntimetest.Call {
+	return pigruntimetest.Call{Name: "Agent", ID: "a1", Args: map[string]any{"description": description, "prompt": "go", "subagent_type": "explorer"}}
+}
+
+// endsAgent lets the gated child id end and waits until its end notice is
+// queued. It may run off the test goroutine.
+func (a *agentHarness) endsAgent(t *testing.T, gate chan struct{}, id string) {
+	close(gate)
+	for !a.unread(id) {
+		select {
+		case <-a.changed:
+		case <-time.After(waitLimit):
+			t.Error("timed out waiting for the end notice to be queued")
+			return
+		}
+	}
+}
+
+func TestTaskWaitEndsTheTurnAndTheAgentsEndStartsTheNext(t *testing.T) {
+	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{}, agentDef("explorer"))
+	gate := make(chan struct{})
+	a.child.SetResponses([]ai.FauxResponseStep{gated(gate, "found it")})
+	requests := make(chan pigruntimetest.Request, 2)
+	a.faux.SetResponses([]ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(launchCall("find it")),
+		taskWaitCall(),
+		pigruntimetest.Capture(t, requests, "done"),
+	})
+	ends := turnEnds(a.c)
+
+	a.turn(t, "delegate")
+	assert.Equal(t, event.Completed, receiveEnd(t, ends).Outcome.Status)
+
+	assert.Equal(t, 2, a.faux.CallCount(), "the turn ends at TaskWait")
+	assert.Empty(t, requests)
+	close(gate)
+	req := receive(t, requests)
+	assert.Equal(t, []string{"delegate", "Agent t1 (explorer) completed: find it\nfound it"}, req.UserTexts)
+	assert.Equal(t, []string{"Agent t1 started. Its end is reported to you; TaskWait waits for it.", "Waiting."}, req.ToolResults)
+	assert.Equal(t, event.Completed, receiveEnd(t, ends).Outcome.Status)
+}
+
+func TestTaskWaitWakesForAnAgentThatEndedJustBefore(t *testing.T) {
+	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{}, agentDef("explorer"))
+	gate := make(chan struct{})
+	a.child.SetResponses([]ai.FauxResponseStep{gated(gate, "found it")})
+	requests := make(chan pigruntimetest.Request, 2)
+	a.faux.SetResponses([]ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(launchCall("find it")),
+		// The agent ends, and its notice is queued, before the model calls TaskWait.
+		ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+			a.endsAgent(t, gate, "t1")
+			return ai.FauxAssistantMessage(
+				ai.FauxContentBlocks{ai.FauxToolCall("TaskWait", map[string]any{}, &ai.FauxToolCallOptions{ID: "w1"})},
+				ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+			), nil
+		}),
+		pigruntimetest.Capture(t, requests, "done"),
+	})
+
+	a.turn(t, "delegate")
+
+	req := receive(t, requests)
+	assert.Equal(t, []string{"delegate", "Agent t1 (explorer) completed: find it\nfound it"}, req.UserTexts)
+	assert.Equal(t, "Waiting.", req.ToolResults[len(req.ToolResults)-1])
+}
+
+// endingTasks ends the agent its List finds running once it has reported it
+// running, so the end lands after TaskWait has decided to wait.
+type endingTasks struct {
+	Tasks
+	end func()
+}
+
+func (e endingTasks) List() []tool.TaskInfo {
+	infos := e.Tasks.List()
+	e.end()
+	return infos
+}
+
+func TestTaskWaitWakesForAnAgentThatEndsBeforeTheTurnDoes(t *testing.T) {
+	a := newAgentHarness(t, pigruntimetest.NewSandbox(t), Config{}, agentDef("explorer"))
+	gate := make(chan struct{})
+	a.child.SetResponses([]ai.FauxResponseStep{gated(gate, "found it")})
+	var armed atomic.Bool
+	end := sync.OnceFunc(func() { a.endsAgent(t, gate, "t1") })
+	a.c.cfg.Tasks = endingTasks{Tasks: a.c.cfg.Tasks, end: func() {
+		if armed.Load() {
+			end()
+		}
+	}}
+	requests := make(chan pigruntimetest.Request, 2)
+	a.faux.SetResponses([]ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(launchCall("find it")),
+		ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+			armed.Store(true)
+			return ai.FauxAssistantMessage(
+				ai.FauxContentBlocks{ai.FauxToolCall("TaskWait", map[string]any{}, &ai.FauxToolCallOptions{ID: "w1"})},
+				ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+			), nil
+		}),
+		pigruntimetest.Capture(t, requests, "done"),
+	})
+
+	a.turn(t, "delegate")
+
+	req := receive(t, requests)
+	assert.Equal(t, []string{"delegate", "Agent t1 (explorer) completed: find it\nfound it"}, req.UserTexts)
+	assert.Equal(t, 3, a.faux.CallCount())
+}
+
+func TestTaskWaitContinuesTheTurnUnlessARunningTaskWakesTheModel(t *testing.T) {
+	command := tool.TaskInfo{ID: "t1", Command: "make", Status: tool.TaskRunning}
+	agent := tool.TaskInfo{ID: "t1", Command: "look", Agent: "explorer", Status: tool.TaskRunning}
+	ended := tool.TaskInfo{ID: "t1", Command: "make", Status: tool.TaskCompleted}
+	for _, tc := range []struct {
+		name     string
+		wake     bool
+		infos    []tool.TaskInfo
+		waitsFor bool
+	}{
+		{"no task", true, nil, false},
+		{"a command that does not wake", false, []tool.TaskInfo{command}, false},
+		{"a task that ended", true, []tool.TaskInfo{ended}, false},
+		{"a command that wakes", true, []tool.TaskInfo{command}, true},
+		{"an agent without wake", false, []tool.TaskInfo{agent}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := openHarness(t, Config{Wake: tc.wake})
+			h.tasks.infos = tc.infos
+			requests := make(chan pigruntimetest.Request, 1)
+			h.faux.SetResponses([]ai.FauxResponseStep{taskWaitCall(), pigruntimetest.Capture(t, requests, "carried on")})
+
+			h.turn(t, "wait")
+
+			if tc.waitsFor {
+				assert.Equal(t, 1, h.faux.CallCount())
+				assert.Empty(t, requests)
+				return
+			}
+			assert.Equal(t, []string{"No running task would resume you."}, receive(t, requests).ToolResults)
+		})
+	}
+}
+
+func TestTaskWaitIsNotOfferedAfterABareDeny(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	rules, err := policy.NewRules(sb.Workspace, sb.Home, tool.RuleSpecs(nil), policy.Source{Name: "test", Deny: []string{"TaskWait"}})
+	require.NoError(t, err)
+	a := newAgentHarness(t, sb, Config{Rules: rules}, agentDef("explorer"))
+	requests := make(chan pigruntimetest.Request, 2)
+	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("found it")})
+	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(launchCall("find it")), pigruntimetest.Capture(t, requests, "launched"), pigruntimetest.Capture(t, requests, "ack")})
+
+	a.turn(t, "delegate")
+
+	req := receive(t, requests)
+	assert.NotContains(t, req.ToolNames, "TaskWait")
+	assert.Equal(t, []string{"Agent t1 started. Its end is reported to you."}, req.ToolResults)
 }

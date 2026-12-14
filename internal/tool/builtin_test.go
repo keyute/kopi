@@ -41,7 +41,7 @@ func TestSubagentToolNames(t *testing.T) {
 func TestRuleSpecsKnowToolsTheSessionLacks(t *testing.T) {
 	specs := RuleSpecs([]Tool{{Name: "Read"}})
 
-	for _, name := range []string{"Read", "ToolSearch", "Skill", "WebSearch", "AskUserQuestion", "ExitPlanMode", "Agent", "SendMessage", "Workflow", "StructuredOutput"} {
+	for _, name := range []string{"Read", "ToolSearch", "Skill", "WebSearch", "AskUserQuestion", "ExitPlanMode", "Agent", "SendMessage", "TaskWait", "Workflow", "StructuredOutput"} {
 		assert.Contains(t, specs, name)
 	}
 }

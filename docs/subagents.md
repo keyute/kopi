@@ -33,7 +33,7 @@ Kopi does not start, naming the file, on an unknown field, a missing or multi-li
 
 ## Use
 
-The main agent starts a subagent with `Agent`: a short description, the prompt and the subagent's name. Every subagent runs in the background, and the call returns at once with a task id such as `t3`. When it ends, the main agent is told its final message. At most 20 subagents run at once; their turns and time are unlimited.
+The main agent starts a subagent with `Agent`: a short description, the prompt and the subagent's name. Every subagent runs in the background, and the call returns at once with a task id such as `t3`. When it ends, the main agent is told its final message, and it can wait for that with [`TaskWait`](tools.md#background-tasks). At most 20 subagents run at once; their turns and time are unlimited.
 
 - `SendMessage` sends a running subagent a further message by task id, which it reads when its current step ends. An ended one starts again with its earlier context and reports again. A bare `deny` rule for `SendMessage` removes it.
 - `TaskStop` stops a subagent, and so does the [`stop-agent`](configuration.md#keys) key in `/tasks`, which also opens its view with Enter.
@@ -44,7 +44,7 @@ The main agent starts a subagent with `Agent`: a short description, the prompt a
 ## What a subagent gets
 
 - Its prompt is Kopi's own text, the definition's body, the instruction files (unless `instructions: false`), then what its MCP servers report.
-- Its tools are the session's, or the `tools` list, but never `Agent`, `SendMessage`, `Workflow`, `AskUserQuestion`, `ExitPlanMode` or `TaskStop`; naming one in `tools` fails at start. So a subagent cannot start subagents. An MCP tool named in `tools` that is not available is left out without an error.
+- Its tools are the session's, or the `tools` list, but never `Agent`, `SendMessage`, `Workflow`, `AskUserQuestion`, `ExitPlanMode`, `TaskStop` or `TaskWait`; naming one in `tools` fails at start. So a subagent cannot start subagents. An MCP tool named in `tools` that is not available is left out without an error.
 - It cannot reach the session's [plan file](tools.md#exitplanmode); its `Read` and `Grep` reach the session's [saved output](tools.md#saved-output), its own and others'.
 - Directories added with [`/add-dir`](usage.md#add-dir-and-remove-dir) or `--add-dir` reach subagents and [workflow](workflows.md) agents; after `/remove-dir` their file tools lose the directory at once.
 - Its `Bash` runs in the foreground only, and a command still running at its timeout is stopped.
