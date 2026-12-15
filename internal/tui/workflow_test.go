@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
@@ -263,7 +264,7 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 			"  Survey · 1/1",
 			"    • explorer › list route files        40s · 12.3k",
 			"  Review · 0/3",
-			"    • reviewer › users.ts                48s · 18.2k",
+			"    " + spinnerFrame(time.Now()) + " reviewer › users.ts                48s · 18.2k",
 			"    • reviewer › pay.ts        failed · 1m 3s · 9.0k",
 			"    • reviewer › auth.ts                      queued",
 			"",
@@ -290,7 +291,7 @@ func TestWorkflowDialogBulletsFollowTheState(t *testing.T) {
 		w := openFromRow(t, m)
 		th := m.th
 		for i, want := range []string{
-			fg(th.success).Render("•"), fg(th.muted).Render("•"), fg(th.error).Render("•"), fg(th.dim).Render("•"),
+			fg(th.success).Render("•"), fg(th.muted).Render(spinnerFrame(time.Now())), fg(th.error).Render("•"), fg(th.dim).Render("•"),
 		} {
 			assert.Contains(t, w.d.options[i].drawn[len(w.d.options[i].drawn)-1].text, "    "+want+" ", "option %d", i)
 		}
@@ -341,6 +342,26 @@ func TestWorkflowDialogRunningTimesAdvanceEachSecond(t *testing.T) {
 		assert.Contains(t, box[7], "51s · 18.2k")
 		assert.Contains(t, box[2], "2m 13s")
 		assert.Contains(t, box[5], "40s · 12.3k", "an ended agent's time is fixed")
+	})
+}
+
+func TestWorkflowDialogRedrawsARunningAgentOnANewFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 52)
+		openFromRow(t, m)
+		first := workflowBox(t, m)
+		require.Contains(t, first[7], spinnerFrame(time.Now()))
+		reads := c.workflowReads
+
+		time.Sleep(spinner.MiniDot.FPS)
+		m.arrange()
+
+		next := workflowBox(t, m)
+		assert.Contains(t, next[7], spinnerFrame(time.Now()))
+		assert.NotEqual(t, first[7], next[7], "the frame advances inside the second")
+		assert.Equal(t, first[:7], next[:7])
+		assert.Equal(t, first[8:], next[8:], "the other rows stand")
+		assert.Equal(t, reads, c.workflowReads)
 	})
 }
 
@@ -467,7 +488,7 @@ func TestWorkflowDialogDismissWhileWatchingReturnsToTheListOnTheSameAgent(t *tes
 		assert.False(t, w.watching)
 		assert.Equal(t, app.Main, m.shown)
 		assert.Equal(t, 2, m.rows.workflowSel[w.id])
-		assert.Contains(t, strings.Join(workflowBox(t, m), "\n"), "❭   • reviewer › users.ts")
+		assert.Contains(t, strings.Join(workflowBox(t, m), "\n"), "❭   "+spinnerFrame(time.Now())+" reviewer › users.ts")
 		assert.Contains(t, m.views, "s2", "a running agent's view stays")
 
 		press(m, down)

@@ -291,7 +291,7 @@ func taskRow(info tool.TaskInfo, now time.Time, width int, th theme) string {
 	if info.Status == tool.TaskFailed || info.Status == tool.TaskStopped {
 		meta = string(info.Status) + " · " + meta
 	}
-	return stateRow("  "+stateBullet(info.Status, th)+" ", taskWhat(info), meta, width, th)
+	return stateRow("  "+stateBullet(info.Status, now, th)+" ", taskWhat(info), meta, width, th)
 }
 
 func cut(s string, width int) string { return ansi.Truncate(s, max(1, width), "…") }

@@ -165,10 +165,12 @@ type workflowDialog struct {
 	rows  []line
 	head  [2]string
 	cache map[int]drawnAgent
-	// width, th and at are what the rows were drawn for; at is the displayed
-	// second, which only running rows and the header depend on.
+	// width, th and now are what the rows were drawn for; at is now's second,
+	// which with its spinner frame is all that only running rows and the header
+	// depend on.
 	width int
 	th    theme
+	now   time.Time
 	at    time.Time
 	// clock is whether the header's elapsed time is still counting.
 	clock bool
@@ -184,11 +186,13 @@ type workflowDialog struct {
 	watchID string
 }
 
-// drawnAgent is an agent's row as drawn for the agent's state at one second.
+// drawnAgent is an agent's row as drawn for the agent's state at one second
+// and spinner frame.
 type drawnAgent struct {
-	a   app.WorkflowAgent
-	at  time.Time
-	row line
+	a     app.WorkflowAgent
+	at    time.Time
+	frame string
+	row   line
 }
 
 // openWorkflow opens the progress dialog of run id on the agent last selected
@@ -232,12 +236,13 @@ func findAgent(agents []app.WorkflowAgent, n int) int {
 	return slices.IndexFunc(agents, func(a app.WorkflowAgent) bool { return a.N == n })
 }
 
-// sync brings the rows up to date with the snapshot, width, theme and second.
-// A frame where none changed does no work.
+// sync brings the rows up to date with the snapshot, width, theme, second and
+// spinner frame. A frame where none changed does no work.
 func (w *workflowDialog) sync(width int, th theme) {
-	at := time.Now().Truncate(time.Second)
+	now := time.Now()
+	at := now.Truncate(time.Second)
 	resized := width != w.width || th != w.th
-	if !resized && !w.stale && (!w.clock || at.Equal(w.at)) {
+	if !resized && !w.stale && (!w.clock || at.Equal(w.at) && spinnerFrame(now) == spinnerFrame(w.now)) {
 		return
 	}
 	if resized {
@@ -247,7 +252,7 @@ func (w *workflowDialog) sync(width int, th theme) {
 	if w.stale {
 		w.read()
 	}
-	w.at = at
+	w.now, w.at = now, at
 	w.clock = w.run.Ended.IsZero()
 	w.build()
 }
@@ -263,10 +268,11 @@ func (w *workflowDialog) build() {
 	var phases []*group
 	byPhase := map[string]*group{}
 	var plain []int
+	frame := spinnerFrame(w.now)
 	for i, a := range w.agents {
 		running := a.State == tool.TaskRunning
-		if c, ok := w.cache[a.N]; !ok || c.a != a || (running && c.at != w.at) {
-			w.cache[a.N] = drawnAgent{a: a, at: w.at, row: w.drawAgent(a)}
+		if c, ok := w.cache[a.N]; !ok || c.a != a || (running && (c.at != w.at || c.frame != frame)) {
+			w.cache[a.N] = drawnAgent{a: a, at: w.at, frame: frame, row: w.drawAgent(a)}
 		}
 		if a.Phase == "" {
 			plain = append(plain, i)
@@ -358,13 +364,12 @@ func agentWhat(a app.WorkflowAgent) string {
 	return name + " #" + strconv.Itoa(a.N)
 }
 
-// stateBullet is the bullet of a list row in the colour of state.
-func stateBullet(state tool.TaskStatus, th theme) string {
-	if state == app.WorkflowQueued {
-		return fg(th.dim).Render("•")
-	}
-	bullet, _ := taskTone(state).styles(th)
-	return bullet.Render("•")
+// stateBullet is the bullet of a list row in the colour of state, a spinner
+// frame while it runs.
+func stateBullet(state tool.TaskStatus, now time.Time, th theme) string {
+	t := taskTone(state)
+	bullet, _ := t.styles(th)
+	return bullet.Render(t.marker("•", now))
 }
 
 // stateRow is a list row of width cells: lead, what the row is, cut to leave
@@ -403,7 +408,7 @@ func (w *workflowDialog) drawAgent(a app.WorkflowAgent) line {
 	if a.ContextTokens > 0 {
 		meta = append(meta, compactCount(a.ContextTokens))
 	}
-	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.th) + " "
+	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.now, w.th) + " "
 	return inset(stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th), indent)
 }
 

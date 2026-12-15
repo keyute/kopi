@@ -155,7 +155,10 @@ func TestToneStylesBulletAndLine(t *testing.T) {
 		tone         tone
 		bullet, line lipgloss.Style
 	}{
+		"queued":  {toneQueued, fg(th.dim), fg(th.dim)},
+		"pending": {tonePending, fg(th.muted), fg(th.muted)},
 		"running": {toneRunning, fg(th.muted), fg(th.muted)},
+		"waiting": {toneWaiting, fg(th.muted), fg(th.muted)},
 		"ok":      {toneOK, fg(th.success), fg(th.dim)},
 		"refused": {toneRefused, fg(th.warning), fg(th.warning)},
 		"failed":  {toneFailed, fg(th.error), fg(th.error)},
@@ -165,16 +168,54 @@ func TestToneStylesBulletAndLine(t *testing.T) {
 		assert.Equal(t, tc.line.Render("↳"), line.Render("↳"), name)
 	}
 
-	for state, want := range map[transcript.State]tone{
-		transcript.Running: toneRunning, transcript.OK: toneOK, transcript.Denied: toneRefused,
-		transcript.Rejected: toneRefused, transcript.Unfinished: toneRefused, transcript.Failed: toneFailed,
-	} {
-		assert.Equal(t, want, callTone(state), state)
-	}
 	for status, want := range map[tool.TaskStatus]tone{
 		tool.TaskRunning: toneRunning, tool.TaskCompleted: toneOK, tool.TaskStopped: toneRefused, tool.TaskFailed: toneFailed,
+		app.WorkflowQueued: toneQueued,
 	} {
 		assert.Equal(t, want, taskTone(status), status)
+	}
+}
+
+func TestToneMarkerSpinsOnlyWhileRunning(t *testing.T) {
+	for _, tc := range []tone{toneQueued, tonePending, toneWaiting, toneOK, toneRefused, toneFailed} {
+		assert.Equal(t, "•", tc.marker("•", t0), tc)
+	}
+	assert.Equal(t, spinnerFrame(t0), toneRunning.marker("•", t0))
+}
+
+func TestCallTone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		call transcript.Call
+		want tone
+	}{
+		"ok":          {transcript.Call{State: transcript.OK}, toneOK},
+		"denied":      {transcript.Call{State: transcript.Denied}, toneRefused},
+		"rejected":    {transcript.Call{State: transcript.Rejected}, toneRefused},
+		"unfinished":  {transcript.Call{State: transcript.Unfinished}, toneRefused},
+		"failed":      {transcript.Call{State: transcript.Failed}, toneFailed},
+		"not begun":   {transcript.Call{State: transcript.Running}, tonePending},
+		"began":       {transcript.Call{State: transcript.Running, Began: t0}, toneRunning},
+		"approval":    {transcript.Call{State: transcript.Running, Waiting: policy.WaitApproval}, toneWaiting},
+		"review":      {transcript.Call{State: transcript.Running, Began: t0, Waiting: policy.WaitReview}, toneWaiting},
+		"settled ran": {transcript.Call{State: transcript.OK, Began: t0}, toneOK},
+	} {
+		assert.Equal(t, tc.want, callTone(tc.call), name)
+	}
+}
+
+func TestCommandTone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		c    event.UserCommand
+		want tone
+	}{
+		"queued":  {event.UserCommand{State: event.CommandQueued}, toneQueued},
+		"running": {event.UserCommand{State: event.CommandRunning}, toneRunning},
+		"exited":  {event.UserCommand{State: event.CommandExited}, toneOK},
+		"failed":  {event.UserCommand{State: event.CommandExited, Failed: true}, toneFailed},
+		"stopped": {event.UserCommand{State: event.CommandStopped}, toneRefused},
+		"moved":   {event.UserCommand{State: event.CommandMoved}, toneQueued},
+	} {
+		assert.Equal(t, tc.want, commandTone(tc.c), name)
 	}
 }
 
@@ -974,7 +1015,7 @@ func TestCommandHint(t *testing.T) {
 			tc.o.Now = now
 			got := commandHintRows(tc.c, tc.o, th)
 			require.Len(t, got, 1)
-			assert.Equal(t, "  "+marker("↳", tc.c.State == event.CommandRunning, now)+" "+tc.want, ansi.Strip(got[0]))
+			assert.Equal(t, "  "+commandTone(tc.c).marker("↳", now)+" "+tc.want, ansi.Strip(got[0]))
 		})
 	}
 
@@ -1102,10 +1143,10 @@ func TestRunningRowShowsItsClockOnlyAfterHintDelay(t *testing.T) {
 		"any tool": {CallID: "a", Name: "WebFetch", Title: "WebFetch https://go.dev/doc", Action: readAction},
 	} {
 		tr, c, f := liveTranscript(start, event.ToolBegan{CallID: "a", At: t0})
-		title := "• " + start.Title
 		spinning := func(now time.Time) string { return spinnerFrame(now) + " " + start.Title }
 
-		assert.Equal(t, []string{title}, shown(tr, c, f, t0.Add(hintDelay-time.Millisecond)), name)
+		assert.Equal(t, []string{spinning(t0)}, shown(tr, c, f, t0), name)
+		assert.Equal(t, []string{spinning(t0.Add(hintDelay - time.Millisecond))}, shown(tr, c, f, t0.Add(hintDelay-time.Millisecond)), name)
 		assert.Equal(t, []string{spinning(t0.Add(hintDelay)), "  ↳ running 2s"}, shown(tr, c, f, t0.Add(hintDelay)), name)
 		assert.Equal(t, []string{spinning(t0.Add(72 * time.Second)), "  ↳ running 1m 12s"}, shown(tr, c, f, t0.Add(72*time.Second)), name)
 		assert.Empty(t, c.entries, "a running row is never stored")
@@ -1126,7 +1167,7 @@ func TestRunningRowShowsItsClockOnlyAfterHintDelay(t *testing.T) {
 func TestRunningBashRowShowsTheEndOfItsOutput(t *testing.T) {
 	tr, c, f := liveTranscript(goTest("a"), event.ToolBegan{CallID: "a", At: t0}, event.ToolOutput{CallID: "a", Text: numbered(42) + "\n"})
 
-	assert.Equal(t, []string{"• Bash go test ./..."}, shown(tr, c, f, t0.Add(time.Second)), "nothing until hintDelay")
+	assert.Equal(t, []string{spinnerFrame(t0.Add(time.Second)) + " Bash go test ./..."}, shown(tr, c, f, t0.Add(time.Second)), "no line or output until hintDelay")
 	assert.Equal(t, []string{
 		spinnerFrame(t0.Add(12*time.Second)) + " Bash go test ./...", "  ↳ running 12s",
 		"      … 37 earlier lines", "      line 38", "      line 39", "      line 40", "      line 41", "      line 42",
@@ -1240,7 +1281,7 @@ func TestRunningCallNamesTheBackgroundKeyOnlyWhenItActs(t *testing.T) {
 	assert.Contains(t, plainRows(texts(member)), "  "+frame+" Bash x · running 12s · ctrl+b to background")
 }
 
-func TestRowSpinsOnlyWhileItShowsRunning(t *testing.T) {
+func TestRowSpinsWhileItRuns(t *testing.T) {
 	th := mocha()
 	call := transcript.Call{ID: "a", State: transcript.Running, Title: "t", Began: t0}
 	title := func(c transcript.Call, now time.Time) string {
@@ -1251,10 +1292,14 @@ func TestRowSpinsOnlyWhileItShowsRunning(t *testing.T) {
 		return fg(th.muted).Render(spinnerFrame(now)+" ") + fg(th.text).Render("t")
 	}
 
-	assert.Equal(t, dot, title(call, t0.Add(hintDelay-time.Millisecond)), "held back for hintDelay")
+	assert.Equal(t, frame(t0), title(call, t0), "from the first frame after it began")
 	assert.Equal(t, frame(t0.Add(hintDelay)), title(call, t0.Add(hintDelay)))
 	assert.Contains(t, spinner.MiniDot.Frames, spinnerFrame(t0.Add(hintDelay)))
 	assert.NotEqual(t, title(call, t0.Add(hintDelay)), title(call, t0.Add(hintDelay+spinner.MiniDot.FPS)), "the frame advances")
+
+	notBegun := call
+	notBegun.Began = time.Time{}
+	assert.Equal(t, dot, title(notBegun, t0.Add(12*time.Second)), "no spinner before it begins")
 
 	for _, on := range []policy.Wait{policy.WaitApproval, policy.WaitReview} {
 		waiting := call
@@ -1273,10 +1318,11 @@ func TestGroupMarksItsRunningMembersAndTitle(t *testing.T) {
 		return renderGroup(transcript.Group{Calls: []transcript.Call{done, running, waiting}}, blockFolds{expanded: []bool{false, false, false}}, "", now, 60, th, callBody)
 	}
 
-	before := draw(t0.Add(hintDelay - time.Millisecond))
+	early := t0.Add(hintDelay - time.Millisecond)
+	before := draw(early)
 	assert.Equal(t, muted.Render("• ")+text.Render("Read 1 file"), before[0].text)
 	assert.Equal(t, fg(th.dim).Render("  ↳ ")+fg(th.dim).Render("Read a.go · 1 line"), before[1].text, "a finished sibling keeps its arrow")
-	assert.Equal(t, muted.Render("  ↳ ")+muted.Render("Bash x"), before[2].text, "held back for hintDelay")
+	assert.Equal(t, muted.Render("  "+spinnerFrame(early)+" ")+muted.Render("Bash x"), before[2].text, "spins before the running line shows")
 
 	now := t0.Add(12 * time.Second)
 	after := draw(now)

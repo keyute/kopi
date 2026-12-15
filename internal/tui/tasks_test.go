@@ -59,6 +59,11 @@ func listRow(cursor bool, what, meta string, width int) string {
 	return lead + what + strings.Repeat(" ", width-lipgloss.Width(lead+what+meta)) + meta
 }
 
+// runningRow is listRow for a running task, whose bullet is the spinner's frame now.
+func runningRow(cursor bool, what, meta string, width int) string {
+	return strings.Replace(listRow(cursor, what, meta, width), "•", spinnerFrame(time.Now()), 1)
+}
+
 func TestTasksWithNoTasksFlashesAndOpensNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := newTestModel(t, 60, 30)
@@ -84,7 +89,7 @@ func TestTasksOpensTheListAtTheBottom(t *testing.T) {
 			rule,
 			"  Background tasks",
 			"",
-			listRow(true, "sleep 30", "1m 2s", 60),
+			runningRow(true, "sleep 30", "1m 2s", 60),
 			"  Finished",
 			listRow(false, "make build", "5s", 60),
 			"",
@@ -119,7 +124,7 @@ func TestTasksListNamesAnAgentTask(t *testing.T) {
 		submitText(m, "/tasks")
 
 		rows := dialogRows(t, m)
-		assert.Equal(t, listRow(true, "sleep 30", "1m 2s", 60), rows[3])
+		assert.Equal(t, runningRow(true, "sleep 30", "1m 2s", 60), rows[3])
 		assert.Equal(t, listRow(false, "explore › look around", "5s", 60), rows[5])
 	})
 }
@@ -314,7 +319,7 @@ func TestTasksBackAndInterruptNavigate(t *testing.T) {
 
 		press(m, enter)
 		press(m, escape)
-		assert.Equal(t, listRow(true, "sleep 30", "1m 2s", 60), dialogRows(t, m)[3], "interrupt goes back to the list")
+		assert.Equal(t, runningRow(true, "sleep 30", "1m 2s", 60), dialogRows(t, m)[3], "interrupt goes back to the list")
 
 		press(m, escape)
 		assert.Nil(t, tasksOf(m))
@@ -406,7 +411,7 @@ func TestTasksChangedRefreshesKeepingTheSelection(t *testing.T) {
 
 		rows := dialogRows(t, m)
 		assert.Equal(t, []string{
-			listRow(false, "sleep 30", "1m 2s", 60),
+			runningRow(false, "sleep 30", "1m 2s", 60),
 			"  Finished",
 			listRow(false, "true", "failed · 0s", 60),
 			listRow(true, "make build", "5s", 60),
@@ -440,7 +445,7 @@ func TestTasksListBulletsFollowTheStatus(t *testing.T) {
 		submitText(m, "/tasks")
 
 		th := m.th
-		for i, want := range []string{fg(th.muted).Render("•"), fg(th.error).Render("•"), fg(th.warning).Render("•"), fg(th.success).Render("•")} {
+		for i, want := range []string{fg(th.muted).Render(spinnerFrame(time.Now())), fg(th.error).Render("•"), fg(th.warning).Render("•"), fg(th.success).Render("•")} {
 			drawn := tasksOf(m).d.options[i].drawn
 			assert.Contains(t, drawn[len(drawn)-1].text, "  "+want+" ", "option %d", i)
 		}
@@ -452,11 +457,11 @@ func TestTasksRunningTimesAdvanceEachSecond(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := tasksModel(t)
 		submitText(m, "/tasks")
-		assert.Equal(t, listRow(true, "sleep 30", "1m 2s", 60), dialogRows(t, m)[3])
+		assert.Equal(t, runningRow(true, "sleep 30", "1m 2s", 60), dialogRows(t, m)[3])
 
 		time.Sleep(time.Second)
 		m.Update(m.spinner.Tick())
-		assert.Equal(t, listRow(true, "sleep 30", "1m 3s", 60), dialogRows(t, m)[3], "in the list")
+		assert.Equal(t, runningRow(true, "sleep 30", "1m 3s", 60), dialogRows(t, m)[3], "in the list")
 
 		press(m, enter)
 		time.Sleep(time.Second)
