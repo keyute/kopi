@@ -35,6 +35,6 @@ These are the rules for adding something.
 - A call for which `Call.Clocked` holds is drawn on every tick and never cached; a settled one is cached.
 - Only `tick()` starts the spinner's tick. A tick advances the animation timestamp; elapsed time and delays use the current time, subtracting the exact start before rounding. No tick compares against a remembered time to decide whether to draw, except the workflow dialog's cache.
 - Running output is cut once at its source and once on screen, by `tailRows`.
-- Text and rows that would flash are held back for `hintDelay`; a marker is not. A user command's `running` label and live output show immediately; only the running elapsed time and key hints wait.
+- Text and rows that would flash are held back for `hintDelay`; a marker is not. Only `due` compares against `hintDelay`, and a delay counts from when the thing first became active, never from a change of phase. A user command's `running` label and live output show immediately; only the running elapsed time and key hints wait.
 - A key that acts on a command is named on that command's row, never on the working row.
 - Only `relayout` tests for a held drag to skip a redraw.

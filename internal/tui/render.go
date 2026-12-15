@@ -372,29 +372,28 @@ func spinnerFrame(at time.Time) string {
 }
 
 // callLine is what shows under a row's title, or after a member's title, and
-// the click it takes. A running call shows nothing until it has run or waited
-// for hintDelay, so one that ends at once never flashes. bg is the key that
-// moves a command to the background, "" when none acts.
+// the click it takes. A running call shows nothing until hintDelay after it
+// first waited or began, then always one of: what it waits on, how long it has
+// run, or queued between its wait and its start. bg is the key that moves a
+// command to the background, "" when none acts.
 func callLine(c transcript.Call, bg string, now time.Time) (string, hit) {
 	switch c.State {
 	case transcript.Running:
-		if c.Waiting != policy.NotWaiting {
-			switch {
-			case now.Sub(c.WaitingSince) < hintDelay:
-				return "", hit{}
-			case c.Waiting == policy.WaitReview:
-				return "under review", hit{}
-			}
+		switch {
+		case !due(c.ActiveSince, now):
+			return "", hit{}
+		case c.Waiting == policy.WaitReview:
+			return "under review", hit{}
+		case c.Waiting != policy.NotWaiting:
 			return "waiting for approval", hit{}
-		}
-		if !c.Began.IsZero() && now.Sub(c.Began) >= hintDelay {
+		case !c.Began.IsZero():
 			text := "running " + formatDuration(now.Sub(c.Began))
 			if c.Backgroundable && bg != "" {
 				text += " · " + bg + " to background"
 			}
 			return text, hit{}
 		}
-		return "", hit{}
+		return "queued", hit{}
 	case transcript.OK:
 		return c.Summary, openHit(c)
 	case transcript.Failed:
@@ -561,17 +560,18 @@ func renderTurn(t transcript.Turn, v verb, width int, th theme) []line {
 	var c lipgloss.Style
 	switch t.Outcome.Status {
 	case event.Completed:
-		if t.Elapsed == 0 {
+		took := elapsedText(" for ", t.Elapsed)
+		if took == "" {
 			return nil
 		}
-		text, c = v.ed+" for "+formatDuration(t.Elapsed), fg(th.dim)
+		text, c = v.ed+took, fg(th.dim)
 	case event.Interrupted:
 		text, c = "Interrupted", fg(th.warning)
 	case event.Failed:
 		text, c = "Failed", fg(th.error)
 	}
-	if t.Outcome.Status != event.Completed && t.Elapsed > 0 {
-		text += " after " + formatDuration(t.Elapsed)
+	if t.Outcome.Status != event.Completed {
+		text += elapsedText(" after ", t.Elapsed)
 	}
 	o := &outline{width: width}
 	o.title("κ ", c, text, c, hit{})
@@ -594,7 +594,7 @@ func renderTask(t transcript.Task, expanded bool, width int, th theme) []line {
 	if t.Agent != "" {
 		head = oneLine(t.Agent) + " " + word + " · "
 	}
-	tail := " · " + formatDuration(t.Elapsed)
+	tail := elapsedText(" · ", t.Elapsed)
 	command, _, _ := strings.Cut(t.Command, "\n")
 	command = cut(oneLine(command), width-2-lipgloss.Width(head+tail))
 	result := bodyText(t.Result)
@@ -632,8 +632,8 @@ type commandOptions struct {
 	Expanded bool
 	Unread   bool
 	Frame    string
-	// Elapsed is the time a running command has run so far.
-	Elapsed time.Duration
+	// Now is the time a running command's elapsed time and hints are drawn at.
+	Now time.Time
 	// BackgroundKey and StopKey name the keys of the running hints; empty omits one.
 	BackgroundKey, StopKey string
 	// Hit is what a click on the hint row does; it applies only when there is output.
@@ -674,13 +674,6 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 // commandHint is the hint row's text and style; exit is the style of the exit
 // word when it is coloured apart from the rest.
 func commandHint(c event.UserCommand, o commandOptions, th theme) (text string, style lipgloss.Style, exit *lipgloss.Style) {
-	// since is " · 12s" or "" under a second.
-	since := func(sep string, d time.Duration) string {
-		if d < time.Second {
-			return ""
-		}
-		return sep + formatDuration(d)
-	}
 	unread := ""
 	if o.Unread {
 		unread = " · unread"
@@ -690,10 +683,10 @@ func commandHint(c event.UserCommand, o commandOptions, th theme) (text string, 
 	case event.CommandQueued:
 		return "queued", style, nil
 	case event.CommandRunning:
-		if o.Elapsed < hintDelay {
+		if !due(c.Started, o.Now) {
 			return "running", style, nil
 		}
-		text := "running " + formatDuration(o.Elapsed)
+		text := "running " + formatDuration(o.Now.Sub(c.Started))
 		if o.BackgroundKey != "" {
 			text += " · " + o.BackgroundKey + " to background"
 		}
@@ -702,15 +695,23 @@ func commandHint(c event.UserCommand, o commandOptions, th theme) (text string, 
 		}
 		return text, style, nil
 	case event.CommandExited:
-		text := c.Exit + since(" · ", c.Elapsed) + unread
+		text := c.Exit + elapsedText(" · ", c.Elapsed) + unread
 		if c.Failed {
 			return text, style, nil
 		}
 		return text, style, &word
 	case event.CommandStopped:
-		return "stopped" + since(" after ", c.Elapsed) + unread, style, nil
+		return "stopped" + elapsedText(" after ", c.Elapsed) + unread, style, nil
 	}
-	return "moved to background" + since(" after ", c.Elapsed), style, nil
+	return "moved to background" + elapsedText(" after ", c.Elapsed), style, nil
+}
+
+// elapsedText is sep and d, or "" under a second.
+func elapsedText(sep string, d time.Duration) string {
+	if d < time.Second {
+		return ""
+	}
+	return sep + formatDuration(d)
 }
 
 // formatDuration renders d as "41s", "1m 12s" or "1h 2m".

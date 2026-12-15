@@ -176,7 +176,7 @@ Defaults: left `$agent`, `$model`; right `$tokens`, `$elapsed`.
 | `cost` | Estimated cost; absent while zero |
 | `elapsed` | Current turn's run time; absent while idle |
 | `state` | `running`, `completed`, `failed` or `stopped` |
-| `activity` | The tool call running now; absent when none |
+| `activity` | The tool call running now, once it has lasted two seconds; absent when none |
 | `id` | The task id (`t3`) |
 
 ### `rows.workflow`

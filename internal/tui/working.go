@@ -11,8 +11,14 @@ import (
 )
 
 // hintDelay holds back tool call details, activity and a user command's
-// elapsed time and key hints so short-lived work does not flash them.
+// elapsed time and key hints so short-lived work does not flash them. Only due
+// compares against it.
 const hintDelay = 2 * time.Second
+
+// due reports whether what became active at since has lasted hintDelay at now.
+func due(since, now time.Time) bool {
+	return !since.IsZero() && now.Sub(since) >= hintDelay
+}
 
 // newSpinner uses MiniDot, whose frames are one column wide, so the text
 // after it starts two in.
@@ -39,7 +45,7 @@ func (m *model) workingText() (string, bool) {
 		return v.verb.ing + "… " + formatDuration(time.Since(v.turnStart)), true
 	case m.shown != app.Main:
 		return "", false
-	case m.activity != "" && time.Since(m.activitySince) >= hintDelay:
+	case m.activity != "" && due(m.activitySince, time.Now()):
 		return m.activity, true
 	case m.waiting():
 		return m.waitingOn() + " still running", true
