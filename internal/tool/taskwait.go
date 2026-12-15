@@ -34,14 +34,22 @@ func NewTaskWait(waking func() bool) Tool {
 			return Result{Text: taskWaiting, EndTurn: true}, nil
 		},
 		Display: Display{
-			Title:  func(json.RawMessage) string { return "TaskWait" },
-			Body:   func(string) string { return "" },
-			Action: Action{Verb: "Checked", One: "task", Many: "tasks"},
+			Title: func(json.RawMessage) string { return "TaskWait" },
+			Done:  func(json.RawMessage) string { return "Paused to wait for tasks" },
+			Body:  func(string) string { return "" },
+			Summary: func(output string) string {
+				if output == taskWaiting {
+					return ""
+				}
+				return "nothing to wait for"
+			},
+			Action: Action{Verb: "Paused", One: "to wait for tasks"},
 			Outcome: func(_ json.RawMessage, output string) (string, Action) {
-				if output != taskWaiting {
+				if output == taskWaiting {
 					return "", Action{}
 				}
-				return "Waiting for tasks", Action{Verb: "Waited for", One: "tasks"}
+				// Nothing was waited for, so the row keeps the call's title.
+				return "TaskWait", Action{Verb: "Found", One: "no task to wait for"}
 			},
 		},
 	}
