@@ -22,23 +22,21 @@ Or [build from source](docs/development.md#build).
 ## Quick start
 
 ```sh
-kopi login                 # list providers
-kopi login <provider>
+kopi
 ```
 
-Kopi picks a [default model](docs/configuration.md#model). To choose one, set `model` in `~/.kopi/config.json`:
+On first start, Kopi asks which [provider](docs/providers.md#login) to log in to, then opens a session on its default model. If it finds a credential in your environment, such as an API key, it skips the login. To choose the model yourself, set [`model`](docs/configuration.md#model).
 
-```json
-{ "version": 1, "model": "openai-codex/gpt-5.6-luna" }
-```
+Sessions start in plan mode; Shift+Tab or `/execute` switches to execute mode.
+
+For one prompt without the interface, use print mode:
 
 ```sh
-kopi                       # fullscreen interface, starts in plan mode
-kopi -p "explain main.go"  # print mode
+kopi -p "explain main.go"
 git diff | kopi -p "review this"
 ```
 
-Shift+Tab or `/execute` switches from plan to execute mode.
+Print mode never asks you to log in: start `kopi` once first, or run `kopi login <provider>`.
 
 ## Documentation
 
