@@ -302,13 +302,46 @@ func TestStatusLineDropsAnEntryWholeAtANarrowWidth(t *testing.T) {
 	assert.Equal(t, "  b", strings.TrimRight(ansi.Strip(statusLine(in, layout, 15, mocha())), " "))
 }
 
-func TestStatusLineWarnsFromNinetyPercent(t *testing.T) {
+func TestStatusLineWarnsFromNinetyPercentOfTheCompactionPoint(t *testing.T) {
 	th := mocha()
-	s := app.Status{Model: "a/b", ContextTokens: 899, ContextWindow: 1000}
-	assert.Contains(t, statusLine(statusInput{Status: s}, defaultLayout, 40, th), fg(th.text).Render("89.9%"))
+	for _, tc := range []struct {
+		name                      string
+		tokens, window, compactAt int
+		warn                      bool
+		context, notice           string
+	}{
+		{"just under", 719, 1000, 800, false, "71.9%", ""},
+		{"at", 720, 1000, 800, true, "72.0%", "compacts at 80.0%"},
+		{"over the window share the old rule warned at", 950, 1000, 800, true, "95.0%", "compacts at 80.0%"},
+		{"compaction point unknown", 950, 1000, 0, false, "95.0%", ""},
+		{"reserve over the window", 950, 1000, -100, false, "95.0%", ""},
+		{"128k window", 100_455, 128_000, 111_616, true, "78.5%", "compacts at 87.2%"},
+		{"128k window just under", 100_454, 128_000, 111_616, false, "78.5%", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := app.Status{Model: "a/b", ContextTokens: tc.tokens, ContextWindow: tc.window, CompactAt: tc.compactAt}
+			got := statusLine(statusInput{Status: s}, defaultLayout, 60, th)
+			colour := th.text
+			if tc.warn {
+				colour = th.warning
+			}
+			assert.Contains(t, got, fg(colour).Render(tc.context))
+			if tc.notice == "" {
+				assert.NotContains(t, ansi.Strip(got), "compacts at")
+				return
+			}
+			assert.Contains(t, got, fg(th.warning).Render(tc.notice))
+		})
+	}
+}
 
-	s.ContextTokens = 900
-	assert.Contains(t, statusLine(statusInput{Status: s}, defaultLayout, 40, th), fg(th.warning).Render("90.0%"))
+func TestStatusLineWithoutTheCompactionSegmentOnlyRecoloursContext(t *testing.T) {
+	th := mocha()
+	layout := layoutOf([]string{"$context"}, []string{"$mode"})
+	s := app.Status{ContextTokens: 800, ContextWindow: 1000, CompactAt: 800}
+	got := statusLine(statusInput{Status: s}, layout, 40, th)
+	assert.Contains(t, got, fg(th.warning).Render("80.0%"))
+	assert.NotContains(t, ansi.Strip(got), "compacts at")
 }
 
 func TestStatusLineWarnsWhenUnsandboxed(t *testing.T) {

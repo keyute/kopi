@@ -17,7 +17,8 @@ import (
 	"github.com/keyute/kopi/internal/quota"
 )
 
-// contextWarnPercent is the context use from which the percentage warns.
+// contextWarnPercent is the share of the compaction point from which the
+// context warns.
 const contextWarnPercent = 90
 
 // limitWarnPercent is the plan limit use from which a window warns.
@@ -51,12 +52,18 @@ var segments = withLimitSegments(map[string]segment{
 		return fg(th.text).Render(s.Effort), s.Effort != ""
 	},
 	"context": func(s statusInput, th theme) (string, bool) {
-		text, warn, ok := contextText(s.ContextTokens, s.ContextWindow)
+		text, ok := contextText(s.ContextTokens, s.ContextWindow)
 		c := th.text
-		if warn {
+		if nearCompaction(s.ContextTokens, s.CompactAt) {
 			c = th.warning
 		}
 		return fg(c).Render(text), ok
+	},
+	"compaction": func(s statusInput, th theme) (string, bool) {
+		if !nearCompaction(s.ContextTokens, s.CompactAt) || s.ContextWindow <= 0 {
+			return "", false
+		}
+		return fg(th.warning).Render(fmt.Sprintf("compacts at %.1f%%", float64(s.CompactAt)*100/float64(s.ContextWindow))), true
 	},
 	"tools": func(s statusInput, th theme) (string, bool) {
 		text := toolsText(s.ToolCalls)
@@ -129,14 +136,19 @@ func withLimitSegments(m map[string]segment) map[string]segment {
 	return m
 }
 
-// contextText is the share of the window the context fills, and whether it is
-// at or over contextWarnPercent; ok is false while the usage is unknown.
-func contextText(tokens, window int) (text string, warn, ok bool) {
+// contextText is the share of the window the context fills; ok is false while
+// the usage is unknown.
+func contextText(tokens, window int) (text string, ok bool) {
 	if window <= 0 {
-		return "", false, false
+		return "", false
 	}
-	pct := float64(tokens) * 100 / float64(window)
-	return fmt.Sprintf("%.1f%%", pct), pct >= contextWarnPercent, true
+	return fmt.Sprintf("%.1f%%", float64(tokens)*100/float64(window)), true
+}
+
+// nearCompaction reports whether tokens is at or over contextWarnPercent of
+// compactAt; false while compactAt is unknown or not above zero.
+func nearCompaction(tokens, compactAt int) bool {
+	return compactAt > 0 && float64(tokens)*100 >= float64(compactAt)*contextWarnPercent
 }
 
 // toolsText is the tool call count, "" for none.

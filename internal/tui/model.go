@@ -218,7 +218,7 @@ func (m *model) statusInput() statusInput {
 	in := statusInput{Status: m.status, notice: m.flashText, home: m.home, commands: m.commandOut, added: m.added, removed: m.removed}
 	a, ok := m.agent(m.shown)
 	if ok {
-		in.Model, in.ContextTokens, in.ContextWindow = a.Model, a.ContextTokens, a.ContextWindow
+		in.Model, in.ContextTokens, in.ContextWindow, in.CompactAt = a.Model, a.ContextTokens, a.ContextWindow, a.CompactAt
 		in.Effort, in.ToolCalls, in.Cost = a.Effort, a.ToolCalls, a.Cost
 	}
 	return in

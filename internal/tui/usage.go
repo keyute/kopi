@@ -131,7 +131,8 @@ func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
 type usageBar struct {
 	label string
 	pct   float64
-	// warn is judged as the footer judges the same figure.
+	// warn is judged as the footer judges the same figure: a context bar warns
+	// near compaction, a plan window from limitWarnPercent.
 	warn bool
 	tail string
 }
@@ -143,7 +144,7 @@ func usageBars(u app.Usage) []usageBar {
 	if u.ContextWindow > 0 {
 		pct := float64(u.ContextTokens) * 100 / float64(u.ContextWindow)
 		bars = append(bars, usageBar{
-			label: "Context", pct: pct, warn: pct >= contextWarnPercent,
+			label: "Context", pct: pct, warn: nearCompaction(u.ContextTokens, u.CompactAt),
 			tail: compactCount(u.ContextTokens) + " / " + compactCount(u.ContextWindow),
 		})
 	}

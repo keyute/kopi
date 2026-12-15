@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/app"
+	"github.com/keyute/kopi/internal/config"
 	"github.com/keyute/kopi/internal/event"
 )
 
@@ -55,6 +56,25 @@ func TestSubagentEventsDrawInItsViewOnly(t *testing.T) {
 
 	display(m, app.Main)
 	assert.Equal(t, []string{"", "", "❯ main", "", "", "hello"}, body(m))
+}
+
+func TestCompactionSegmentFollowsTheOpenView(t *testing.T) {
+	opts := testOptions()
+	opts.StatusLine = config.StatusLine{Left: []string{"$context"}, Right: []string{"$compaction"}, Separator: " "}
+	m, c := agentsModelWith(t, opts)
+	c.agents[0].CompactAt = 80
+	c.agents[1].CompactAt = 160
+	c.agents[1].ContextTokens = 150
+	send(m, event.TasksChanged{})
+	assert.NotContains(t, statusText(m), "compacts at")
+
+	display(m, "t1")
+	send(m, event.TasksChanged{})
+	assert.Contains(t, statusText(m), "compacts at 80.0%")
+
+	display(m, app.Main)
+	send(m, event.TasksChanged{})
+	assert.NotContains(t, statusText(m), "compacts at")
 }
 
 func TestShowIgnoresAnUnknownSession(t *testing.T) {
