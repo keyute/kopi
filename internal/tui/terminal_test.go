@@ -922,3 +922,18 @@ func TestTakeResumeToken(t *testing.T) {
 	assert.False(t, set)
 	assert.Empty(t, TakeResumeToken())
 }
+
+func TestAHeldBackRequestStillNotifiesAndBlocksTheTitle(t *testing.T) {
+	for _, pc := range []promptCase{approvalCase, questionCase, planCase} {
+		m, raw := awayModel(t)
+		m.getenv = env(map[string]string{"TERM_PROGRAM": "ghostty"})
+		typeText(m, "draft")
+
+		send(m, pc.open)
+
+		require.Nil(t, m.front())
+		assert.Equal(t, []any{ansi.Notify("Waiting for you: kopi")}, *raw)
+		assert.Equal(t, tea.ProgramStateBlocked, state(m))
+		assert.Equal(t, "✋ kopi", m.terminalTitle(state(m)))
+	}
+}

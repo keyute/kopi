@@ -644,6 +644,9 @@ func (c *composer) value() string {
 
 func (c *composer) empty() bool { return c.value() == "" }
 
+// blank reports a draft of nothing but white space.
+func (c *composer) blank() bool { return strings.TrimSpace(c.value()) == "" }
+
 // reset clears the draft and its blocks; paste numbers restart, image
 // numbers do not.
 func (c *composer) reset() {

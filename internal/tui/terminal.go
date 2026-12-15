@@ -51,11 +51,12 @@ func (m *model) working() bool {
 
 // attention is the session-wide state the tab title glyph and the
 // notifications follow, whichever view is shown. The first match wins: blocked
-// on the human, working, a finished or failed run not yet seen, idle.
+// on the human, even while the draft holds the request back, working, a
+// finished or failed run not yet seen, idle.
 func (m *model) attention() tea.ProgramStatus {
 	s := tea.ProgramStatus{App: "kopi", State: tea.ProgramStateIdle}
-	if front := m.front(); front != nil && front.kind.programKind() != "" {
-		s.State, s.Kind = tea.ProgramStateBlocked, front.kind.programKind()
+	if first := m.first(); first != nil && first.kind.programKind() != "" {
+		s.State, s.Kind = tea.ProgramStateBlocked, first.kind.programKind()
 	} else if m.working() {
 		s.State = tea.ProgramStateWorking
 	} else if m.term.unseen != "" {

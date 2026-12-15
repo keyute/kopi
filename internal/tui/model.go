@@ -147,11 +147,14 @@ type model struct {
 	// cancel quits.
 	exitArmed bool
 	pickVerb  func() verb
-	// prompts are the open prompts, the front one first; prompt is the front
+	// prompts are the open prompts, the earliest first; prompt is the front
 	// one's rows, drawn in place of the composer.
 	prompts []held
 	prompt  []line
-	menu    menu
+	// drafting is set when a prompt that waits for an answer opens over a draft;
+	// those prompts stay hidden until the draft is blank.
+	drafting bool
+	menu     menu
 	// seen is the draft, shown session and cursor syncInput last reconciled.
 	seen struct {
 		value     string
@@ -225,9 +228,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !m.spinning {
 		m.animation = time.Now()
 	}
-	held, was := m.holding(), m.attention()
+	wasHeld, was := m.holding(), m.attention()
 	cmd := m.update(msg)
-	cmd = tea.Batch(cmd, m.syncInput(held), m.attend(msg, was), m.syncRecords(), m.beat(), m.usageWake(), m.tick())
+	if m.drafting && m.composer.blank() {
+		m.drafting = false
+		if m.shown != app.Main && slices.ContainsFunc(m.prompts, func(h held) bool { return h.kind == promptPlan }) {
+			m.show(app.Main)
+		}
+	}
+	cmd = tea.Batch(cmd, m.syncInput(wasHeld), m.attend(msg, was), m.syncRecords(), m.beat(), m.usageWake(), m.tick())
 	m.syncFocus()
 	m.arrange()
 	m.syncFocus()
@@ -431,10 +440,15 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	return m.composer.update(msg)
 }
 
-// cancel is the cancel key and SIGINT: it interrupts a running turn, else
-// clears the draft, else takes two in a row to quit.
+// cancel is the cancel key and SIGINT: it clears the draft that holds a request
+// back, else interrupts a running turn, else clears the draft, else takes two in
+// a row to quit.
 func (m *model) cancel() tea.Cmd {
+	first := m.first()
 	switch {
+	case first != nil && first.kind.waits() && first != m.front() && !m.composer.blank():
+		m.composer.reset()
+		return nil
 	case m.c.Interrupt(m.shown):
 		return nil
 	case !m.composer.empty():
@@ -505,7 +519,7 @@ func (m *model) draft() (string, []string) {
 }
 
 func (m *model) submit() tea.Cmd {
-	if strings.TrimSpace(m.composer.value()) == "" {
+	if m.composer.blank() {
 		return nil
 	}
 	text, images := m.draft()
@@ -680,8 +694,10 @@ func (m *model) apply(ev event.Event) *view {
 		// A repeat after an edit keeps the dialog and what was typed in it.
 		if !m.owned(ev) {
 			m.open(promptPlan, newPlanDialog(ev, &m.keys, m.th))
-			// The plan is the body of a row in the main transcript and the dialog takes every key.
-			if m.shown != app.Main {
+			// The plan is the body of a row in the main transcript and the dialog takes
+			// every key. Held back, the switch waits too, so the draft is not sent to
+			// the wrong session.
+			if m.shown != app.Main && !m.drafting {
 				m.show(app.Main)
 			}
 		}

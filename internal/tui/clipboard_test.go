@@ -53,11 +53,12 @@ func TestComposerClipboardCompletionDuringApprovalIsDiscarded(t *testing.T) {
 	require.NotNil(t, cmd)
 
 	send(m, editApproval())
+	press(m, enter)
 	press(m, digit('3'))
 	keys(m, "feedback")
 	m.Update(cmd())
 
-	assert.Equal(t, "draft", m.composer.value())
+	assert.Empty(t, m.composer.value())
 	assert.Equal(t, "feedback", m.frontDialog().text())
 }
 

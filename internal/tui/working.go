@@ -33,13 +33,19 @@ func workingRow(frame, text string, width int, th theme) string {
 }
 
 // workingText is the working row's text, false when it is not shown. A
-// pending approval wins, then the shown view's running turn, then, in the
-// main view only, the Controller's activity, then idle waiting on background
-// work.
+// pending request wins, and says when the draft holds it back; then the shown
+// view's running turn, then, in the main view only, the Controller's activity,
+// then idle waiting on background work.
 func (m *model) workingText() (string, bool) {
-	v, front := m.view(), m.front()
+	v, first := m.view(), m.first()
 	switch {
-	case front != nil && front.kind.waits():
+	case first != nil && first.kind.waits() && first != m.front():
+		text := "Waiting for you… send or clear your message to answer"
+		if hint := binding(m.keys.cancel, "clear"); hint != "" && m.front() == nil {
+			text += " · " + hint
+		}
+		return text, true
+	case first != nil && first.kind.waits():
 		return "Waiting for you…", true
 	case v.busy:
 		return v.verb.ing + "… " + formatDuration(time.Since(v.turnStart)), true

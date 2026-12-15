@@ -116,12 +116,14 @@ Bindings and their defaults are in [`keys`](configuration.md#keys). What they do
 
 - Enter sends the prompt or command, or queues it while a turn runs; Up at the top of the input pulls queued prompts back for editing. Ctrl+Enter stops the current response and continues the turn with the queued messages and the draft. Alt+Enter, Shift+Enter or Ctrl+J inserts a newline; Ctrl+Enter and Shift+Enter need a terminal that reports modified Enter.
 - Esc interrupts the running turn, the main agent's or, in a [subagent's view](subagents.md#views), only that subagent's. Queued messages return to the input.
-- Ctrl+C dismisses an open dialog; otherwise it interrupts the turn, else stops your running command, else clears the draft, else a second press within two seconds exits. Ctrl+D exits when the input is empty.
+- Ctrl+C dismisses an open dialog, or clears the draft that holds a request back (below); otherwise it interrupts the turn, else stops your running command, else clears the draft, else a second press within two seconds exits. Ctrl+D exits when the input is empty.
 - Shift+Tab switches between plan and execute. Ctrl+V pastes text or an image. Ctrl+O opens every group and row that opens, until pressed again.
 - Ctrl+B moves the running foreground `Bash` command, or your running [command](#your-own-commands), to the background as a [task](tools.md#background-tasks).
 - Ctrl+G, while an [`ExitPlanMode`](tools.md#exitplanmode) plan is open, opens the plan file in your editor.
 - Down from the input's last line moves into the [agent rows](subagents.md#agent-rows): Up and Down choose, Enter opens a view, `x` stops it, Esc or typing returns.
 - The mouse wheel or PgUp/PgDn scrolls the transcript, or an open dialog's body.
+
+An approval, question or plan request that arrives while you have a draft waits: the working row says so, and the dialog opens once you send the draft or clear it. A draft of only spaces does not hold a request back.
 
 `/new`, `/resume` and exit discard queued input.
 

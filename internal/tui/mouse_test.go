@@ -403,10 +403,10 @@ func TestOneLiveSelection(t *testing.T) {
 			m, c := newTestModel(t, 60, 30)
 			send(m, event.Notice{Text: "first"})
 			queueTwo(m, c)
-			typeText(m, "hello world")
 			if tc.approval {
 				reasonField(t, m, "alpha beta")
 			}
+			typeText(m, "hello world")
 
 			tc.first.pick(t, m)
 			require.True(t, tc.first.has(m))

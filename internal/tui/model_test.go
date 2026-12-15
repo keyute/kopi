@@ -1550,8 +1550,8 @@ func TestApprovalPasteReachesTheField(t *testing.T) {
 func TestApprovalClipboardCompletionAfterItsEndIsDiscarded(t *testing.T) {
 	m, _ := newTestModel(t, 60, 30)
 	m.clip = &fakeClipboard{text: "stale clipboard"}
-	typeText(m, "composer draft")
 	send(m, editApproval())
+	send(m, event.Unsent{Inputs: []event.Input{{Text: "composer draft"}}})
 	press(m, digit('3'))
 	keys(m, "feedback")
 	oldField := m.frontDialog().field()
@@ -1751,8 +1751,8 @@ func TestApprovalUpLeavesTheFieldKeepingTheDraft(t *testing.T) {
 
 func TestApprovalEndedRestoresTheComposerWithItsDraft(t *testing.T) {
 	m, _ := newTestModel(t, 60, 30)
-	typeText(m, "draft")
 	send(m, editApproval())
+	send(m, event.Unsent{Inputs: []event.Input{{Text: "draft"}}})
 	assert.NotContains(t, screen(m), "❯ draft")
 
 	send(m, event.ApprovalEnded{Token: 2})
@@ -2238,6 +2238,13 @@ func TestScreenProperties(t *testing.T) {
 			return configured(t, func(m *model, c *fakeController) {
 				c.commandOutput = strings.Repeat("output line that is long enough to wrap around\n", 30)
 				send(m, event.TurnStart{Prompt: "go"}, event.QueueChanged{Pending: []event.Queued{{Text: long}, queuedCommand("make "+long, event.CommandRunning), queuedCommand("ls", event.CommandQueued)}})
+			})
+		}},
+		{"approval waiting for a draft", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				history(m)
+				typeText(m, "also check the lockfile")
+				send(m, event.TurnStart{Prompt: "again"}, event.ApprovalRequested{Token: 1, CallID: "c1", Title: "Bash", Preview: []tool.PreviewLine{{Kind: tool.Context, Text: "npm install left-pad"}}})
 			})
 		}},
 		{"queued input under an approval", func(t *testing.T) *model {

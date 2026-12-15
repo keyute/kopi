@@ -133,10 +133,9 @@ func TestTabFillsCommandThenListsItsArguments(t *testing.T) {
 
 func TestApprovalHidesMenuUntilItEnds(t *testing.T) {
 	m, _ := newMenuModel(t, 60, 30)
-	keys(m, "/")
-	require.Positive(t, m.menuHeight())
-
 	send(m, editApproval())
+	send(m, event.Unsent{Inputs: []event.Input{{Text: "/"}}})
+	require.Equal(t, "/", m.composer.value())
 	assert.Zero(t, m.menuHeight())
 	assert.Empty(t, menuText(m))
 	assert.NotContains(t, screen(m), "❭ /plan       switch to plan mode")

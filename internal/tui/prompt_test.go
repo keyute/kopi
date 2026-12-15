@@ -6,10 +6,12 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/keyute/kopi/internal/app"
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
@@ -523,4 +525,219 @@ func TestWorkflowIsRankedBetweenLoginAndTasks(t *testing.T) {
 	}
 	assert.Equal(t, []promptKind{promptLogin, promptWorkflow, promptTasks}, kinds)
 	assert.False(t, promptWorkflow.waits(), "it does not wait on the human")
+}
+
+var waitingCases = []promptCase{approvalCase, questionCase, planCase}
+
+// draftModel is a model with a running turn and "draft" in the composer.
+func draftModel(t *testing.T) (*model, *fakeController) {
+	t.Helper()
+	m, c := newTestModel(t, 100, 30)
+	c.running = true
+	send(m, event.TurnStart{})
+	typeText(m, "draft")
+	return m, c
+}
+
+func TestADialogWaitsForTheDraftThenOpens(t *testing.T) {
+	for _, pc := range waitingCases {
+		for _, tc := range []struct {
+			name  string
+			clear func(m *model)
+		}{
+			{"send", func(m *model) { press(m, enter) }},
+			{"cancel", func(m *model) { press(m, ctrlC) }},
+			{"delete", func(m *model) {
+				for range len("draft") {
+					press(m, backspace)
+				}
+			}},
+		} {
+			t.Run(fmt.Sprint(pc.kind, " ", tc.name), func(t *testing.T) {
+				m, c := draftModel(t)
+				send(m, pc.open)
+
+				require.Nil(t, m.front())
+				require.NotNil(t, m.first())
+				assert.Equal(t, pc.kind, m.first().kind)
+				assert.Equal(t, "draft", m.composer.value())
+				text, ok := m.workingText()
+				assert.True(t, ok)
+				assert.Equal(t, "Waiting for you… send or clear your message to answer · ctrl+c to clear", text)
+
+				tc.clear(m)
+
+				require.NotNil(t, m.front())
+				assert.Equal(t, pc.kind, m.front().kind)
+				assert.Contains(t, strings.Join(screen(m), "\n"), pc.title)
+				text, _ = m.workingText()
+				assert.Equal(t, "Waiting for you…", text)
+				assert.Zero(t, pc.answers(c))
+				assert.Zero(t, c.interrupts)
+				if tc.name == "send" {
+					assert.Equal(t, []string{"draft"}, c.submitted)
+				} else {
+					assert.Empty(t, c.submitted)
+				}
+			})
+		}
+	}
+}
+
+func TestWaitingWorkingTextOmitsAnUnboundClearKey(t *testing.T) {
+	m, _ := draftModel(t)
+	m.keys.cancel = key.NewBinding()
+	send(m, approvalCase.open)
+
+	text, _ := m.workingText()
+	assert.Equal(t, "Waiting for you… send or clear your message to answer", text)
+}
+
+func TestKeysDoNotAnswerAWaitingDialog(t *testing.T) {
+	for _, pc := range waitingCases {
+		m, c := draftModel(t)
+		send(m, pc.open)
+
+		press(m, digit('1'))
+		assert.Equal(t, "draft1", m.composer.value())
+		assert.Zero(t, pc.answers(c))
+		assert.Nil(t, m.front())
+
+		press(m, enter)
+		assert.Equal(t, []string{"draft1"}, c.submitted)
+		assert.Zero(t, pc.answers(c))
+		assert.Equal(t, pc.kind, frontKind(m))
+	}
+}
+
+func TestEscapeInterruptsAWaitingRequestAndKeepsTheDraft(t *testing.T) {
+	m, c := draftModel(t)
+	send(m, approvalCase.open)
+
+	press(m, escape)
+
+	assert.Equal(t, 1, c.interrupts)
+	assert.Equal(t, "draft", m.composer.value())
+	assert.Nil(t, m.front())
+}
+
+func TestADraftOfOnlySpacesDoesNotHoldADialogBack(t *testing.T) {
+	for _, pc := range waitingCases {
+		m, _ := newTestModel(t, 70, 30)
+		typeText(m, "  \n ")
+		send(m, pc.open)
+
+		assert.Equal(t, pc.kind, frontKind(m))
+	}
+}
+
+func TestADialogOtherThanARequestOpensOverADraft(t *testing.T) {
+	for _, pc := range []promptCase{loginCase, dirCase} {
+		m, _ := draftModel(t)
+		send(m, pc.open)
+
+		assert.Equal(t, pc.kind, frontKind(m))
+	}
+}
+
+func TestSeveralWaitingRequestsOpenInOrderOnceTheDraftIsGone(t *testing.T) {
+	m, _ := draftModel(t)
+	send(m, planCase.open, approvalCase.open, questionCase.open)
+	require.Nil(t, m.front())
+
+	press(m, ctrlC)
+
+	assert.Equal(t, promptApproval, frontKind(m))
+	assert.Len(t, m.prompts, 3)
+}
+
+func TestARequestThatEndsWhileWaitingNeverOpens(t *testing.T) {
+	for _, pc := range waitingCases {
+		m, _ := draftModel(t)
+		send(m, pc.open, pc.end)
+		require.Nil(t, m.first())
+
+		for range len("draft") {
+			press(m, backspace)
+		}
+
+		assert.Nil(t, m.front())
+		assert.False(t, m.drafting)
+		assert.Empty(t, m.composer.value())
+	}
+}
+
+func TestTextRestoredUnderAnOpenDialogDoesNotHideIt(t *testing.T) {
+	for _, pc := range waitingCases {
+		m, _ := newTestModel(t, 70, 30)
+		send(m, pc.open)
+
+		send(m, event.Unsent{Inputs: []event.Input{{Text: "typed"}}})
+		m.Update(imagePastedMsg{path: writeImage(t, t.TempDir(), "a.png")})
+
+		assert.Equal(t, pc.kind, frontKind(m))
+		assert.Contains(t, m.composer.value(), "typed")
+	}
+}
+
+func TestAWorkflowDialogOpenedFromItsRowShowsWhileAnApprovalWaits(t *testing.T) {
+	m, _ := workflowModel(t, 100)
+	typeText(m, "draft")
+	send(m, approvalCase.open)
+	require.Nil(t, m.front())
+
+	openFromRow(t, m)
+
+	assert.Equal(t, promptWorkflow, frontKind(m))
+	assert.Equal(t, promptApproval, m.first().kind)
+}
+
+func TestAPlanDoesNotSwitchTheViewUntilTheDraftIsGone(t *testing.T) {
+	m, _ := agentsModel(t)
+	display(m, "t1")
+	typeText(m, "draft")
+
+	send(m, planRequest(7, "# Heading\n\nstep one"))
+	assert.Equal(t, "t1", m.shown)
+	assert.Nil(t, m.front())
+
+	press(m, ctrlC)
+	assert.Equal(t, app.Main, m.shown)
+	assert.Equal(t, promptPlan, frontKind(m))
+}
+
+func TestARequestOverADraftWaitsBehindANonWaitingDialog(t *testing.T) {
+	m, c := workflowModel(t, 100)
+	typeText(m, "draft")
+	openFromRow(t, m)
+	require.Equal(t, promptWorkflow, frontKind(m))
+
+	send(m, approvalCase.open)
+
+	assert.Equal(t, promptWorkflow, frontKind(m))
+	text, _ := m.workingText()
+	assert.Equal(t, "Waiting for you… send or clear your message to answer", text, "the clear key closes the dialog in front")
+	press(m, enter)
+	assert.Zero(t, approvalCase.answers(c))
+
+	for range 3 {
+		press(m, escape)
+	}
+	require.Nil(t, m.front())
+	assert.Equal(t, promptApproval, m.first().kind)
+	text, _ = m.workingText()
+	assert.Equal(t, "Waiting for you… send or clear your message to answer · ctrl+c to clear", text)
+
+	press(m, ctrlC)
+	assert.Equal(t, promptApproval, frontKind(m))
+}
+
+func TestAWaitingDialogInFrontIsNotHiddenByALaterOne(t *testing.T) {
+	m, _ := newTestModel(t, 70, 30)
+	send(m, approvalCase.open)
+	typeText(m, "draft")
+
+	send(m, questionCase.open)
+
+	assert.Equal(t, promptApproval, frontKind(m))
 }
