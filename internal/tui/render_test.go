@@ -306,6 +306,12 @@ func TestTaskRow(t *testing.T) {
 	}
 }
 
+func TestTaskEndUnderASecondShowsNoTime(t *testing.T) {
+	m, _ := newTestModel(t, 60, 20)
+	send(m, event.TaskEnded{ID: "t1", Command: "make build", Status: "completed", Elapsed: 900 * time.Millisecond})
+	assert.Equal(t, []string{"", "• shell finished · make build"}, body(m))
+}
+
 func TestFailedShellRowShowsItsReason(t *testing.T) {
 	m, _ := newTestModel(t, 60, 20)
 	send(m, event.TaskEnded{ID: "t1", Command: "make build", Status: "failed", Elapsed: 12 * time.Second, Reason: "exit code 2"})
@@ -1003,11 +1009,11 @@ func TestCommandHint(t *testing.T) {
 		want string
 	}{
 		{"queued", event.UserCommand{State: event.CommandQueued}, commandOptions{}, "queued"},
-		{"running", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: 12 * time.Second, BackgroundKey: "ctrl+b", StopKey: "esc"}, "running 12s · ctrl+b to background · esc to stop"},
-		{"running at one second", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: time.Second, BackgroundKey: "ctrl+b"}, "running"},
-		{"running before the delay", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: hintDelay - 1, BackgroundKey: "ctrl+b", StopKey: "esc"}, "running"},
-		{"running at the delay", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: hintDelay, BackgroundKey: "ctrl+b", StopKey: "esc"}, "running 2s · ctrl+b to background · esc to stop"},
-		{"running without keys", event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: 3 * time.Second}, "running 3s"},
+		{"running", event.UserCommand{State: event.CommandRunning, Started: now.Add(-12 * time.Second)}, commandOptions{Now: now, BackgroundKey: "ctrl+b", StopKey: "esc"}, "running 12s · ctrl+b to background · esc to stop"},
+		{"running at one second", event.UserCommand{State: event.CommandRunning, Started: now.Add(-time.Second)}, commandOptions{Now: now, BackgroundKey: "ctrl+b"}, "running"},
+		{"running before the delay", event.UserCommand{State: event.CommandRunning, Started: now.Add(-(hintDelay - 1))}, commandOptions{Now: now, BackgroundKey: "ctrl+b", StopKey: "esc"}, "running"},
+		{"running at the delay", event.UserCommand{State: event.CommandRunning, Started: now.Add(-hintDelay)}, commandOptions{Now: now, BackgroundKey: "ctrl+b", StopKey: "esc"}, "running 2s · ctrl+b to background · esc to stop"},
+		{"running without keys", event.UserCommand{State: event.CommandRunning, Started: now.Add(-3 * time.Second)}, commandOptions{Now: now}, "running 3s"},
 		{"exited", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 12 * time.Second}, commandOptions{}, "exit 0 · 12s"},
 		{"exited unread", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 12 * time.Second}, commandOptions{Unread: true}, "exit 0 · 12s · unread"},
 		{"exited under a second", event.UserCommand{State: event.CommandExited, Exit: "exit 0", Elapsed: 10 * time.Millisecond}, commandOptions{}, "exit 0"},
@@ -1042,7 +1048,7 @@ func TestCommandHint(t *testing.T) {
 
 		assert.Contains(t, hint(event.UserCommand{State: event.CommandQueued}, commandOptions{}), dim.Render("queued"))
 		assert.Contains(t, hint(event.UserCommand{State: event.CommandMoved, Elapsed: 12 * time.Second}, commandOptions{}), dim.Render("moved to background after 12s"))
-		assert.Contains(t, hint(event.UserCommand{State: event.CommandRunning}, commandOptions{Elapsed: hintDelay, StopKey: "esc"}), muted.Render("running 2s · esc to stop"))
+		assert.Contains(t, hint(event.UserCommand{State: event.CommandRunning, Started: now.Add(-hintDelay)}, commandOptions{Now: now, StopKey: "esc"}), muted.Render("running 2s · esc to stop"))
 	})
 }
 
@@ -1159,7 +1165,7 @@ func TestRunningRowShowsItsClockOnlyAfterHintDelay(t *testing.T) {
 	}
 
 	_, _, f := liveTranscript()
-	row := transcript.Call{ID: "a", State: transcript.Running, Title: "Bash x", Began: t0}
+	row := transcript.Call{ID: "a", State: transcript.Running, Title: "Bash x", Began: t0, ActiveSince: t0}
 	text, h := callLine(row, "", t0.Add(time.Minute))
 	assert.Equal(t, "running 1m 0s", text)
 	assert.Equal(t, hit{}, h, "a running row has nothing to open")
@@ -1245,8 +1251,40 @@ func TestWaitingMarksShowOnlyAfterHintDelayAndNeverTheClock(t *testing.T) {
 	assert.Equal(t, []string{spinnerFrame(t0.Add(65*time.Second)) + " Bash go test ./...", "  ↳ running 5s"}, shown(tr, c, f, t0.Add(65*time.Second)))
 }
 
+// TestACallDueIsNeverBlankUntilItSettles steps one call through review,
+// approval, the end of the wait, its start and its run, alone and in a group:
+// once its line is due, no step blanks it.
+func TestACallDueIsNeverBlankUntilItSettles(t *testing.T) {
+	steps := []struct {
+		name string
+		ev   event.Event
+		want string
+	}{
+		{"review", event.ToolWaiting{CallID: "b", On: policy.WaitReview, Since: t0}, "under review"},
+		{"approval", event.ToolWaiting{CallID: "b", On: policy.WaitApproval, Since: t0.Add(time.Second)}, "waiting for approval"},
+		{"wait ended", event.ToolWaiting{CallID: "b", On: policy.NotWaiting}, "queued"},
+		{"began", event.ToolBegan{CallID: "b", At: t0.Add(5 * time.Second)}, "running 0s"},
+		{"output", event.ToolOutput{CallID: "b", Text: "x"}, "running 0s"},
+	}
+	for name, lead := range map[string][]event.Event{
+		"alone":    nil,
+		"in group": {event.ToolStart{CallID: "a", Name: "Read", Title: "Read a.go", Action: readAction}, event.ToolEnd{CallID: "a", Summary: "1 line"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr, c, f := liveTranscript(lead...)
+			tr.Apply(goTest("b"))
+			due := t0.Add(5 * time.Second)
+			for _, step := range steps {
+				tr.Apply(step.ev)
+				assert.Contains(t, strings.Join(shown(tr, c, f, due), "\n"), step.want, step.name)
+				assert.NotContains(t, strings.Join(shown(tr, c, f, t0.Add(time.Second)), "\n"), step.want, step.name+": not due yet")
+			}
+		})
+	}
+}
+
 func TestACallAwaitingApprovalNeverShowsRunning(t *testing.T) {
-	call := transcript.Call{ID: "a", State: transcript.Running, Title: "t", Began: t0, Waiting: policy.WaitApproval, WaitingSince: t0.Add(10 * time.Second)}
+	call := transcript.Call{ID: "a", State: transcript.Running, Title: "t", Began: t0, Waiting: policy.WaitApproval, ActiveSince: t0.Add(10 * time.Second)}
 	for _, now := range []time.Duration{time.Second, 11 * time.Second, time.Minute} {
 		text, _ := callLine(call, "", t0.Add(now))
 		assert.NotContains(t, text, "running")
@@ -1254,7 +1292,7 @@ func TestACallAwaitingApprovalNeverShowsRunning(t *testing.T) {
 }
 
 func TestRunningCallNamesTheBackgroundKeyOnlyWhenItActs(t *testing.T) {
-	call := transcript.Call{ID: "a", State: transcript.Running, Title: "Bash x", Began: t0, Backgroundable: true}
+	call := transcript.Call{ID: "a", State: transcript.Running, Title: "Bash x", Began: t0, ActiveSince: t0, Backgroundable: true}
 	for name, tc := range map[string]struct {
 		call transcript.Call
 		bg   string
@@ -1264,7 +1302,7 @@ func TestRunningCallNamesTheBackgroundKeyOnlyWhenItActs(t *testing.T) {
 		"with the flag and a key": {call, "ctrl+b", 12 * time.Second, "running 12s · ctrl+b to background"},
 		"at hintDelay":            {call, "ctrl+b", hintDelay, "running 2s · ctrl+b to background"},
 		"under hintDelay":         {call, "ctrl+b", hintDelay - time.Millisecond, ""},
-		"without the flag":        {transcript.Call{ID: "a", State: transcript.Running, Title: "Bash x", Began: t0}, "ctrl+b", 12 * time.Second, "running 12s"},
+		"without the flag":        {transcript.Call{ID: "a", State: transcript.Running, Title: "Bash x", Began: t0, ActiveSince: t0}, "ctrl+b", 12 * time.Second, "running 12s"},
 		"without a key":           {call, "", 12 * time.Second, "running 12s"},
 	} {
 		text, _ := callLine(tc.call, tc.bg, t0.Add(tc.now))
@@ -1272,7 +1310,7 @@ func TestRunningCallNamesTheBackgroundKeyOnlyWhenItActs(t *testing.T) {
 	}
 
 	waiting := call
-	waiting.Waiting, waiting.WaitingSince = policy.WaitApproval, t0
+	waiting.Waiting, waiting.ActiveSince = policy.WaitApproval, t0
 	text, _ := callLine(waiting, "ctrl+b", t0.Add(12*time.Second))
 	assert.Equal(t, "waiting for approval", text, "not while it waits")
 	waiting.Waiting = policy.WaitReview
@@ -1289,7 +1327,7 @@ func TestRunningCallNamesTheBackgroundKeyOnlyWhenItActs(t *testing.T) {
 
 func TestRowSpinsWhileItRuns(t *testing.T) {
 	th := mocha()
-	call := transcript.Call{ID: "a", State: transcript.Running, Title: "t", Began: t0}
+	call := transcript.Call{ID: "a", State: transcript.Running, Title: "t", Began: t0, ActiveSince: t0}
 	title := func(c transcript.Call, now time.Time) string {
 		return renderRow(c, blockFolds{expanded: []bool{false}}, "", testRenderTime(now), 40, th).rows[0].text
 	}
@@ -1309,7 +1347,7 @@ func TestRowSpinsWhileItRuns(t *testing.T) {
 
 	for _, on := range []policy.Wait{policy.WaitApproval, policy.WaitReview} {
 		waiting := call
-		waiting.Waiting, waiting.WaitingSince = on, t0
+		waiting.Waiting, waiting.ActiveSince = on, t0
 		assert.Equal(t, dot, title(waiting, t0.Add(12*time.Second)), "no spinner while it waits")
 	}
 }
@@ -1318,8 +1356,8 @@ func TestGroupMarksItsRunningMembersAndTitle(t *testing.T) {
 	th := mocha()
 	muted, text := fg(th.muted), fg(th.text)
 	done := transcript.Call{ID: "a", State: transcript.OK, Title: "Read a.go", Summary: "1 line", Action: readAction}
-	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash x", Began: t0, Action: goTest("b").Action}
-	waiting := transcript.Call{ID: "c", State: transcript.Running, Title: "Read c.go", Waiting: policy.WaitApproval, WaitingSince: t0, Action: readAction}
+	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash x", Began: t0, ActiveSince: t0, Action: goTest("b").Action}
+	waiting := transcript.Call{ID: "c", State: transcript.Running, Title: "Read c.go", Waiting: policy.WaitApproval, ActiveSince: t0, Action: readAction}
 	draw := func(now time.Time) []line {
 		return renderGroup(transcript.Group{Calls: []transcript.Call{done, running, waiting}}, blockFolds{expanded: []bool{false, false, false}}, "", testRenderTime(now), 60, th, callBody)
 	}
@@ -1431,7 +1469,7 @@ func TestLiveGroupDoesNotWrapAnOpenedSettledMemberAgain(t *testing.T) {
 	var c renderCache
 	th := mocha()
 	settled := transcript.Call{ID: "a", State: transcript.OK, Title: "Bash x", Summary: "1 line", Body: strings.Repeat("word ", 30)}
-	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash y", Began: t0, Live: "tail"}
+	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash y", Began: t0, ActiveSince: t0, Live: "tail"}
 	g := transcript.Group{Calls: []transcript.Call{settled, running}}
 	f := blockFolds{expanded: []bool{true, false}}
 
@@ -1610,7 +1648,7 @@ func TestLiveGroupKeepsTheSpansOfACachedBody(t *testing.T) {
 	var c renderCache
 	th := mocha()
 	settled := transcript.Call{ID: "a", State: transcript.OK, Title: "Bash x", Summary: "1 line", Body: strings.Repeat("word ", 30)}
-	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash y", Began: t0, Live: "tail"}
+	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash y", Began: t0, ActiveSince: t0, Live: "tail"}
 	g := transcript.Group{Calls: []transcript.Call{settled, running}}
 	f := blockFolds{expanded: []bool{true, false}}
 

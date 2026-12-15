@@ -14,6 +14,7 @@ import (
 
 	"github.com/keyute/kopi/internal/app"
 	"github.com/keyute/kopi/internal/config"
+	"github.com/keyute/kopi/internal/transcript"
 )
 
 const (
@@ -145,6 +146,7 @@ func compactCount(n int) string {
 // shown or holding handed-back input. Without a subagent entry there are none.
 func (m *model) entries() []entry {
 	var es []entry
+	now := time.Now()
 	for _, a := range m.agents {
 		if a.ID == app.Main {
 			es = append(es, entry{AgentStatus: a})
@@ -157,7 +159,7 @@ func (m *model) entries() []entry {
 				e.since = v.turnStart
 			}
 			if m.rows.usesActivity {
-				e.activity, _ = v.tr.Running()
+				e.activity, _ = v.tr.Running(func(c transcript.Call) bool { return due(c.ActiveSince, now) })
 			}
 			held = len(v.unsent) > 0
 		}
@@ -172,10 +174,10 @@ func (m *model) entries() []entry {
 	return es
 }
 
-// elapsedTicks reports whether an entry shows a clock, which needs the screen
-// redrawn on every tick.
-func (m *model) elapsedTicks() bool {
-	if !m.rows.usesElapsed {
+// entryTicks reports whether an entry's elapsed time or activity, which is held
+// back until it is due, can change with the clock.
+func (m *model) entryTicks() bool {
+	if !m.rows.usesElapsed && !m.rows.usesActivity {
 		return false
 	}
 	return slices.ContainsFunc(m.entries(), func(e entry) bool { return !e.since.IsZero() })
@@ -185,7 +187,7 @@ func (m *model) elapsedTicks() bool {
 // ticks.
 func (m *model) tickWanted() bool {
 	_, working := m.workingText()
-	return working || m.elapsedTicks() || len(m.workflows) > 0 || m.queuedRunning() || m.view().tr.Live() || m.taskReading()
+	return working || m.entryTicks() || len(m.workflows) > 0 || m.queuedRunning() || m.view().tr.Live() || m.taskReading()
 }
 
 // queuedRunning reports whether the shown view's queue holds a running user

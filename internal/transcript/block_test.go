@@ -156,14 +156,14 @@ func TestBlocks(t *testing.T) {
 			name:   "member waiting for approval stays in the group",
 			events: []event.Event{start("a"), end("a"), start("b"), waiting("b", policy.WaitApproval)},
 			want: []Block{groupOf("a", false, call("a", OK), runningCall("b", func(c *Call) {
-				c.Waiting, c.WaitingSince = policy.WaitApproval, t0
+				c.Waiting, c.ActiveSince = policy.WaitApproval, t0
 			}))},
 		},
 		{
 			name:   "member that began carries its start",
 			events: []event.Event{start("a"), end("a"), start("b"), began("b"), event.ToolOutput{CallID: "b", Text: "line"}},
 			want: []Block{groupOf("a", false, call("a", OK), runningCall("b", func(c *Call) {
-				c.Began, c.Live = t0, "line"
+				c.Began, c.ActiveSince, c.Live = t0, t0, "line"
 			}))},
 		},
 		{

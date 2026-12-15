@@ -216,8 +216,12 @@ func TestElapsedAndActivitySegmentsFollowTheirSession(t *testing.T) {
 		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$state", "$elapsed", "$activity", "$id"}), explorer("t1"))
 		assert.Equal(t, []string{"  ● main", "  ○ running · t1"}, lastRows(m, 2))
 
-		send(m, sub("t1", event.TurnStart{Prompt: "dig"}), sub("t1", event.ToolStart{CallID: "a", Title: "Read a.go"}))
-		time.Sleep(72 * time.Second)
+		send(m, sub("t1", event.TurnStart{Prompt: "dig"}), sub("t1", event.ToolStart{CallID: "a", Title: "Read a.go"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now()}))
+		time.Sleep(hintDelay - time.Millisecond)
+		m.arrange()
+		assert.Equal(t, []string{"  ● main", "  ○ running · 1s · t1"}, lastRows(m, 2), "no activity before hintDelay")
+
+		time.Sleep(72*time.Second - (hintDelay - time.Millisecond))
 		m.arrange()
 		assert.Equal(t, []string{"  ● main", "  ○ running · 1m 12s · Read a.go · t1"}, lastRows(m, 2))
 
@@ -258,7 +262,7 @@ func TestMultilineActivityStaysOnOneAgentRow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := subagentRowsModel(t, 60, tc.line, explorer("t1"))
-			send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Grep foo\nbar"}))
+			send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Grep foo\nbar"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)}))
 
 			r := m.agentRow(m.entries()[1])
 			assert.NotContains(t, r, "\n")
@@ -268,6 +272,25 @@ func TestMultilineActivityStaysOnOneAgentRow(t *testing.T) {
 			assert.Contains(t, lastRows(m, 2)[1], "Grep foo bar")
 		})
 	}
+}
+
+func TestActivityIsTheLatestCallThatIsDue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$activity"}), explorer("t1"))
+		now := time.Now()
+		send(m, sub("t1", event.TurnStart{Prompt: "dig"}),
+			sub("t1", event.ToolStart{CallID: "a", Title: "Bash long"}), sub("t1", event.ToolBegan{CallID: "a", At: now.Add(-time.Minute)}),
+			sub("t1", event.ToolStart{CallID: "b", Title: "Read short"}), sub("t1", event.ToolBegan{CallID: "b", At: now}))
+		assert.Equal(t, "Bash long", m.entries()[1].activity, "the long call shows past a newer short one")
+
+		send(m, sub("t1", event.ToolEnd{CallID: "a"}))
+		assert.Empty(t, m.entries()[1].activity, "nothing shows until the remaining call is due")
+		assert.True(t, m.entryTicks(), "without $elapsed the ticks still reach the moment it is due")
+
+		time.Sleep(hintDelay)
+		m.arrange()
+		assert.Equal(t, []string{"  ● main", "  ○ Read short"}, lastRows(m, 2))
+	})
 }
 
 func TestMainRowIgnoresTheSubagentRow(t *testing.T) {

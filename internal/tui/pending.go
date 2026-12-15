@@ -168,7 +168,7 @@ func (c *pendingCache) options(cmd event.UserCommand, km *keyMap, timing renderT
 	case event.CommandExited, event.CommandStopped:
 		o.Unread = true
 	case event.CommandRunning:
-		o.Elapsed = timing.now.Sub(cmd.Started)
+		o.Now = timing.now
 		if ks := km.background.Keys(); len(ks) > 0 && c.backgroundable {
 			o.BackgroundKey = ks[0]
 		}

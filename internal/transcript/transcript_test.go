@@ -160,24 +160,39 @@ func TestRestore(t *testing.T) {
 	}
 }
 
-func TestRunningIsTheLatestRunningCallsTitle(t *testing.T) {
+func anyCall(Call) bool { return true }
+
+func TestRunningIsTheLatestAcceptedRunningCallsTitle(t *testing.T) {
 	var tr Transcript
-	_, ok := tr.Running()
+	_, ok := tr.Running(anyCall)
 	assert.False(t, ok)
 
 	tr.Apply(start("a"))
 	tr.Apply(start("b"))
-	title, ok := tr.Running()
+	title, ok := tr.Running(anyCall)
 	assert.True(t, ok)
 	assert.Equal(t, "Read b", title)
 
 	tr.Apply(end("b"))
-	title, _ = tr.Running()
+	title, _ = tr.Running(anyCall)
 	assert.Equal(t, "Read a", title)
 
 	tr.Apply(event.TurnEnd{})
-	_, ok = tr.Running()
+	_, ok = tr.Running(anyCall)
 	assert.False(t, ok, "an unfinished call is not running")
+}
+
+func TestRunningSkipsACallTheCallerRefuses(t *testing.T) {
+	var tr Transcript
+	tr.Apply(start("a"))
+	tr.Apply(began("a"))
+	tr.Apply(start("b"))
+	title, ok := tr.Running(func(c Call) bool { return !c.ActiveSince.IsZero() })
+	assert.True(t, ok)
+	assert.Equal(t, "Read a", title, "the newer call is refused")
+
+	_, ok = tr.Running(func(Call) bool { return false })
+	assert.False(t, ok)
 }
 
 func TestPlanRequestedLandsOnTheRunningSoloCallAndSurvivesItsEnd(t *testing.T) {
@@ -220,7 +235,7 @@ func TestToolEndSwapsTitleOnSuccessOnly(t *testing.T) {
 	started := event.ToolStart{CallID: "a", Title: "Write a.go", Done: "Wrote a.go", Change: "+2 -1", Preview: []tool.PreviewLine{{Kind: tool.Added, Text: "x"}}}
 	var tr Transcript
 	tr.Apply(started)
-	title, ok := tr.Running()
+	title, ok := tr.Running(anyCall)
 	assert.True(t, ok)
 	assert.Equal(t, "Write a.go", title)
 
@@ -507,7 +522,29 @@ func TestToolWaitingKeepsTheFirstSinceAcrossKinds(t *testing.T) {
 	tr.Apply(event.ToolWaiting{CallID: "a", On: policy.WaitApproval, Since: t0.Add(time.Second)})
 	c := runningCallOf(t, &tr)
 	assert.Equal(t, policy.WaitApproval, c.Waiting)
-	assert.Equal(t, t0, c.WaitingSince)
+	assert.Equal(t, t0, c.ActiveSince)
+}
+
+func TestActiveSinceIsTheFirstWaitOrStartAndOnlyAnEndClearsIt(t *testing.T) {
+	var tr Transcript
+	tr.Apply(start("a"))
+	assert.True(t, runningCallOf(t, &tr).ActiveSince.IsZero())
+	tr.Apply(event.ToolWaiting{CallID: "a", On: policy.WaitReview, Since: t0})
+	tr.Apply(event.ToolWaiting{CallID: "a", On: policy.NotWaiting})
+	tr.Apply(event.ToolWaiting{CallID: "a", On: policy.WaitApproval, Since: t0.Add(time.Second)})
+	tr.Apply(event.ToolBegan{CallID: "a", At: t0.Add(2 * time.Second)})
+	c := runningCallOf(t, &tr)
+	assert.Equal(t, t0, c.ActiveSince)
+	assert.Equal(t, t0.Add(2*time.Second), c.Began)
+	tr.Apply(end("a"))
+	assert.True(t, runningCallOf(t, &tr).ActiveSince.IsZero())
+}
+
+func TestToolBeganAloneSetsActiveSince(t *testing.T) {
+	var tr Transcript
+	tr.Apply(start("a"))
+	tr.Apply(began("a"))
+	assert.Equal(t, t0, runningCallOf(t, &tr).ActiveSince)
 }
 
 func TestNotWaitingAndToolBeganEndAWait(t *testing.T) {
@@ -522,7 +559,7 @@ func TestNotWaitingAndToolBeganEndAWait(t *testing.T) {
 			tr.Apply(ev)
 			c := runningCallOf(t, &tr)
 			assert.Equal(t, policy.NotWaiting, c.Waiting)
-			assert.True(t, c.WaitingSince.IsZero())
+			assert.Equal(t, t0, c.ActiveSince, "the wait's start is kept")
 		})
 	}
 }
@@ -548,7 +585,7 @@ func TestToolEndAndTurnEndClearWhatOnlyARunningCallHas(t *testing.T) {
 			assert.Zero(t, c.Began)
 			assert.Zero(t, c.Live)
 			assert.Zero(t, c.Waiting)
-			assert.Zero(t, c.WaitingSince)
+			assert.Zero(t, c.ActiveSince)
 		})
 	}
 }
@@ -560,8 +597,9 @@ func TestClocked(t *testing.T) {
 		want bool
 	}{
 		{"running before it began", Call{State: Running}, false},
-		{"running and began", Call{State: Running, Began: t0}, true},
-		{"running and waiting", Call{State: Running, Waiting: policy.WaitReview, WaitingSince: t0}, true},
+		{"running and began", Call{State: Running, Began: t0, ActiveSince: t0}, true},
+		{"running and waiting", Call{State: Running, Waiting: policy.WaitReview, ActiveSince: t0}, true},
+		{"running between its wait and its start", Call{State: Running, ActiveSince: t0}, true},
 		{"settled", Call{State: OK}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) { assert.Equal(t, tc.want, tc.call.Clocked()) })

@@ -424,10 +424,13 @@ func TestTurnLine(t *testing.T) {
 	}{
 		{event.Completed, 41 * time.Second, []string{"", "κ Worked for 41s"}},
 		{event.Completed, 0, nil},
+		{event.Completed, 900 * time.Millisecond, nil},
 		{event.Interrupted, 12 * time.Second, []string{"", "κ Interrupted after 12s"}},
 		{event.Interrupted, 0, []string{"", "κ Interrupted"}},
+		{event.Interrupted, 900 * time.Millisecond, []string{"", "κ Interrupted"}},
 		{event.Failed, 12 * time.Second, []string{"", "κ Failed after 12s"}},
 		{event.Failed, 0, []string{"", "κ Failed"}},
+		{event.Failed, 900 * time.Millisecond, []string{"", "κ Failed"}},
 	} {
 		t.Run(fmt.Sprintf("%s %s", tc.status, tc.elapsed), func(t *testing.T) {
 			m, _ := newTestModel(t, 40, 30)
@@ -2149,6 +2152,13 @@ func TestScreenProperties(t *testing.T) {
 				call := goTest("b")
 				call.Backgroundable = true
 				send(m, event.TurnStart{Prompt: "again"}, call, event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)})
+			})
+		}},
+		{"queued tool call", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "again"}, goTest("b"),
+					event.ToolWaiting{CallID: "b", On: policy.WaitApproval, Since: time.Now().Add(-hintDelay)},
+					event.ToolWaiting{CallID: "b", On: policy.NotWaiting})
 			})
 		}},
 		{"idle while background work runs", func(t *testing.T) *model {

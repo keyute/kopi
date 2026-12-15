@@ -96,7 +96,10 @@ func (t *Transcript) Apply(ev event.Event) {
 			if c.Began.IsZero() {
 				c.Began = ev.At
 			}
-			c.Waiting, c.WaitingSince = policy.NotWaiting, time.Time{}
+			if c.ActiveSince.IsZero() {
+				c.ActiveSince = ev.At
+			}
+			c.Waiting = policy.NotWaiting
 		}
 	case event.ToolOutput:
 		if c := t.running(ev.CallID); c != nil {
@@ -107,10 +110,10 @@ func (t *Transcript) Apply(ev event.Event) {
 		switch {
 		case c == nil || c.solo:
 		case ev.On == policy.NotWaiting:
-			c.Waiting, c.WaitingSince = policy.NotWaiting, time.Time{}
+			c.Waiting = policy.NotWaiting
 		default:
-			if c.Waiting == policy.NotWaiting {
-				c.WaitingSince = ev.Since
+			if c.ActiveSince.IsZero() {
+				c.ActiveSince = ev.Since
 			}
 			c.Waiting = ev.On
 		}
@@ -198,10 +201,10 @@ func (t *Transcript) running(id string) *Call {
 	return nil
 }
 
-// Running is the title of the latest call still running.
-func (t *Transcript) Running() (title string, ok bool) {
+// Running is the title of the latest running call that accept admits.
+func (t *Transcript) Running(accept func(Call) bool) (title string, ok bool) {
 	for i := len(t.items) - 1; i >= 0; i-- {
-		if it := t.items[i]; it.kind == callItem && it.call.State == Running {
+		if it := t.items[i]; it.kind == callItem && it.call.State == Running && accept(it.call) {
 			return it.call.Title, true
 		}
 	}
