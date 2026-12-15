@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
@@ -263,7 +264,7 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 			"  Survey · 1/1",
 			"    • explorer › list route files        40s · 12.3k",
 			"  Review · 0/3",
-			"    • reviewer › users.ts                48s · 18.2k",
+			"    " + spinnerFrame(time.Now()) + " reviewer › users.ts                48s · 18.2k",
 			"    • reviewer › pay.ts        failed · 1m 3s · 9.0k",
 			"    • reviewer › auth.ts                      queued",
 			"",
@@ -276,11 +277,19 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 func TestWorkflowDialogWithNoAgentsOnlyNamesClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := workflowModel(t, 52)
-		setRun(m, c, func(r *fakeRun) { r.agents = nil })
+		setRun(m, c, func(r *fakeRun) {
+			r.agents = nil
+			r.status.Done, r.status.Failed, r.status.Running, r.status.Queued = 0, 0, 0, 0
+		})
 		openFromRow(t, m)
 
 		box := workflowBox(t, m)
 		assert.Equal(t, "  esc to close", box[len(box)-2])
+		assert.Contains(t, box[2], "2m 10s")
+
+		time.Sleep(time.Second)
+		m.Update(tea.FocusMsg{})
+		assert.Contains(t, workflowBox(t, m)[2], "2m 11s", "the header advances without any running agents")
 	})
 }
 
@@ -290,7 +299,7 @@ func TestWorkflowDialogBulletsFollowTheState(t *testing.T) {
 		w := openFromRow(t, m)
 		th := m.th
 		for i, want := range []string{
-			fg(th.success).Render("•"), fg(th.muted).Render("•"), fg(th.error).Render("•"), fg(th.dim).Render("•"),
+			fg(th.success).Render("•"), fg(th.muted).Render(spinnerFrame(time.Now())), fg(th.error).Render("•"), fg(th.dim).Render("•"),
 		} {
 			assert.Contains(t, w.d.options[i].drawn[len(w.d.options[i].drawn)-1].text, "    "+want+" ", "option %d", i)
 		}
@@ -341,6 +350,62 @@ func TestWorkflowDialogRunningTimesAdvanceEachSecond(t *testing.T) {
 		assert.Contains(t, box[7], "51s · 18.2k")
 		assert.Contains(t, box[2], "2m 13s")
 		assert.Contains(t, box[5], "40s · 12.3k", "an ended agent's time is fixed")
+	})
+}
+
+func TestWorkflowDialogElapsedSecondsFollowEachStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 52)
+		setRun(m, c, func(r *fakeRun) {
+			r.status.Started = r.status.Started.Add(250 * time.Millisecond)
+			r.agents[1].Started = r.agents[1].Started.Add(500 * time.Millisecond)
+		})
+		w := openFromRow(t, m)
+		frame := spinnerFrame(time.Now())
+		settled := &w.cache[1].row.spans[0]
+		running := &w.cache[2].row.spans[0]
+		check := func(header, agent string) {
+			box := workflowBox(t, m)
+			assert.Contains(t, box[2], " · "+header)
+			assert.Contains(t, box[7], frame+" reviewer › users.ts")
+			assert.Contains(t, box[7], agent+" · 18.2k")
+			assert.Same(t, settled, &w.cache[1].row.spans[0])
+		}
+		check("2m 9s", "47s")
+
+		time.Sleep(249 * time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		check("2m 9s", "47s")
+		time.Sleep(time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		check("2m 10s", "47s")
+		assert.Same(t, running, &w.cache[2].row.spans[0], "only the header's elapsed second changed")
+
+		time.Sleep(250 * time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		check("2m 10s", "48s")
+	})
+}
+
+func TestWorkflowDialogRedrawsARunningAgentOnANewFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 52)
+		openFromRow(t, m)
+		first := workflowBox(t, m)
+		require.Contains(t, first[7], spinnerFrame(time.Now()))
+		reads := c.workflowReads
+
+		time.Sleep(spinner.MiniDot.FPS)
+		m.Update(tea.FocusMsg{})
+		assert.Equal(t, first, workflowBox(t, m), "an unrelated update keeps the animation frame")
+
+		tick(m)
+		next := workflowBox(t, m)
+		assert.Contains(t, next[7], spinnerFrame(time.Now()))
+		assert.NotEqual(t, first[7], next[7], "the frame advances inside the second")
+		assert.Equal(t, first[:7], next[:7])
+		assert.Equal(t, first[8:], next[8:], "the other rows stand")
+		assert.Equal(t, reads, c.workflowReads)
 	})
 }
 
@@ -467,7 +532,7 @@ func TestWorkflowDialogDismissWhileWatchingReturnsToTheListOnTheSameAgent(t *tes
 		assert.False(t, w.watching)
 		assert.Equal(t, app.Main, m.shown)
 		assert.Equal(t, 2, m.rows.workflowSel[w.id])
-		assert.Contains(t, strings.Join(workflowBox(t, m), "\n"), "❭   • reviewer › users.ts")
+		assert.Contains(t, strings.Join(workflowBox(t, m), "\n"), "❭   "+spinnerFrame(time.Now())+" reviewer › users.ts")
 		assert.Contains(t, m.views, "s2", "a running agent's view stays")
 
 		press(m, down)
@@ -713,20 +778,53 @@ func TestWorkflowDialogSecondFrameAllocationsDoNotGrowWithTheAgents(t *testing.T
 	if raceEnabled {
 		t.Skip("sync.Pool randomly drops items under -race, so allocation counts vary")
 	}
-	allocs := func(n int) float64 {
-		m, c := newTestModel(t, 60, 30)
-		now := time.Now()
-		agents := make([]app.WorkflowAgent, n)
-		for i := range agents {
-			agents[i] = agentOf(i+1, fmt.Sprintf("s%d", i), "reviewer", fmt.Sprintf("file %d", i), "", tool.TaskCompleted)
-			agents[i].Started, agents[i].Ended = now.Add(-time.Minute), now
-		}
-		status := app.WorkflowStatus{ID: "w1", Description: "audit", State: tool.TaskCompleted, Started: now.Add(-time.Minute), Ended: now, Done: n}
-		c.runs = map[string]fakeRun{"w1": {status: status, agents: agents}}
-		require.True(t, m.openWorkflow("w1"))
-		w := workflowOf(m)
-		w.dialog(40, mocha()).rows(40, 20, 5, mocha())
-		return testing.AllocsPerRun(10, func() { w.dialog(40, mocha()).rows(40, 20, 5, mocha()) })
+	for _, tc := range []struct {
+		name    string
+		running int
+	}{
+		{"completed", 0},
+		{"live", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				allocs := func(n int) float64 {
+					m, c := newTestModel(t, 60, 30)
+					now := time.Now()
+					agents := make([]app.WorkflowAgent, n)
+					for i := range agents {
+						phase := fmt.Sprintf("Phase %d", i*4/n+1)
+						agents[i] = agentOf(i+1, fmt.Sprintf("s%d", i), "reviewer", fmt.Sprintf("file %d", i), phase, tool.TaskCompleted)
+						agents[i].Started, agents[i].Ended = now.Add(-time.Minute), now
+					}
+					status := app.WorkflowStatus{ID: "w1", Description: "audit", State: tool.TaskCompleted, Started: now.Add(-time.Minute), Ended: now, Done: n - tc.running, Running: tc.running}
+					if tc.running > 0 {
+						status.State, status.Ended = tool.TaskRunning, time.Time{}
+						for i := range tc.running {
+							agents[i].State, agents[i].Ended = tool.TaskRunning, time.Time{}
+						}
+					}
+					c.runs = map[string]fakeRun{"w1": {status: status, agents: agents}}
+					require.True(t, m.openWorkflow("w1"))
+					w, th := workflowOf(m), mocha()
+					draw := func() []string {
+						m.animation = m.animation.Add(spinner.MiniDot.FPS)
+						return w.dialog(40, th).rows(40, 20, 5, th)
+					}
+					first := strings.Join(draw(), "\n")
+					frame := m.spinnerFrame()
+					next := strings.Join(draw(), "\n")
+					if tc.running > 0 {
+						require.NotEqual(t, frame, m.spinnerFrame())
+						assert.Equal(t, tc.running, strings.Count(first, frame))
+						assert.Equal(t, tc.running, strings.Count(next, m.spinnerFrame()))
+						assert.NotContains(t, next, frame)
+					}
+					return testing.AllocsPerRun(10, func() { draw() })
+				}
+				large, small := allocs(1000), allocs(50)
+				t.Logf("allocations per draw: 50 agents = %.0f, 1000 agents = %.0f", small, large)
+				assert.LessOrEqual(t, large, small+2)
+			})
+		})
 	}
-	assert.LessOrEqual(t, allocs(1000), allocs(50)+2)
 }

@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -919,7 +920,7 @@ func TestEnterWhileBusyQueuesAndClears(t *testing.T) {
 	assert.Equal(t, []string{"more"}, c.submitted)
 	assert.Empty(t, m.composer.value())
 	s := screen(m)
-	assert.Equal(t, "⠋ Working… 0s", s[len(s)-6], "no hint on the working row")
+	assert.Equal(t, "Working… 0s", afterFrame(s[len(s)-6]), "no hint on the working row")
 }
 
 func TestWorkingRowOnShortScreen(t *testing.T) {
@@ -1794,12 +1795,12 @@ func TestWorkingRowWaitsDuringApproval(t *testing.T) {
 		m, _ := newTestModel(t, 60, 30)
 		ask := editApproval()
 		send(m, event.TurnStart{}, ask)
-		assert.Contains(t, screen(m), "⠋ Waiting for you…")
-		assert.NotContains(t, screen(m), "⠋ Working… 0s")
+		assert.Contains(t, screen(m), spin(m, "Waiting for you…"))
+		assert.NotContains(t, screen(m), spin(m, "Working… 0s"))
 
 		send(m, event.ApprovalEnded{Token: ask.Token})
-		assert.Contains(t, screen(m), "⠋ Working… 0s")
-		assert.NotContains(t, screen(m), "⠋ Waiting for you…")
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
+		assert.NotContains(t, screen(m), spin(m, "Waiting for you…"))
 	})
 }
 
@@ -2071,6 +2072,21 @@ func TestTickLaysOutOnlyWhileTheTranscriptIsLive(t *testing.T) {
 	})
 }
 
+func TestFirstSpinnerUsesTheTimeAfterIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 30)
+		first := spinnerFrame(time.Now())
+		time.Sleep(spinner.MiniDot.FPS)
+		fresh := spinnerFrame(time.Now())
+		require.NotEqual(t, first, fresh)
+
+		send(m, event.TurnStart{Prompt: "go"}, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()})
+
+		assert.Contains(t, screen(m), fresh+" Bash go test ./...")
+		assert.Contains(t, screen(m), fresh+" Working… 0s")
+	})
+}
+
 func TestOneSpinnerChainRunsAndOnlyTickStartsIt(t *testing.T) {
 	m, _ := newTestModel(t, 60, 20)
 	require.False(t, m.spinning)
@@ -2230,6 +2246,11 @@ func TestScreenProperties(t *testing.T) {
 		{"running call with live output", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {
 				send(m, event.TurnStart{Prompt: "p"}, goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)}, event.ToolOutput{CallID: "b", Text: strings.Repeat("y", 400)})
+			})
+		}},
+		{"running group with a spinning member", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "p"}, start("a"), okOut("a", "1 line", "x"), goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)})
 			})
 		}},
 		{"opened calls with a preview and a plan", func(t *testing.T) *model {

@@ -111,13 +111,14 @@ type model struct {
 	barBeat    int
 	// spinning is set while a spinner tick is due, so one chain runs at a time.
 	spinning bool
+	// animation is the instant every spinner draws for, even between ticks.
+	animation time.Time
 
 	// views holds each session's state by id, main's under app.Main; shown is
 	// the id of the one drawn and acted on.
 	views map[string]*view
 	shown string
-	// below is the rows under the transcript, their spans the text a copy
-	// takes: a dialog's and the queue's as those draw it, any other row whole.
+	// below is the rows under the transcript, with spans for the text a copy takes.
 	below []line
 	// side is below's rows with spans only on the box of a preview beside a
 	// dialog's options.
@@ -168,7 +169,7 @@ func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model
 	}
 	m := &model{
 		ctx: ctx, c: c, bridge: b, version: opts.Version,
-		th: th, themes: opts.Themes, keys: km, composer: newComposer(th, km.newline), spinner: newSpinner(th),
+		th: th, themes: opts.Themes, keys: km, composer: newComposer(th, km.newline), spinner: newSpinner(),
 		layout:     newStatusLayout(opts.StatusLine),
 		commandOut: map[string]string{},
 		clip:       systemClipboard{},
@@ -221,6 +222,9 @@ func (m *model) statusInput() statusInput {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if !m.spinning {
+		m.animation = time.Now()
+	}
 	held, was := m.holding(), m.attention()
 	cmd := m.update(msg)
 	cmd = tea.Batch(cmd, m.syncInput(held), m.attend(msg, was), m.syncRecords(), m.beat(), m.usageWake(), m.tick())
@@ -263,12 +267,12 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			m.th = th
 			m.ptr.clearSelection()
 			m.composer.style(m.th)
-			m.spinner.Style = fg(m.th.accent)
 			m.relayout()
 		}
 	case eventsMsg:
 		return m.applyBatch(msg)
 	case spinner.TickMsg:
+		m.animation = msg.Time
 		m.sweep(msg)
 		if !m.tickWanted() {
 			m.spinning = false
@@ -478,6 +482,8 @@ func (m *model) tick() tea.Cmd {
 	m.spinning = true
 	return m.spinner.Tick
 }
+
+func (m *model) spinnerFrame() string { return spinnerFrame(m.animation) }
 
 // flash shows text as the notice for flashFor: on the status line, or with the
 // key hints of the prompt in front.
@@ -807,7 +813,7 @@ func (m *model) relayout() {
 	}
 	m.ptr.stale = false
 	v := m.view()
-	now := time.Now()
+	timing := renderTime{now: time.Now(), frame: m.spinnerFrame()}
 	blocks := v.tr.Blocks()
 	v.folds.settle(blocks)
 	spans := func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }
@@ -818,7 +824,7 @@ func (m *model) relayout() {
 	old := v.lines
 	v.lines = header(m.version, m.width, m.th)
 	for _, b := range blocks {
-		ls := v.cache.lines(b, v.folds.of(b), spans, bg, now, m.width, m.th)
+		ls := v.cache.lines(b, v.folds.of(b), spans, bg, timing, m.width, m.th)
 		if len(ls) == 0 {
 			continue
 		}
@@ -828,11 +834,10 @@ func (m *model) relayout() {
 	if m.ptr.selIn != regionTranscript {
 		return
 	}
-	// Only the selected rows count: a row above that ticks leaves it alone.
+	// Only selectable text on the selected rows counts.
 	from, to := m.ptr.sel.ordered()
 	rows := func(ls []line) []line { return ls[min(max(from.line, 0), len(ls)):min(to.line+1, len(ls))] }
-	sameText := func(a, b line) bool { return a.text == b.text }
-	if from.line >= len(v.lines) || !slices.EqualFunc(rows(old), rows(v.lines), sameText) {
+	if from.line >= len(v.lines) || !slices.EqualFunc(rows(old), rows(v.lines), sameSelectable) {
 		m.ptr.clearSelection()
 	}
 }
@@ -840,11 +845,10 @@ func (m *model) relayout() {
 // arrange computes every row height below the transcript, and the prompt's
 // and queue's rows, for the state Update leaves; it is the only place they are
 // computed.
-// A lower-row selection is dropped once the row count changes or a row it
-// covers reads differently; a row that was and is the working row is skipped,
-// so the spinner's ticks keep a selection crossing it.
+// A lower-row selection is dropped once the row count changes or the
+// selectable text or spans on a row it covers change.
 func (m *model) arrange() {
-	old, wasWorking, wasSide := m.below, m.geo.working, m.geo.side
+	old, oldPane, wasSide := m.below, m.side, m.geo.side
 	m.place()
 	if m.ptr.drag.region == regionTranscript && m.transcriptHeight() == 0 {
 		m.ptr.clearSelection()
@@ -856,9 +860,13 @@ func (m *model) arrange() {
 		m.ptr.clearSelection()
 		return
 	}
+	lines := m.below
+	if m.ptr.selIn == regionPane {
+		old, lines = oldPane, m.side
+	}
 	from, to := m.ptr.sel.ordered()
 	for i := from.line; i <= to.line; i++ {
-		if (i != wasWorking || i != m.geo.working) && ansi.Strip(old[i].text) != ansi.Strip(m.below[i].text) {
+		if !sameSelectable(old[i], lines[i]) {
 			m.ptr.clearSelection()
 			return
 		}
@@ -914,7 +922,9 @@ func (m *model) place() {
 	if m.queuedRunning() {
 		m.pendingCache.tail = m.c.CommandOutput
 	}
-	m.pending = m.pendingCache.rows(m.view().queued, m.shown, func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }, &m.keys, m.width, max(2, m.height/3), room, m.th)
+	timing := renderTime{now: time.Now(), frame: m.spinnerFrame()}
+	budget := pendingBudget{maxContent: max(2, m.height/3), maxRows: room}
+	m.pending = m.pendingCache.rows(m.view().queued, m.shown, func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }, &m.keys, timing, m.width, budget, m.th)
 	room -= len(m.pending)
 	var agentRows []string
 	if d == nil {
@@ -931,7 +941,7 @@ func (m *model) place() {
 	rows = append(rows, m.pending...)
 	if shown {
 		m.geo.working = len(rows)
-		rows = append(rows, plain([]string{workingRow(&m.spinner, working, m.width, m.th)})...)
+		rows = append(rows, inset(workingRow(timing.frame, working, m.width, m.th), 2))
 		if spacer {
 			rows = append(rows, blank())
 		}

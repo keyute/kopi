@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -19,6 +20,11 @@ import (
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/skill"
 )
+
+func pendingRows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []line {
+	var c pendingCache
+	return c.rows(queued, session, spans, km, testRenderTime(time.Now()), width, pendingBudget{maxContent: maxContent, maxRows: maxRows}, th)
+}
 
 // workingIndex is the working row's screen row with a one-line composer.
 func workingIndex(m *model) int { return len(screen(m)) - 6 }
@@ -31,7 +37,7 @@ func TestPendingAreaSitsAboveWorkingRow(t *testing.T) {
 	send(m, event.QueueChanged{Pending: []event.Queued{{Text: "a"}, {Text: "b"}}})
 
 	s, w := screen(m), workingIndex(m)
-	require.Equal(t, "⠋ Working… 0s", s[w])
+	require.Equal(t, "Working… 0s", afterFrame(s[w]))
 	assert.Equal(t, []string{
 		"",
 		"", "❯ a", "", "  b", "",
@@ -237,13 +243,13 @@ func TestPendingCacheBudgetDoesNotAlterFullBox(t *testing.T) {
 	var c pendingCache
 	km, th := newKeyMap(testOptions().Keys), mocha()
 	queued := []event.Queued{{Text: linesOf(30)}}
-	full := c.rows(queued, "", nil, &km, 80, 100, 100, th)
+	full := c.rows(queued, "", nil, &km, renderTime{}, 80, pendingBudget{maxContent: 100, maxRows: 100}, th)
 	box := slices.Clone(c.box)
 	for budget := 0; budget < 40; budget++ {
-		assert.LessOrEqual(t, len(c.rows(queued, "", nil, &km, 80, 8, budget, th)), budget)
+		assert.LessOrEqual(t, len(c.rows(queued, "", nil, &km, renderTime{}, 80, pendingBudget{maxContent: 8, maxRows: budget}, th)), budget)
 		assert.Equal(t, box, c.box)
 	}
-	assert.Equal(t, full, c.rows(queued, "", nil, &km, 80, 100, 100, th))
+	assert.Equal(t, full, c.rows(queued, "", nil, &km, renderTime{}, 80, pendingBudget{maxContent: 100, maxRows: 100}, th))
 }
 
 func TestFoldClickHitsTranscriptWhilePendingShown(t *testing.T) {
@@ -304,7 +310,7 @@ func TestPendingDrawsTheQueueInOrder(t *testing.T) {
 			"  ↳ queued · ctrl+enter to send now · up to edit",
 			"", "",
 			"! sleep 9", "", "",
-			"  ↳ running",
+			"  " + spinnerFrame(time.Now()) + " running",
 			"      tail",
 			"", "",
 			"! pwd", "", "",
@@ -329,26 +335,46 @@ func TestPendingRunningCommandShowsClockTailAndStopKey(t *testing.T) {
 		running := queuedCommand("make", event.CommandRunning)
 		running.Command.Started = time.Now()
 		send(m, event.QueueChanged{Pending: []event.Queued{running}})
+		first := spinnerFrame(time.Now())
 		s := strings.Join(pendingText(m), "\n")
-		assert.Contains(t, s, "↳ running\n")
+		assert.Contains(t, s, "  "+first+" running\n")
 		assert.Contains(t, s, "… 3 earlier lines\n      line 3\n      line 4\n      line 5\n      line 6\n      line 7")
+		muted := fg(m.th.muted)
+		assert.Equal(t, muted.Render("  "+first+" ")+muted.Render("running"), m.pending[4].text)
+		assert.True(t, strings.HasPrefix(m.pending[1].text, commandShade(m.th).Foreground(m.th.error).Render("! ")))
 
-		time.Sleep(hintDelay - time.Millisecond)
-		m.arrange()
-		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "ctrl+b")
-		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "esc to stop")
+		time.Sleep(spinner.MiniDot.FPS)
+		tick(m)
+		next := spinnerFrame(time.Now())
+		assert.NotEqual(t, first, next)
+		assert.Equal(t, "  "+next+" running", pendingText(m)[4], "the tick advances the frame before the elapsed text changes")
+
+		time.Sleep(time.Second - spinner.MiniDot.FPS)
+		tick(m)
+		oneSecond := spinnerFrame(time.Now())
+		assert.Equal(t, "  "+oneSecond+" running", pendingText(m)[4])
+
+		time.Sleep(time.Second - time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		assert.Equal(t, "  "+oneSecond+" running", pendingText(m)[4])
 		time.Sleep(time.Millisecond)
-		m.arrange()
-		assert.Contains(t, strings.Join(pendingText(m), "\n"), "↳ running 2s · ctrl+b to background · esc to stop")
+		m.Update(tea.FocusMsg{})
+		assert.Equal(t, "  "+oneSecond+" running 2s · ctrl+b to background · esc to stop", pendingText(m)[4])
 
 		time.Sleep(12*time.Second - hintDelay)
-		m.arrange()
-		assert.Contains(t, strings.Join(pendingText(m), "\n"), "↳ running 12s · ctrl+b to background")
+		tick(m)
+		assert.Contains(t, strings.Join(pendingText(m), "\n"), spinnerFrame(time.Now())+" running 12s · ctrl+b to background")
 
 		send(m, event.TurnStart{Prompt: "go"})
 		s = strings.Join(pendingText(m), "\n")
-		assert.Contains(t, s, "↳ running 12s · ctrl+b to background\n")
+		assert.Contains(t, s, spinnerFrame(time.Now())+" running 12s · ctrl+b to background\n")
 		assert.NotContains(t, s, "esc to stop")
+
+		send(m, event.QueueChanged{Pending: []event.Queued{queuedCommand("make", event.CommandExited)}})
+		assert.Equal(t, "  ↳ exit 0 · 12s · unread", pendingText(m)[4])
+		time.Sleep(spinner.MiniDot.FPS)
+		tick(m)
+		assert.Equal(t, "  ↳ exit 0 · 12s · unread", pendingText(m)[4], "an exited command keeps its arrow on later ticks")
 	})
 }
 
@@ -402,7 +428,7 @@ func TestPendingCapShrinksARunningCommandsTailBeforeHidingThePrompt(t *testing.T
 
 		assert.Equal(t, []string{
 			"! make", "", "",
-			"  ↳ running",
+			"  " + spinnerFrame(time.Now()) + " running",
 			"      … 6 earlier lines",
 			"      line 6", "      line 7",
 			"", "",
@@ -485,7 +511,7 @@ func TestPendingBackgroundKeyYieldsToADialog(t *testing.T) {
 		ask := editApproval()
 		send(m, ask)
 		require.NotNil(t, m.front())
-		require.Contains(t, strings.Join(pendingText(m), "\n"), "↳ running")
+		require.Contains(t, strings.Join(pendingText(m), "\n"), spinnerFrame(time.Now())+" running")
 		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "ctrl+b")
 
 		send(m, event.ApprovalEnded{Token: ask.Token})
@@ -510,7 +536,7 @@ func TestPendingRunningCommandWithoutOutputDrawsNoTail(t *testing.T) {
 func cutRows(m *model, q []event.Queued, maxContent, maxRows int) []string {
 	var c pendingCache
 	var out []string
-	for _, r := range c.rows(q, app.Main, nil, &m.keys, 60, maxContent, maxRows, m.th) {
+	for _, r := range c.rows(q, app.Main, nil, &m.keys, testRenderTime(time.Now()), 60, pendingBudget{maxContent: maxContent, maxRows: maxRows}, m.th) {
 		out = append(out, strings.TrimRight(ansi.Strip(r.text), " "))
 	}
 	return out

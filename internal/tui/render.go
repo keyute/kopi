@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -97,18 +98,24 @@ type bodyRows struct {
 	rows  []line
 }
 
-func (c *renderCache) lines(b transcript.Block, f blockFolds, spans func(string) []app.Span, bg string, now time.Time, width int, th theme) []line {
+// renderTime separates the elapsed clock from the frame shared between ticks.
+type renderTime struct {
+	now   time.Time
+	frame string
+}
+
+func (c *renderCache) lines(b transcript.Block, f blockFolds, spans func(string) []app.Span, bg string, timing renderTime, width int, th theme) []line {
 	if c.entries == nil || width != c.width || th != c.th {
 		c.entries, c.bodies, c.width, c.th = map[string]cached{}, map[string]bodyRows{}, width, th
 		c.md, c.planMD = newMarkdown(width, th), nil
 	}
 	if clocked(b) {
-		return c.render(b, f, spans, bg, now)
+		return c.render(b, f, spans, bg, timing)
 	}
 	if e, ok := c.entries[b.Key()]; ok && reflect.DeepEqual(e.block, b) && reflect.DeepEqual(e.folds, f) {
 		return e.lines
 	}
-	ls := c.render(b, f, spans, bg, now)
+	ls := c.render(b, f, spans, bg, timing)
 	if g, ok := b.(transcript.Group); ok {
 		for _, call := range g.Calls {
 			delete(c.bodies, call.ID)
@@ -144,7 +151,7 @@ func (c *renderCache) callBody(call transcript.Call, expanded bool, now time.Tim
 	return rows
 }
 
-func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string) []app.Span, bg string, now time.Time) []line {
+func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string) []app.Span, bg string, timing renderTime) []line {
 	width, th := c.width, c.th
 	switch b := b.(type) {
 	case transcript.User:
@@ -152,7 +159,7 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 	case transcript.Assistant:
 		return c.md.rows(b.Key(), b.Text)
 	case transcript.Row:
-		o := renderRow(b.Call, f, bg, now, width, th)
+		o := renderRow(b.Call, f, bg, timing, width, th)
 		if b.Call.Plan != "" && (b.Call.State == transcript.Running || f.expanded[0]) {
 			if w := o.bodyWidth(); c.planMD == nil || c.planMD.width != w {
 				c.planMD = newMarkdown(w, th)
@@ -162,13 +169,13 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 		return o.rows
 	case transcript.Group:
 		if clocked(b) {
-			return renderGroup(b, f, bg, now, width, th, c.callBody)
+			return renderGroup(b, f, bg, timing, width, th, c.callBody)
 		}
-		return renderGroup(b, f, bg, now, width, th, callBody)
+		return renderGroup(b, f, bg, timing, width, th, callBody)
 	case transcript.Notice:
 		return hangLines("κ ", fg(th.muted), b.Text, fg(th.muted), width)
 	case transcript.Retry:
-		return renderRetry(b, now, width, th)
+		return renderRetry(b, timing.now, width, th)
 	case transcript.Error:
 		return hangLines("κ ", fg(th.error), b.Text, fg(th.error), width)
 	case transcript.Turn:
@@ -178,6 +185,7 @@ func (c *renderCache) render(b transcript.Block, f blockFolds, spans func(string
 	case transcript.Command:
 		return commandRows(b.UserCommand, commandOptions{
 			Lines:    transcriptCommandLines,
+			Frame:    timing.frame,
 			Expanded: len(f.expanded) > 0 && f.expanded[0],
 			Hit:      hit{kind: hitOutput, id: b.Key()},
 		}, width, th)
@@ -201,8 +209,10 @@ func (o *outline) title(glyph string, gs lipgloss.Style, text string, ts lipglos
 	o.col = lipgloss.Width(glyph)
 }
 
-func (o *outline) under(text string, style lipgloss.Style, h hit) {
-	o.rows = append(o.rows, hitRows(h, underLines(text, style, o.width))...)
+// under draws a line below the text above, led by marker, which is one column
+// wide: ↳, or a spinner frame while the operation shows as running.
+func (o *outline) under(marker, text string, style lipgloss.Style, h hit) {
+	o.rows = append(o.rows, hitRows(h, underLines(marker, text, style, o.width))...)
 	o.col = step + lipgloss.Width("↳ ")
 }
 
@@ -222,7 +232,14 @@ func (o *outline) body(rows []line) {
 type tone int
 
 const (
-	toneRunning tone = iota
+	// toneQueued is not running: waiting its turn, or moved to the background.
+	toneQueued tone = iota
+	// tonePending is a call that has not begun.
+	tonePending
+	// toneRunning is executing; its marker spins.
+	toneRunning
+	// toneWaiting is held for a person or a review.
+	toneWaiting
 	toneOK
 	// toneRefused is a person or a rule saying no, or cutting the row short.
 	toneRefused
@@ -232,8 +249,10 @@ const (
 // styles are the colours of the row's bullet and of its line under the title.
 func (t tone) styles(th theme) (bullet, under lipgloss.Style) {
 	switch t {
-	case toneRunning:
-		return fg(th.muted), fg(th.dim)
+	case toneQueued:
+		return fg(th.dim), fg(th.dim)
+	case tonePending, toneRunning, toneWaiting:
+		return fg(th.muted), fg(th.muted)
 	case toneOK:
 		return fg(th.success), fg(th.dim)
 	case toneRefused:
@@ -242,8 +261,16 @@ func (t tone) styles(th theme) (bullet, under lipgloss.Style) {
 	return fg(th.error), fg(th.error)
 }
 
-func callTone(s transcript.State) tone {
-	switch s {
+// marker is the tone's one-column marker: idle, or the spinner's frame while running.
+func (t tone) marker(idle, frame string) string {
+	if t == toneRunning {
+		return frame
+	}
+	return idle
+}
+
+func callTone(c transcript.Call) tone {
+	switch c.State {
 	case transcript.OK:
 		return toneOK
 	case transcript.Denied, transcript.Rejected, transcript.Unfinished:
@@ -251,7 +278,13 @@ func callTone(s transcript.State) tone {
 	case transcript.Failed:
 		return toneFailed
 	}
-	return toneRunning
+	switch {
+	case c.Waiting != policy.NotWaiting:
+		return toneWaiting
+	case !c.Began.IsZero():
+		return toneRunning
+	}
+	return tonePending
 }
 
 func taskTone(s tool.TaskStatus) tone {
@@ -262,41 +295,53 @@ func taskTone(s tool.TaskStatus) tone {
 		return toneRefused
 	case tool.TaskRunning:
 		return toneRunning
+	case app.WorkflowQueued:
+		return toneQueued
 	}
 	return toneFailed
 }
 
-// callStyles are the colours of a call's bullet and of its line, which is muted
-// while the call runs.
-func callStyles(c transcript.Call, th theme) (bullet, line lipgloss.Style) {
-	bullet, line = callTone(c.State).styles(th)
-	if c.State == transcript.Running {
-		line = fg(th.muted)
+func commandTone(c event.UserCommand) tone {
+	switch c.State {
+	case event.CommandRunning:
+		return toneRunning
+	case event.CommandExited:
+		if c.Failed {
+			return toneFailed
+		}
+		return toneOK
+	case event.CommandStopped:
+		return toneRefused
 	}
-	return bullet, line
+	return toneQueued
 }
 
-func renderRow(c transcript.Call, f blockFolds, bg string, now time.Time, width int, th theme) *outline {
-	bullet, lineStyle := callStyles(c, th)
-	text, h := callLine(c, bg, now)
+func renderRow(c transcript.Call, f blockFolds, bg string, timing renderTime, width int, th theme) *outline {
+	t := callTone(c)
+	bullet, lineStyle := t.styles(th)
+	text, h := callLine(c, bg, timing.now)
 	o := &outline{width: width}
-	o.title("• ", bullet, c.Title, fg(th.text), h)
+	o.title(t.marker("•", timing.frame)+" ", bullet, c.Title, fg(th.text), h)
 	if text != "" {
-		o.under(text, lineStyle, h)
+		o.under("↳", text, lineStyle, h)
 	}
-	o.body(callBody(c, f.expanded[0], now, o.bodyWidth(), th))
+	o.body(callBody(c, f.expanded[0], timing.now, o.bodyWidth(), th))
 	return o
 }
 
 // renderGroup draws a live group, or a sealed one closed behind ▸ or open
 // behind ▾; live and open groups list their members, each as a row's line and
 // body. body draws a member's rows.
-func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, width int, th theme, body func(transcript.Call, bool, time.Time, int, theme) []line) []line {
+func renderGroup(g transcript.Group, f blockFolds, bg string, timing renderTime, width int, th theme, body func(transcript.Call, bool, time.Time, int, theme) []line) []line {
 	o := &outline{width: width}
 	text := fg(th.text)
 	switch {
 	case !g.Sealed:
-		o.title("• ", fg(th.success), g.Sentence(), text, hit{})
+		bullet := fg(th.success)
+		if slices.ContainsFunc(g.Calls, func(c transcript.Call) bool { return c.State == transcript.Running }) {
+			bullet = fg(th.muted)
+		}
+		o.title("• ", bullet, g.Sentence(), text, hit{})
 	case f.open:
 		o.title("▾ ", text, g.Sentence(), text, hit{kind: hitHandle, id: g.Key()})
 	default:
@@ -305,19 +350,26 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, now time.Time, wid
 	}
 	for i, c := range g.Calls {
 		label := c.Title
-		line, h := callLine(c, bg, now)
+		line, h := callLine(c, bg, timing.now)
 		if line != "" {
 			label += " · " + line
 		}
-		_, style := callStyles(c, th)
-		o.under(label, style, h)
-		o.body(body(c, f.expanded[i], now, o.bodyWidth(), th))
+		t := callTone(c)
+		_, style := t.styles(th)
+		o.under(t.marker("↳", timing.frame), label, style, h)
+		o.body(body(c, f.expanded[i], timing.now, o.bodyWidth(), th))
 	}
 	return o.rows
 }
 
 // liveRows is how many rows of a call's output show before it is opened.
 const liveRows = 5
+
+// spinnerFrame is the frame at the shared animation instant.
+func spinnerFrame(at time.Time) string {
+	sp := spinner.MiniDot
+	return sp.Frames[int(at.UnixNano()/int64(sp.FPS))%len(sp.Frames)]
+}
 
 // callLine is what shows under a row's title, or after a member's title, and
 // the click it takes. A running call shows nothing until it has run or waited
@@ -454,10 +506,10 @@ func failedHit(c transcript.Call) hit {
 	return commandHit(c)
 }
 
-// underLines is the line below a row: its arrow sits step in, and wrapped text
+// underLines is the line below a row: its marker sits step in, and wrapped text
 // hangs under the text.
-func underLines(text string, style lipgloss.Style, width int) []line {
-	return hangLines(strings.Repeat(" ", step)+"↳ ", style, text, style, width)
+func underLines(marker, text string, style lipgloss.Style, width int) []line {
+	return hangLines(strings.Repeat(" ", step)+marker+" ", style, text, style, width)
 }
 
 // opened is what a successful call opens to, drawn flush left: its command when
@@ -560,7 +612,7 @@ func renderTask(t transcript.Task, expanded bool, width int, th theme) []line {
 		parts = append(parts, t.Reason)
 	}
 	if len(parts) > 0 {
-		o.under(strings.Join(parts, " · "), lineStyle, h)
+		o.under("↳", strings.Join(parts, " · "), lineStyle, h)
 	}
 	if expanded {
 		o.body(bodyLines(result, fg(th.muted), o.bodyWidth()))
@@ -579,6 +631,7 @@ type commandOptions struct {
 	Lines    int
 	Expanded bool
 	Unread   bool
+	Frame    string
 	// Elapsed is the time a running command has run so far.
 	Elapsed time.Duration
 	// BackgroundKey and StopKey name the keys of the running hints; empty omits one.
@@ -601,7 +654,7 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 	}
 	text, style, exit := commandHint(c, o, th)
 	first := len(out.rows)
-	out.under(text, style, h)
+	out.under(commandTone(c).marker("↳", o.Frame), text, style, h)
 	if exit != nil {
 		// The exit text leads the hint, so it sits on the first row unless the width cuts it.
 		out.rows[first].text = lipgloss.StyleRanges(out.rows[first].text, lipgloss.NewRange(out.col, out.col+lipgloss.Width(c.Exit), *exit))
@@ -632,32 +685,32 @@ func commandHint(c event.UserCommand, o commandOptions, th theme) (text string, 
 	if o.Unread {
 		unread = " · unread"
 	}
-	_, running := toneRunning.styles(th)
+	word, style := commandTone(c).styles(th)
 	switch c.State {
 	case event.CommandQueued:
-		return "queued", running, nil
+		return "queued", style, nil
 	case event.CommandRunning:
-		text := "running" + since(" ", o.Elapsed)
+		if o.Elapsed < hintDelay {
+			return "running", style, nil
+		}
+		text := "running " + formatDuration(o.Elapsed)
 		if o.BackgroundKey != "" {
 			text += " · " + o.BackgroundKey + " to background"
 		}
 		if o.StopKey != "" {
 			text += " · " + o.StopKey + " to stop"
 		}
-		return text, running, nil
+		return text, style, nil
 	case event.CommandExited:
 		text := c.Exit + since(" · ", c.Elapsed) + unread
 		if c.Failed {
-			_, failed := toneFailed.styles(th)
-			return text, failed, nil
+			return text, style, nil
 		}
-		word, okLine := toneOK.styles(th)
-		return text, okLine, &word
+		return text, style, &word
 	case event.CommandStopped:
-		_, stopped := toneRefused.styles(th)
-		return "stopped" + since(" after ", c.Elapsed) + unread, stopped, nil
+		return "stopped" + since(" after ", c.Elapsed) + unread, style, nil
 	}
-	return "moved to background" + since(" after ", c.Elapsed), running, nil
+	return "moved to background" + since(" after ", c.Elapsed), style, nil
 }
 
 // formatDuration renders d as "41s", "1m 12s" or "1h 2m".

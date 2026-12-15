@@ -44,6 +44,24 @@ func (s selection) ordered() (from, to point) {
 
 func (s selection) empty() bool { return s.anchor == s.head }
 
+// sameSelectable compares the cells that can be copied and how they join,
+// ignoring styling and decoration outside the spans.
+func sameSelectable(a, b line) bool {
+	if !slices.Equal(a.spans, b.spans) {
+		return false
+	}
+	if len(a.spans) == 0 || a.text == b.text {
+		return true
+	}
+	x, y := ansi.Strip(a.text), ansi.Strip(b.text)
+	for _, sp := range a.spans {
+		if ansi.Cut(x, sp.from, sp.to) != ansi.Cut(y, sp.from, sp.to) {
+			return false
+		}
+	}
+	return true
+}
+
 // stretch is the selection of a drag that began on unit (the word or line a
 // double or triple press took, else the pressed point) and is now over under,
 // the same kind of unit at the pointer: both whole, anchored at unit's far

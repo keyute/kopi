@@ -22,6 +22,7 @@ These are the rules for adding something.
 - Only `callLine` and `callBody` decide what a call shows in each state, alone or in a group.
 - Arguments are drawn for a person (`tool.ArgsPreview`), never as JSON. None is left out because the title seems to show it.
 - A colour is a neutral or a signal: `text` for what a row is, `muted` for content on request or running, `dim` for detail; green success, yellow a person or rule saying no, red a failure that ran. No accent on a row.
+- State never rests on the step between two neutrals. A running operation carries a spinner in its marker cell, in the marker's own colour. Group summaries never spin. Every spinner draws the frame of the model's animation timestamp, including on non-tick redraws; the bubbles spinner only ticks.
 - The function that places text records its span. Selection and copy read spans, never what a cell holds.
 
 ## Markdown
@@ -32,8 +33,8 @@ These are the rules for adding something.
 
 - What a row shows of running work arrives as an event's field and lives in the transcript. The TUI parses none of it from result text and keeps no copy.
 - A call for which `Call.Clocked` holds is drawn on every tick and never cached; a settled one is cached.
-- Only `tick()` starts the spinner's tick. No tick compares against a remembered time to decide whether to draw, except the workflow dialog's cache.
+- Only `tick()` starts the spinner's tick. A tick advances the animation timestamp; elapsed time and delays use the current time, subtracting the exact start before rounding. No tick compares against a remembered time to decide whether to draw, except the workflow dialog's cache.
 - Running output is cut once at its source and once on screen, by `tailRows`.
-- What would flash is held back for `hintDelay`.
+- Text and rows that would flash are held back for `hintDelay`; a marker is not. A user command's `running` label and live output show immediately; only the running elapsed time and key hints wait.
 - A key that acts on a command is named on that command's row, never on the working row.
 - Only `relayout` tests for a held drag to skip a redraw.
