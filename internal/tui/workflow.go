@@ -161,13 +161,15 @@ type workflowDialog struct {
 	agents []app.WorkflowAgent
 	// order is the index in agents of each option; options' drawn rows are
 	// subslices of rows.
-	order []int
-	rows  []line
-	head  [2]string
-	cache map[int]drawnAgent
-	width int
-	th    theme
-	frame string
+	order         []int
+	rows          []line
+	running       []runningAgentRow
+	head          [2]string
+	headerElapsed time.Duration
+	cache         map[int]drawnAgent
+	width         int
+	th            theme
+	frame         string
 	// nextElapsed is the first elapsed-second boundary of the run or a live agent.
 	nextElapsed time.Time
 
@@ -181,6 +183,9 @@ type workflowDialog struct {
 	// watchID is the watched agent's session.
 	watchID string
 }
+
+// runningAgentRow locates a running agent and its row shared by an option.
+type runningAgentRow struct{ agent, row int }
 
 // drawnAgent keeps a row for the agent's state, elapsed seconds and frame.
 type drawnAgent struct {
@@ -231,12 +236,13 @@ func findAgent(agents []app.WorkflowAgent, n int) int {
 	return slices.IndexFunc(agents, func(a app.WorkflowAgent) bool { return a.N == n })
 }
 
-// sync rebuilds only when the snapshot, dimensions, spinner frame or one of
-// the displayed elapsed times changes. A settled run needs no clock checks.
+// sync rebuilds the options only for a fresh snapshot or a width or theme change.
 func (w *workflowDialog) sync(width int, th theme) {
-	now, frame := time.Now(), w.m.spinnerFrame()
 	resized := width != w.width || th != w.th
-	if !resized && !w.stale && (w.nextElapsed.IsZero() || frame == w.frame && now.Before(w.nextElapsed)) {
+	if !resized && !w.stale {
+		if len(w.running) > 0 || !w.nextElapsed.IsZero() {
+			w.refreshLive(time.Now(), w.m.spinnerFrame())
+		}
 		return
 	}
 	if resized {
@@ -246,22 +252,54 @@ func (w *workflowDialog) sync(width int, th theme) {
 	if w.stale {
 		w.read()
 	}
+	w.frame = w.m.spinnerFrame()
+	w.build(time.Now())
+}
+
+// liveElapsed measures from the exact start and records when to check again.
+func (w *workflowDialog) liveElapsed(now, start time.Time) time.Duration {
+	elapsed := max(0, now.Sub(start)).Truncate(time.Second)
+	next := start.Add(elapsed + time.Second)
+	if w.nextElapsed.IsZero() || next.Before(w.nextElapsed) {
+		w.nextElapsed = next
+	}
+	return elapsed
+}
+
+// refreshLive replaces only changed agent rows, in the backing array shared
+// with the options. The run's elapsed time can advance without running agents.
+func (w *workflowDialog) refreshLive(now time.Time, frame string) {
+	due := !w.nextElapsed.IsZero() && !now.Before(w.nextElapsed)
+	if !due && (frame == w.frame || len(w.running) == 0) {
+		return
+	}
 	w.frame = frame
-	w.build(now)
+	if due {
+		w.nextElapsed = time.Time{}
+		if w.run.Ended.IsZero() {
+			if elapsed := w.liveElapsed(now, w.run.Started); elapsed != w.headerElapsed {
+				w.header(elapsed)
+			}
+		}
+	}
+	for _, pos := range w.running {
+		a := w.agents[pos.agent]
+		c := w.cache[a.N]
+		elapsed := c.elapsed
+		if due && !a.Started.IsZero() {
+			elapsed = w.liveElapsed(now, a.Started)
+		}
+		if c.frame != frame || c.elapsed != elapsed {
+			c.frame, c.elapsed, c.row = frame, elapsed, w.drawAgent(a, elapsed)
+			w.cache[a.N], w.rows[pos.row] = c, c.row
+		}
+	}
 }
 
 // build draws the header and the agents' rows that changed, and groups them:
 // agents with no phase, then each phase in the order of its first agent.
 func (w *workflowDialog) build(now time.Time) {
 	w.nextElapsed = time.Time{}
-	liveElapsed := func(start time.Time) time.Duration {
-		elapsed := max(0, now.Sub(start)).Truncate(time.Second)
-		next := start.Add(elapsed + time.Second)
-		if w.nextElapsed.IsZero() || next.Before(w.nextElapsed) {
-			w.nextElapsed = next
-		}
-		return elapsed
-	}
 	type group struct {
 		phase string
 		idx   []int
@@ -275,7 +313,7 @@ func (w *workflowDialog) build(now time.Time) {
 		var elapsed time.Duration
 		if !a.Started.IsZero() {
 			if running {
-				elapsed = liveElapsed(a.Started)
+				elapsed = w.liveElapsed(now, a.Started)
 			} else {
 				elapsed = max(0, a.Ended.Sub(a.Started))
 			}
@@ -298,14 +336,18 @@ func (w *workflowDialog) build(now time.Time) {
 		}
 	}
 
-	w.rows, w.order = w.rows[:0], w.order[:0]
+	w.rows, w.order, w.running = w.rows[:0], w.order[:0], w.running[:0]
 	var starts []int
 	add := func(i int, heading string) {
 		starts = append(starts, len(w.rows))
 		if heading != "" {
 			w.rows = append(w.rows, inset(heading, 2))
 		}
-		w.rows = append(w.rows, w.cache[w.agents[i].N].row)
+		a := w.agents[i]
+		if a.State == tool.TaskRunning {
+			w.running = append(w.running, runningAgentRow{agent: i, row: len(w.rows)})
+		}
+		w.rows = append(w.rows, w.cache[a.N].row)
 		w.order = append(w.order, i)
 	}
 	for _, i := range plain {
@@ -339,7 +381,7 @@ func (w *workflowDialog) build(now time.Time) {
 	}
 	var elapsed time.Duration
 	if w.run.Ended.IsZero() {
-		elapsed = liveElapsed(w.run.Started)
+		elapsed = w.liveElapsed(now, w.run.Started)
 	} else {
 		elapsed = max(0, w.run.Ended.Sub(w.run.Started))
 	}
@@ -349,6 +391,7 @@ func (w *workflowDialog) build(now time.Time) {
 // header draws the two head rows: the title, then the bar, counts, how the run
 // ended if it failed or was stopped, and the elapsed time.
 func (w *workflowDialog) header(elapsed time.Duration) {
+	w.headerElapsed = elapsed
 	run := w.run
 	text := fg(w.th.text)
 	w.head[0] = "  " + text.Bold(true).Render(cut("Workflow › "+oneLine(run.Description), w.width-2))

@@ -277,11 +277,19 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 func TestWorkflowDialogWithNoAgentsOnlyNamesClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := workflowModel(t, 52)
-		setRun(m, c, func(r *fakeRun) { r.agents = nil })
+		setRun(m, c, func(r *fakeRun) {
+			r.agents = nil
+			r.status.Done, r.status.Failed, r.status.Running, r.status.Queued = 0, 0, 0, 0
+		})
 		openFromRow(t, m)
 
 		box := workflowBox(t, m)
 		assert.Equal(t, "  esc to close", box[len(box)-2])
+		assert.Contains(t, box[2], "2m 10s")
+
+		time.Sleep(time.Second)
+		m.Update(tea.FocusMsg{})
+		assert.Contains(t, workflowBox(t, m)[2], "2m 11s", "the header advances without any running agents")
 	})
 }
 
@@ -770,20 +778,53 @@ func TestWorkflowDialogSecondFrameAllocationsDoNotGrowWithTheAgents(t *testing.T
 	if raceEnabled {
 		t.Skip("sync.Pool randomly drops items under -race, so allocation counts vary")
 	}
-	allocs := func(n int) float64 {
-		m, c := newTestModel(t, 60, 30)
-		now := time.Now()
-		agents := make([]app.WorkflowAgent, n)
-		for i := range agents {
-			agents[i] = agentOf(i+1, fmt.Sprintf("s%d", i), "reviewer", fmt.Sprintf("file %d", i), "", tool.TaskCompleted)
-			agents[i].Started, agents[i].Ended = now.Add(-time.Minute), now
-		}
-		status := app.WorkflowStatus{ID: "w1", Description: "audit", State: tool.TaskCompleted, Started: now.Add(-time.Minute), Ended: now, Done: n}
-		c.runs = map[string]fakeRun{"w1": {status: status, agents: agents}}
-		require.True(t, m.openWorkflow("w1"))
-		w := workflowOf(m)
-		w.dialog(40, mocha()).rows(40, 20, 5, mocha())
-		return testing.AllocsPerRun(10, func() { w.dialog(40, mocha()).rows(40, 20, 5, mocha()) })
+	for _, tc := range []struct {
+		name    string
+		running int
+	}{
+		{"completed", 0},
+		{"live", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				allocs := func(n int) float64 {
+					m, c := newTestModel(t, 60, 30)
+					now := time.Now()
+					agents := make([]app.WorkflowAgent, n)
+					for i := range agents {
+						phase := fmt.Sprintf("Phase %d", i*4/n+1)
+						agents[i] = agentOf(i+1, fmt.Sprintf("s%d", i), "reviewer", fmt.Sprintf("file %d", i), phase, tool.TaskCompleted)
+						agents[i].Started, agents[i].Ended = now.Add(-time.Minute), now
+					}
+					status := app.WorkflowStatus{ID: "w1", Description: "audit", State: tool.TaskCompleted, Started: now.Add(-time.Minute), Ended: now, Done: n - tc.running, Running: tc.running}
+					if tc.running > 0 {
+						status.State, status.Ended = tool.TaskRunning, time.Time{}
+						for i := range tc.running {
+							agents[i].State, agents[i].Ended = tool.TaskRunning, time.Time{}
+						}
+					}
+					c.runs = map[string]fakeRun{"w1": {status: status, agents: agents}}
+					require.True(t, m.openWorkflow("w1"))
+					w, th := workflowOf(m), mocha()
+					draw := func() []string {
+						m.animation = m.animation.Add(spinner.MiniDot.FPS)
+						return w.dialog(40, th).rows(40, 20, 5, th)
+					}
+					first := strings.Join(draw(), "\n")
+					frame := m.spinnerFrame()
+					next := strings.Join(draw(), "\n")
+					if tc.running > 0 {
+						require.NotEqual(t, frame, m.spinnerFrame())
+						assert.Equal(t, tc.running, strings.Count(first, frame))
+						assert.Equal(t, tc.running, strings.Count(next, m.spinnerFrame()))
+						assert.NotContains(t, next, frame)
+					}
+					return testing.AllocsPerRun(10, func() { draw() })
+				}
+				large, small := allocs(1000), allocs(50)
+				t.Logf("allocations per draw: 50 agents = %.0f, 1000 agents = %.0f", small, large)
+				assert.LessOrEqual(t, large, small+2)
+			})
+		})
 	}
-	assert.LessOrEqual(t, allocs(1000), allocs(50)+2)
 }
