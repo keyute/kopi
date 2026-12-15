@@ -1052,6 +1052,7 @@ func (c *Controller) Status() Status {
 		s.Ultracode = sess.Callable("Workflow")
 		if tokens, window, ok := sess.ContextUsage(); ok {
 			s.ContextTokens, s.ContextWindow = tokens, window
+			s.CompactAt, _ = sess.CompactAt()
 		}
 	}
 	for _, t := range c.cfg.Tools {
@@ -1110,6 +1111,7 @@ func (c *Controller) agentStatus(a AgentStatus, sess *pigruntime.Session) AgentS
 	if sess != nil {
 		if tokens, window, ok := sess.ContextUsage(); ok {
 			a.ContextTokens, a.ContextWindow = tokens, window
+			a.CompactAt, _ = sess.CompactAt()
 		}
 		a.Effort = sess.Effort()
 		a.ToolCalls, a.Cost = sess.Usage()

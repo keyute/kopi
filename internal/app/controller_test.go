@@ -2899,7 +2899,15 @@ func TestStatusReportsContextUsageAndBranch(t *testing.T) {
 	assert.Positive(t, tokens)
 	assert.Equal(t, tokens, status.ContextTokens)
 	assert.Equal(t, window, status.ContextWindow)
+	compactAt, ok := h.c.main.sess.CompactAt()
+	require.True(t, ok)
+	assert.Positive(t, compactAt)
+	assert.Equal(t, compactAt, status.CompactAt)
 	assert.Equal(t, "feature/status", status.Branch)
+
+	main := h.c.Agents()[0]
+	assert.Equal(t, window, main.ContextWindow)
+	assert.Equal(t, compactAt, main.CompactAt)
 }
 
 func TestStatusTotalCostIncludesARootTurn(t *testing.T) {

@@ -16,6 +16,9 @@ type Status struct {
 	MessageCount int
 	// ContextTokens and ContextWindow are zero while the usage is unknown.
 	ContextTokens, ContextWindow int
+	// CompactAt is the context size above which the session compacts; zero while
+	// the usage is unknown, and not above zero when the reserve exceeds the window.
+	CompactAt int
 	// Branch is empty when the workspace is not in a git repository.
 	Branch string
 	// Workspace is the absolute workspace path.
@@ -86,6 +89,8 @@ type AgentStatus struct {
 	State       tool.TaskStatus // a subagent's task status; "" for the main session
 	// ContextTokens and ContextWindow are zero while the usage is unknown.
 	ContextTokens, ContextWindow int
+	// CompactAt is the context size above which the session compacts, as in Status.
+	CompactAt int
 	// Effort is empty when the model does not reason.
 	Effort    string
 	ToolCalls int

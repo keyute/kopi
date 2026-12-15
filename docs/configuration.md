@@ -109,7 +109,7 @@ How skills are typed. Default `skill`, so `/skill:name`; lowercase letters, digi
 
 `statusline` has `left` and `right` lists of entries. Each entry is a [format](#formats) naming built-in segments or your own `segments`. `separator` goes between entries (default ` · `); an entry that draws nothing is dropped with its separator.
 
-Defaults: left `$model`, `$context`, `$branch( $changes)`; right `$notice`, `$shells`, `$ultracode`, `$sandbox`, `$mode`.
+Defaults: left `$model`, `$context`, `$branch( $changes)`; right `$notice`, `$compaction`, `$shells`, `$ultracode`, `$sandbox`, `$mode`. A `right` list you set replaces the default, so it must name `$compaction` to show it.
 
 ### Formats
 
@@ -130,6 +130,7 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 | --- | --- |
 | `model` | Model |
 | `context` | Share of the context window in use (`18.0%`); absent until known |
+| `compaction` | `compacts at 91.8%`, once the context is at 90% of the point where Kopi compacts, see [Models](providers.md#models); absent otherwise. `context` turns the warning colour at the same point |
 | `branch` | Git branch |
 | `mode` | `plan` or `execute` |
 | `effort` | Reasoning level in use; absent when the model does not reason |
@@ -146,7 +147,7 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 | `ultracode` | `ultracode` while `Workflow` is callable; absent otherwise |
 | `changes` | Lines added and removed against `HEAD` in tracked files (`+12 -3`); absent with none, outside a repository and with no commit |
 
-- `model`, `effort`, `context`, `tokens`, `tools` and `cost` follow the open view; `total` is always the whole session. `cost` and `total` are list-price estimates, see [`/usage`](usage.md#usage-1).
+- `model`, `effort`, `context`, `compaction`, `tokens`, `tools` and `cost` follow the open view; `total` is always the whole session. `cost` and `total` are list-price estimates, see [`/usage`](usage.md#usage-1).
 - `<window>` is `5h`, `wk`, `mo`, `mo_code`, `premium` or `chat`; [Plan limits](providers.md#plan-limits) lists which providers have which. These segments are not in the default layout, and naming one makes Kopi call the provider's usage endpoint.
 - `changes` makes Kopi run `git diff` in the workspace, unsandboxed and in any folder, trusted or not, when the workspace is in a repository at start. A clean or process filter from the repository's or your git config still runs on files `.gitattributes` assigns to it. Untracked files are not counted.
 

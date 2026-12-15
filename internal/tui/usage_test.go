@@ -285,15 +285,20 @@ func TestPercentBarWarnsWhenAsked(t *testing.T) {
 
 func TestUsageBarsWarnAsTheFooterDoes(t *testing.T) {
 	u := usageFixture()
-	u.ContextTokens, u.ContextWindow = 896, 1000
+	u.ContextTokens, u.ContextWindow, u.CompactAt = 899, 1000, 1000
 	u.Limits.Windows[0].UsedPercent = 89.4
 	u.Limits.Windows[1].UsedPercent = 89.5
 
 	bars := usageBars(u)
 	require.Len(t, bars, 3)
-	assert.False(t, bars[0].warn, "context warns on the exact share, as contextText does")
+	assert.False(t, bars[0].warn, "899 is under 90% of 1000, the compaction point")
 	assert.False(t, bars[1].warn, "89.4% rounds to 89%")
 	assert.True(t, bars[2].warn, "89.5% rounds to 90%, as limitSegment does")
+
+	u.ContextTokens = 900
+	assert.True(t, usageBars(u)[0].warn, "context warns from 90% of the compaction point")
+	u.CompactAt = 0
+	assert.False(t, usageBars(u)[0].warn, "and never while the point is unknown")
 }
 
 func TestUsageDrawsAWarningWindowInTheWarningColour(t *testing.T) {

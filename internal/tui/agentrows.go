@@ -78,8 +78,8 @@ var subagentSegments = map[string]subagentSegment{
 	"id":       func(e entry, _ theme) (string, bool) { return e.ID, true },
 	"effort":   func(e entry, _ theme) (string, bool) { return e.Effort, e.Effort != "" },
 	"context": func(e entry, th theme) (string, bool) {
-		text, warn, ok := contextText(e.ContextTokens, e.ContextWindow)
-		if warn {
+		text, ok := contextText(e.ContextTokens, e.ContextWindow)
+		if nearCompaction(e.ContextTokens, e.CompactAt) {
 			text = fg(th.warning).Render(text)
 		}
 		return text, ok

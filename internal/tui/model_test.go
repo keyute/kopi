@@ -2161,6 +2161,12 @@ func TestScreenProperties(t *testing.T) {
 					event.ToolWaiting{CallID: "b", On: policy.NotWaiting})
 			})
 		}},
+		{"near compaction", func(t *testing.T) *model {
+			return configured(t, func(m *model, c *fakeController) {
+				c.agents = []app.AgentStatus{{ID: app.Main, Model: "mock/model-1", ContextTokens: 84_000, ContextWindow: 100_000, CompactAt: 91_800}}
+				send(m, event.TasksChanged{})
+			})
+		}},
 		{"idle while background work runs", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) { m.status.Agents, m.status.Workflows, m.status.Shells = 2, 1, 1 })
 		}},

@@ -1845,7 +1845,7 @@ func TestAgentsListsMainThenEverySubagentInTaskOrder(t *testing.T) {
 		{ID: first, Agent: "explorer", Description: "first job", Model: model, State: tool.TaskCompleted},
 		{ID: second, Agent: "worker", Description: "second job", Model: model, State: tool.TaskRunning},
 	} {
-		got[i].ContextTokens, got[i].ContextWindow = 0, 0
+		got[i].ContextTokens, got[i].ContextWindow, got[i].CompactAt = 0, 0, 0
 		got[i].Effort, got[i].ToolCalls, got[i].Cost = "", 0, 0
 		assert.Equal(t, want, got[i])
 	}

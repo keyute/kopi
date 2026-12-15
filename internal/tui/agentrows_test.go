@@ -164,7 +164,7 @@ func TestEffortContextToolsAndCostSegments(t *testing.T) {
 
 func TestCursorRowKeepsTheAccentAfterAWarningContext(t *testing.T) {
 	warn := explorer("t1")
-	warn.ContextWindow, warn.ContextTokens = 100, 95
+	warn.ContextWindow, warn.ContextTokens, warn.CompactAt = 100, 95, 100
 	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$context", "$id"}), warn)
 	press(m, down)
 	press(m, down)
