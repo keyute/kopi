@@ -10,8 +10,8 @@ import (
 	"github.com/keyute/kopi/internal/app"
 )
 
-// hintDelay is how long a command, a connection or a login runs before the
-// text about it shows, so one that ends at once never flashes.
+// hintDelay holds back tool call details, activity and a user command's
+// elapsed time and key hints so short-lived work does not flash them.
 const hintDelay = 2 * time.Second
 
 // newSpinner uses MiniDot, whose frames are one column wide, so the text
@@ -22,8 +22,8 @@ func newSpinner() spinner.Model {
 
 // workingRow is the row above the composer while a turn runs, its text cut to
 // width.
-func workingRow(now time.Time, text string, width int, th theme) string {
-	return fg(th.accent).Render(spinnerFrame(now)) + " " + fg(th.muted).Render(cut(text, width-2))
+func workingRow(frame, text string, width int, th theme) string {
+	return fg(th.accent).Render(frame) + " " + fg(th.muted).Render(cut(text, width-2))
 }
 
 // workingText is the working row's text, false when it is not shown. A

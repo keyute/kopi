@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
@@ -354,7 +355,7 @@ func TestTasksOpensMidTurn(t *testing.T) {
 		submitText(m, "/tasks")
 
 		assert.Equal(t, "  Background tasks", dialogRows(t, m)[1])
-		assert.Contains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
 	})
 }
 
@@ -467,6 +468,25 @@ func TestTasksRunningTimesAdvanceEachSecond(t *testing.T) {
 		time.Sleep(time.Second)
 		m.Update(m.spinner.Tick())
 		assert.Equal(t, "  running · 1m 4s · sleep 30", dialogRows(t, m)[1], "in an open task's title")
+	})
+}
+
+func TestTasksListUsesTheSharedFrameAfterResizeAndTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := tasksModel(t)
+		submitText(m, "/tasks")
+		tick(m)
+		first := spinnerFrame(time.Now())
+
+		time.Sleep(time.Second + spinner.MiniDot.FPS)
+		next := spinnerFrame(time.Now())
+		require.NotEqual(t, first, next)
+		m.Update(tea.WindowSizeMsg{Width: 61, Height: 30})
+		want := listRow(true, "sleep 30", "1m 3s", 61)
+		assert.Equal(t, strings.Replace(want, "•", first, 1), dialogRows(t, m)[3])
+
+		tick(m)
+		assert.Equal(t, strings.Replace(want, "•", next, 1), dialogRows(t, m)[3])
 	})
 }
 

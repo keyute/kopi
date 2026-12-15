@@ -550,6 +550,84 @@ func TestRowSelectionSurvivesSpinnerTicks(t *testing.T) {
 	}
 }
 
+func TestWorkingRowSelectionIgnoresOnlyTheSpinner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 30)
+		send(m, event.TurnStart{})
+		time.Sleep(9 * time.Second)
+		tick(m)
+		const want = "Working… 9s"
+		row := rowWith(t, m, want)
+		before := screen(m)[row]
+		end := m.width - 1
+		pressAt(m, 0, row)
+		moveTo(m, end, row)
+
+		time.Sleep(spinner.MiniDot.FPS)
+		tick(m)
+
+		require.NotEqual(t, before, screen(m)[row], "the spinner advanced")
+		require.Equal(t, want, afterFrame(screen(m)[row]), "only the frame changed")
+		assertCopied(t, m, releaseAt(m, end, row), want)
+		assert.Equal(t, []int{row}, reversedRows(m))
+
+		time.Sleep(time.Second - spinner.MiniDot.FPS)
+		tick(m)
+
+		require.Equal(t, "Working… 10s", afterFrame(screen(m)[row]))
+		assert.Equal(t, regionNone, m.ptr.selIn, "the elapsed text changed")
+		assert.Empty(t, reversedRows(m))
+	})
+}
+
+func TestDialogDragAndCopySurviveSpinnerFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name, label, nextTime string
+		open                  func(*testing.T) *model
+	}{
+		{"task", "sleep 30", "1m 3s", func(t *testing.T) *model {
+			m, _ := tasksModel(t)
+			submitText(m, "/tasks")
+			return m
+		}},
+		{"workflow phase agent", "reviewer › users.ts", "49s", func(t *testing.T) *model {
+			m, _ := workflowModel(t, 60)
+			openFromRow(t, m)
+			return m
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := tc.open(t)
+				row := rowWith(t, m, tc.label)
+				end := colOf(t, m, row, tc.label) + ansi.StringWidth(tc.label)
+				advanceFrame := func() {
+					before := screen(m)[row]
+					time.Sleep(spinner.MiniDot.FPS)
+					tick(m)
+					require.NotEqual(t, before, screen(m)[row], "the selected row's spinner advanced")
+				}
+
+				pressAt(m, 0, row)
+				advanceFrame()
+				require.Equal(t, regionRows, m.ptr.drag.region, "the press is still held")
+				moveTo(m, end, row)
+				advanceFrame()
+				require.Equal(t, []int{row}, reversedRows(m))
+				assertCopied(t, m, releaseAt(m, end, row), tc.label)
+				advanceFrame()
+				assert.Equal(t, []int{row}, reversedRows(m))
+
+				time.Sleep(time.Second)
+				tick(m)
+				require.Contains(t, screen(m)[row], tc.nextTime)
+				assert.Equal(t, regionNone, m.ptr.selIn, "the elapsed time is selectable text")
+				assert.Empty(t, reversedRows(m))
+			})
+		})
+	}
+}
+
 func TestDragStaysInItsSurface(t *testing.T) {
 	t.Run("rows", func(t *testing.T) {
 		m, c := newTestModel(t, 60, 30)
@@ -881,6 +959,25 @@ func liveDrag(t *testing.T) (*model, int) {
 	moveTo(m, 6, row)
 	require.Equal(t, regionTranscript, m.ptr.drag.region)
 	return m, row
+}
+
+func TestTranscriptDragAndCopySurviveSpinnerFrames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, row := liveDrag(t)
+		before := screen(m)[row]
+
+		time.Sleep(spinner.MiniDot.FPS)
+		tick(m)
+
+		require.Equal(t, before, screen(m)[row], "the transcript freezes during the drag")
+		assertCopied(t, m, releaseAt(m, 6, row), "Bash")
+		require.NotEqual(t, before, screen(m)[row], "the frame catches up on release")
+		assert.Equal(t, []int{row}, reversedRows(m))
+
+		time.Sleep(spinner.MiniDot.FPS)
+		tick(m)
+		assert.Equal(t, []int{row}, reversedRows(m))
+	})
 }
 
 // liveChanges is what would change the transcript's lines while a drag is held:

@@ -21,6 +21,11 @@ import (
 	"github.com/keyute/kopi/internal/skill"
 )
 
+func pendingRows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []line {
+	var c pendingCache
+	return c.rows(queued, session, spans, km, testRenderTime(time.Now()), width, pendingBudget{maxContent: maxContent, maxRows: maxRows}, th)
+}
+
 // workingIndex is the working row's screen row with a one-line composer.
 func workingIndex(m *model) int { return len(screen(m)) - 6 }
 
@@ -238,13 +243,13 @@ func TestPendingCacheBudgetDoesNotAlterFullBox(t *testing.T) {
 	var c pendingCache
 	km, th := newKeyMap(testOptions().Keys), mocha()
 	queued := []event.Queued{{Text: linesOf(30)}}
-	full := c.rows(queued, "", nil, &km, 80, 100, 100, th)
+	full := c.rows(queued, "", nil, &km, renderTime{}, 80, pendingBudget{maxContent: 100, maxRows: 100}, th)
 	box := slices.Clone(c.box)
 	for budget := 0; budget < 40; budget++ {
-		assert.LessOrEqual(t, len(c.rows(queued, "", nil, &km, 80, 8, budget, th)), budget)
+		assert.LessOrEqual(t, len(c.rows(queued, "", nil, &km, renderTime{}, 80, pendingBudget{maxContent: 8, maxRows: budget}, th)), budget)
 		assert.Equal(t, box, c.box)
 	}
-	assert.Equal(t, full, c.rows(queued, "", nil, &km, 80, 100, 100, th))
+	assert.Equal(t, full, c.rows(queued, "", nil, &km, renderTime{}, 80, pendingBudget{maxContent: 100, maxRows: 100}, th))
 }
 
 func TestFoldClickHitsTranscriptWhilePendingShown(t *testing.T) {
@@ -344,13 +349,17 @@ func TestPendingRunningCommandShowsClockTailAndStopKey(t *testing.T) {
 		assert.NotEqual(t, first, next)
 		assert.Equal(t, "  "+next+" running", pendingText(m)[4], "the tick advances the frame before the elapsed text changes")
 
-		time.Sleep(hintDelay - spinner.MiniDot.FPS - time.Millisecond)
+		time.Sleep(time.Second - spinner.MiniDot.FPS)
 		tick(m)
-		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "ctrl+b")
-		assert.NotContains(t, strings.Join(pendingText(m), "\n"), "esc to stop")
+		oneSecond := spinnerFrame(time.Now())
+		assert.Equal(t, "  "+oneSecond+" running", pendingText(m)[4])
+
+		time.Sleep(time.Second - time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		assert.Equal(t, "  "+oneSecond+" running", pendingText(m)[4])
 		time.Sleep(time.Millisecond)
-		tick(m)
-		assert.Contains(t, strings.Join(pendingText(m), "\n"), spinnerFrame(time.Now())+" running 2s · ctrl+b to background · esc to stop")
+		m.Update(tea.FocusMsg{})
+		assert.Equal(t, "  "+oneSecond+" running 2s · ctrl+b to background · esc to stop", pendingText(m)[4])
 
 		time.Sleep(12*time.Second - hintDelay)
 		tick(m)
@@ -527,7 +536,7 @@ func TestPendingRunningCommandWithoutOutputDrawsNoTail(t *testing.T) {
 func cutRows(m *model, q []event.Queued, maxContent, maxRows int) []string {
 	var c pendingCache
 	var out []string
-	for _, r := range c.rows(q, app.Main, nil, &m.keys, 60, maxContent, maxRows, m.th) {
+	for _, r := range c.rows(q, app.Main, nil, &m.keys, testRenderTime(time.Now()), 60, pendingBudget{maxContent: maxContent, maxRows: maxRows}, m.th) {
 		out = append(out, strings.TrimRight(ansi.Strip(r.text), " "))
 	}
 	return out

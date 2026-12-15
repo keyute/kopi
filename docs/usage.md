@@ -155,7 +155,7 @@ Known commands, skill commands and `@` references are highlighted.
 An input that starts with `!` runs the rest as a shell command of yours; a leading space makes it a prompt. The `!` replaces the prompt's `❯` in red, and Backspace at the start turns it back.
 
 - It runs in the session's working directory with the [`Bash`](tools.md#bash) tool's shell, in both modes, outside the [sandbox](sandbox.md#outside-the-sandbox) and the [permission rules](permissions.md#limitations), with no time limit. Only the fullscreen interface runs them; from a subagent's view, one runs for the main session.
-- It runs at once, even while the agent works; commands run one at a time, in order.
+- It runs at once, even while the agent works; commands run one at a time, in order. The command's spinner, `running` label and newest output show as soon as they are available. Elapsed time and any applicable key hints appear once it has run for two seconds.
 - The agent reads the result at its next step, or at once when idle, and replies. It gets the command, exit status, time and the same capped output a `Bash` result carries; long output is [saved](tools.md#saved-output).
 - Ctrl+B moves the running command to the background as a [task](tools.md#background-tasks). Esc and Ctrl+C stop it when no turn runs, and drop those queued behind it. `/new`, `/resume` and exit stop it too.
 - A `cd` does not reach the next command, and your shell's aliases and functions are not loaded.

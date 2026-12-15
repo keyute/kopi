@@ -16,9 +16,8 @@ import (
 	"github.com/keyute/kopi/internal/tool"
 )
 
-// spin is a working row's text as drawn at the current time, for tests inside a
-// synctest bubble.
-func spin(text string) string { return spinnerFrame(time.Now()) + " " + text }
+// spin prefixes text with the frame used for the current screen.
+func spin(m *model, text string) string { return m.spinnerFrame() + " " + text }
 
 // afterFrame is a working row without its spinner frame, for tests whose clock
 // is real.
@@ -47,7 +46,7 @@ func TestWorkingRowShowsWhileTurnRuns(t *testing.T) {
 		working := func() string { s := screen(m); return s[len(s)-6] }
 
 		send(m, event.TurnStart{Prompt: "go"})
-		assert.Equal(t, spin("Working… 0s"), working())
+		assert.Equal(t, spin(m, "Working… 0s"), working())
 		assert.Equal(t, idle-busyRows, m.transcriptHeight())
 		assert.Len(t, screen(m), 20)
 		assert.Empty(t, screen(m)[len(screen(m))-7], "a blank row sits above the working row")
@@ -57,12 +56,12 @@ func TestWorkingRowShowsWhileTurnRuns(t *testing.T) {
 		time.Sleep(72 * time.Second)
 		_, cmd := m.Update(m.spinner.Tick())
 		assert.NotNil(t, cmd, "the spinner keeps ticking while busy")
-		assert.Equal(t, spin("Working… 1m 12s"), working())
+		assert.Equal(t, spin(m, "Working… 1m 12s"), working())
 
 		send(m, event.TurnEnd{Elapsed: 72 * time.Second})
 		assert.Equal(t, idle, m.transcriptHeight())
 		assert.Len(t, screen(m), 20)
-		assert.NotContains(t, screen(m), spin("Working… 1m 12s"))
+		assert.NotContains(t, screen(m), spin(m, "Working… 1m 12s"))
 		assert.Equal(t, "❯", screen(m)[m.composerTop()])
 		_, cmd = m.Update(m.spinner.Tick())
 		require.Nil(t, cmd, "ticking stops once idle")
@@ -73,19 +72,35 @@ func TestWorkingRowDrawsTheSpinnerFrameInAccent(t *testing.T) {
 	th := mocha()
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	assert.Equal(t, fg(th.accent).Render(spinnerFrame(now))+" "+fg(th.muted).Render("text"), workingRow(now, "text", 20, th))
+	assert.Equal(t, fg(th.accent).Render(spinnerFrame(now))+" "+fg(th.muted).Render("text"), workingRow(spinnerFrame(now), "text", 20, th))
 }
 
-func TestWorkingRowShowsTheFrameOfARunningRow(t *testing.T) {
+func TestWorkingRowSharesTheFrameWithToolCallsAndUserCommands(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, _ := newTestModel(t, 40, 20)
-		send(m, event.TurnStart{Prompt: "go"}, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()})
-		time.Sleep(hintDelay + spinner.MiniDot.FPS)
-		m.Update(m.spinner.Tick())
+		m, _ := newTestModel(t, 60, 30)
+		now := time.Now()
+		running := queuedCommand("make", event.CommandRunning)
+		running.Command.Started = now
+		send(m, event.TurnStart{Prompt: "go"}, goTest("a"), event.ToolBegan{CallID: "a", At: now}, event.QueueChanged{Pending: []event.Queued{running}})
+		tick(m)
+		first := spinnerFrame(now)
+		check := func(frame, elapsed, command string) {
+			s := screen(m)
+			assert.Equal(t, frame+" Working… "+elapsed, s[workingIndex(m)])
+			assert.Contains(t, s, frame+" Bash go test ./...")
+			assert.Contains(t, s, "  "+frame+" "+command)
+		}
+		check(first, "0s", "running")
 
-		s := screen(m)
-		assert.Equal(t, spin("Working… 2s"), s[len(s)-6])
-		assert.Contains(t, s, spin("Bash go test ./..."))
+		time.Sleep(hintDelay + spinner.MiniDot.FPS)
+		next := spinnerFrame(time.Now())
+		require.NotEqual(t, first, next, "wall time is now on another frame")
+		send(m, event.ToolOutput{CallID: "a", Text: "tail"})
+		check(first, "2s", "running 2s · ctrl+b to background")
+		assert.Contains(t, screen(m), "  ↳ running 2s")
+
+		tick(m)
+		check(next, "2s", "running 2s · ctrl+b to background")
 	})
 }
 
@@ -98,15 +113,15 @@ func TestWorkingRowShowsActivity(t *testing.T) {
 		send(m, event.Activity{Text: "Connecting to MCP servers…"})
 		time.Sleep(hintDelay)
 		m.arrange()
-		assert.Equal(t, spin("Connecting to MCP servers…"), working())
+		assert.Equal(t, spin(m, "Connecting to MCP servers…"), working())
 		assert.Equal(t, idle-busyRows, m.transcriptHeight())
 		_, cmd := m.Update(m.spinner.Tick())
 		assert.NotNil(t, cmd, "the spinner ticks during the activity")
 
 		send(m, event.TurnStart{Prompt: "go"})
-		assert.Equal(t, spin("Working… 0s"), working(), "a running turn's text wins")
+		assert.Equal(t, spin(m, "Working… 0s"), working(), "a running turn's text wins")
 		send(m, event.TurnEnd{})
-		assert.Equal(t, spin("Connecting to MCP servers…"), working())
+		assert.Equal(t, spin(m, "Connecting to MCP servers…"), working())
 
 		send(m, event.Activity{})
 		assert.Equal(t, idle, m.transcriptHeight())
@@ -124,14 +139,14 @@ func TestWorkingRowShowsActivityOnlyAfterTheDelay(t *testing.T) {
 		_, cmd := m.Update(eventsMsg{event.Activity{Text: "Connecting to MCP servers…"}})
 		require.NotNil(t, cmd)
 		assert.Equal(t, idle, m.transcriptHeight())
-		assert.NotContains(t, screen(m), spin("Connecting to MCP servers…"))
+		assert.NotContains(t, screen(m), spin(m, "Connecting to MCP servers…"))
 		_, cmd = m.Update(m.spinner.Tick())
 		require.Nil(t, cmd, "nothing ticks while the row is held back")
 
 		time.Sleep(hintDelay)
 		m.arrange()
 		assert.Equal(t, idle-busyRows, m.transcriptHeight())
-		assert.Equal(t, spin("Connecting to MCP servers…"), working())
+		assert.Equal(t, spin(m, "Connecting to MCP servers…"), working())
 		_, cmd = m.Update(hintMsg{})
 		assert.NotNil(t, cmd, "the wake starts the spinner")
 	})
@@ -195,7 +210,7 @@ func TestWorkingRowNeverDrawsAnActivityClearedBeforeTheDelay(t *testing.T) {
 		m.Update(hintMsg{})
 
 		assert.Equal(t, idle, m.transcriptHeight())
-		assert.NotContains(t, screen(m), spin("Connecting to MCP servers…"))
+		assert.NotContains(t, screen(m), spin(m, "Connecting to MCP servers…"))
 	})
 }
 
@@ -219,7 +234,7 @@ func TestWorkingRowWaitsOnBackgroundWork(t *testing.T) {
 				c.status.Agents, c.status.Workflows, c.status.Shells = tc.agents, tc.workflows, tc.shells
 				send(m, event.TasksChanged{})
 				s := screen(m)
-				assert.Equal(t, spin(tc.want), s[len(s)-6])
+				assert.Equal(t, spin(m, tc.want), s[len(s)-6])
 			})
 		})
 	}
@@ -236,13 +251,13 @@ func TestWorkingRowWaitingEndsWithTheTasks(t *testing.T) {
 		assert.Equal(t, idle-busyRows, m.transcriptHeight())
 		c.status.Agents, c.status.Shells = 2, 1
 		send(m, event.TasksChanged{})
-		assert.Equal(t, spin("2 agents, 1 shell still running"), working())
+		assert.Equal(t, spin(m, "2 agents, 1 shell still running"), working())
 
 		send(m, event.TurnStart{Prompt: "go"})
-		assert.Equal(t, spin("Working… 0s"), working(), "the turn's text wins while busy")
+		assert.Equal(t, spin(m, "Working… 0s"), working(), "the turn's text wins while busy")
 		c.status = app.Status{Agents: 1}
 		send(m, event.TurnEnd{})
-		assert.Equal(t, spin("1 agent still running"), working())
+		assert.Equal(t, spin(m, "1 agent still running"), working())
 
 		c.status = app.Status{}
 		send(m, event.TasksChanged{})
@@ -262,10 +277,10 @@ func TestWorkingRowActivityWinsOverWaiting(t *testing.T) {
 		send(m, event.Activity{Text: "Connecting to MCP servers…"})
 		time.Sleep(hintDelay)
 		m.arrange()
-		assert.Equal(t, spin("Connecting to MCP servers…"), working())
+		assert.Equal(t, spin(m, "Connecting to MCP servers…"), working())
 
 		send(m, event.Activity{})
-		assert.Equal(t, spin("1 agent still running"), working())
+		assert.Equal(t, spin(m, "1 agent still running"), working())
 	})
 }
 
@@ -276,11 +291,11 @@ func TestWorkingRowApprovalWinsWhileIdle(t *testing.T) {
 		send(m, event.TasksChanged{})
 
 		send(m, event.ApprovalRequested{Token: 1, Title: "Edit a.go", Agent: "explore", TaskID: "t1"})
-		assert.Contains(t, screen(m), spin("Waiting for you…"))
+		assert.Contains(t, screen(m), spin(m, "Waiting for you…"))
 		assert.NotContains(t, strings.Join(screen(m), "\n"), "still running")
 
 		send(m, event.ApprovalEnded{Token: 1})
-		assert.Contains(t, screen(m), spin("1 agent still running"))
+		assert.Contains(t, screen(m), spin(m, "1 agent still running"))
 	})
 }
 
@@ -289,11 +304,11 @@ func TestWorkingRowWaitsDuringAQuestion(t *testing.T) {
 		m, _ := newTestModel(t, 60, 30)
 		ask := event.QuestionRequested{Token: 1, Questions: []tool.Question{choice("db", false, "A", "B")}}
 		send(m, event.TasksChanged{}, event.TurnStart{}, ask)
-		assert.Contains(t, screen(m), spin("Waiting for you…"))
-		assert.NotContains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Waiting for you…"))
+		assert.NotContains(t, screen(m), spin(m, "Working… 0s"))
 
 		send(m, event.QuestionEnded{Token: 1})
-		assert.Contains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
 	})
 }
 
@@ -301,10 +316,10 @@ func TestWorkingRowWaitsDuringALogin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := newTestModel(t, 60, 30)
 		send(m, event.TasksChanged{}, event.TurnStart{}, event.LoginRequested{Token: 1, Message: "Code"})
-		assert.Contains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
 
 		send(m, event.LoginEnded{Token: 1})
-		assert.Contains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
 	})
 }
 
@@ -317,19 +332,19 @@ func TestWorkingRowFollowsTheView(t *testing.T) {
 		send(m, sub("t1", event.TurnStart{Prompt: "dig"}))
 		working := func() string { s := screen(m); return s[len(s)-6-m.geo.agents] }
 		time.Sleep(5 * time.Second)
-		assert.NotContains(t, screen(m), spin("Working… 5s"), "main is idle")
+		assert.NotContains(t, screen(m), spin(m, "Working… 5s"), "main is idle")
 
 		display(m, "t1")
 		assert.NotNil(t, m.tick(), "the spinner ticks for the new view")
-		assert.Equal(t, spin("Working… 5s"), working())
+		assert.Equal(t, spin(m, "Working… 5s"), working())
 
 		send(m, sub("t1", event.TurnEnd{}))
 		c.status.Agents = 1
 		send(m, event.TasksChanged{})
-		assert.NotContains(t, screen(m), spin("1 agent still running"), "waiting shows in main only")
+		assert.NotContains(t, screen(m), spin(m, "1 agent still running"), "waiting shows in main only")
 
 		display(m, app.Main)
-		assert.Equal(t, spin("1 agent still running"), working())
+		assert.Equal(t, spin(m, "1 agent still running"), working())
 	})
 }
 
@@ -341,11 +356,11 @@ func TestWorkingRowKeepsMainsTurnAcrossSessionChanged(t *testing.T) {
 		send(m, event.SessionChanged{SessionID: "s2"})
 
 		assert.True(t, m.views[app.Main].busy)
-		assert.Contains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
 
 		send(m, event.TurnEnd{})
 		assert.False(t, m.views[app.Main].busy)
-		assert.NotContains(t, screen(m), spin("Working… 0s"))
+		assert.NotContains(t, screen(m), spin(m, "Working… 0s"))
 	})
 }
 
@@ -356,15 +371,15 @@ func TestWorkingRowInASubagentViewHidesMainsActivity(t *testing.T) {
 		time.Sleep(hintDelay)
 		m.arrange()
 
-		assert.Contains(t, screen(m), spin("Reading a.go"))
+		assert.Contains(t, screen(m), spin(m, "Reading a.go"))
 		display(m, "t1")
-		assert.Contains(t, screen(m), spin("Working… 2s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 2s"))
 		assert.NotContains(t, screen(m), "Reading a.go")
 
 		display(m, app.Main)
 		send(m, event.TurnStart{Prompt: "go"})
-		assert.Contains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
 		display(m, "t1")
-		assert.Contains(t, screen(m), spin("Working… 2s"))
+		assert.Contains(t, screen(m), spin(m, "Working… 2s"))
 	})
 }

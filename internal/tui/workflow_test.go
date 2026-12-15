@@ -345,6 +345,40 @@ func TestWorkflowDialogRunningTimesAdvanceEachSecond(t *testing.T) {
 	})
 }
 
+func TestWorkflowDialogElapsedSecondsFollowEachStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 52)
+		setRun(m, c, func(r *fakeRun) {
+			r.status.Started = r.status.Started.Add(250 * time.Millisecond)
+			r.agents[1].Started = r.agents[1].Started.Add(500 * time.Millisecond)
+		})
+		w := openFromRow(t, m)
+		frame := spinnerFrame(time.Now())
+		settled := &w.cache[1].row.spans[0]
+		running := &w.cache[2].row.spans[0]
+		check := func(header, agent string) {
+			box := workflowBox(t, m)
+			assert.Contains(t, box[2], " · "+header)
+			assert.Contains(t, box[7], frame+" reviewer › users.ts")
+			assert.Contains(t, box[7], agent+" · 18.2k")
+			assert.Same(t, settled, &w.cache[1].row.spans[0])
+		}
+		check("2m 9s", "47s")
+
+		time.Sleep(249 * time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		check("2m 9s", "47s")
+		time.Sleep(time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		check("2m 10s", "47s")
+		assert.Same(t, running, &w.cache[2].row.spans[0], "only the header's elapsed second changed")
+
+		time.Sleep(250 * time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		check("2m 10s", "48s")
+	})
+}
+
 func TestWorkflowDialogRedrawsARunningAgentOnANewFrame(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := workflowModel(t, 52)
@@ -354,8 +388,10 @@ func TestWorkflowDialogRedrawsARunningAgentOnANewFrame(t *testing.T) {
 		reads := c.workflowReads
 
 		time.Sleep(spinner.MiniDot.FPS)
-		m.arrange()
+		m.Update(tea.FocusMsg{})
+		assert.Equal(t, first, workflowBox(t, m), "an unrelated update keeps the animation frame")
 
+		tick(m)
 		next := workflowBox(t, m)
 		assert.Contains(t, next[7], spinnerFrame(time.Now()))
 		assert.NotEqual(t, first[7], next[7], "the frame advances inside the second")

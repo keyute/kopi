@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -1794,12 +1795,12 @@ func TestWorkingRowWaitsDuringApproval(t *testing.T) {
 		m, _ := newTestModel(t, 60, 30)
 		ask := editApproval()
 		send(m, event.TurnStart{}, ask)
-		assert.Contains(t, screen(m), spin("Waiting for you…"))
-		assert.NotContains(t, screen(m), spin("Working… 0s"))
+		assert.Contains(t, screen(m), spin(m, "Waiting for you…"))
+		assert.NotContains(t, screen(m), spin(m, "Working… 0s"))
 
 		send(m, event.ApprovalEnded{Token: ask.Token})
-		assert.Contains(t, screen(m), spin("Working… 0s"))
-		assert.NotContains(t, screen(m), spin("Waiting for you…"))
+		assert.Contains(t, screen(m), spin(m, "Working… 0s"))
+		assert.NotContains(t, screen(m), spin(m, "Waiting for you…"))
 	})
 }
 
@@ -2068,6 +2069,21 @@ func TestTickLaysOutOnlyWhileTheTranscriptIsLive(t *testing.T) {
 		settled := &m.view().lines[0]
 		m.Update(m.spinner.Tick())
 		assert.Same(t, settled, &m.view().lines[0])
+	})
+}
+
+func TestFirstSpinnerUsesTheTimeAfterIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 30)
+		first := spinnerFrame(time.Now())
+		time.Sleep(spinner.MiniDot.FPS)
+		fresh := spinnerFrame(time.Now())
+		require.NotEqual(t, first, fresh)
+
+		send(m, event.TurnStart{Prompt: "go"}, goTest("a"), event.ToolBegan{CallID: "a", At: time.Now()})
+
+		assert.Contains(t, screen(m), fresh+" Bash go test ./...")
+		assert.Contains(t, screen(m), fresh+" Working… 0s")
 	})
 }
 

@@ -165,15 +165,11 @@ type workflowDialog struct {
 	rows  []line
 	head  [2]string
 	cache map[int]drawnAgent
-	// width, th and now are what the rows were drawn for; at is now's second,
-	// which with its spinner frame is all that only running rows and the header
-	// depend on.
 	width int
 	th    theme
-	now   time.Time
-	at    time.Time
-	// clock is whether the header's elapsed time is still counting.
-	clock bool
+	frame string
+	// nextElapsed is the first elapsed-second boundary of the run or a live agent.
+	nextElapsed time.Time
 
 	watching bool
 	// prev is the view shown before watching began.
@@ -186,13 +182,12 @@ type workflowDialog struct {
 	watchID string
 }
 
-// drawnAgent is an agent's row as drawn for the agent's state at one second
-// and spinner frame.
+// drawnAgent keeps a row for the agent's state, elapsed seconds and frame.
 type drawnAgent struct {
-	a     app.WorkflowAgent
-	at    time.Time
-	frame string
-	row   line
+	a       app.WorkflowAgent
+	elapsed time.Duration
+	frame   string
+	row     line
 }
 
 // openWorkflow opens the progress dialog of run id on the agent last selected
@@ -236,13 +231,12 @@ func findAgent(agents []app.WorkflowAgent, n int) int {
 	return slices.IndexFunc(agents, func(a app.WorkflowAgent) bool { return a.N == n })
 }
 
-// sync brings the rows up to date with the snapshot, width, theme, second and
-// spinner frame. A frame where none changed does no work.
+// sync rebuilds only when the snapshot, dimensions, spinner frame or one of
+// the displayed elapsed times changes. A settled run needs no clock checks.
 func (w *workflowDialog) sync(width int, th theme) {
-	now := time.Now()
-	at := now.Truncate(time.Second)
+	now, frame := time.Now(), w.m.spinnerFrame()
 	resized := width != w.width || th != w.th
-	if !resized && !w.stale && (!w.clock || at.Equal(w.at) && spinnerFrame(now) == spinnerFrame(w.now)) {
+	if !resized && !w.stale && (w.nextElapsed.IsZero() || frame == w.frame && now.Before(w.nextElapsed)) {
 		return
 	}
 	if resized {
@@ -252,14 +246,22 @@ func (w *workflowDialog) sync(width int, th theme) {
 	if w.stale {
 		w.read()
 	}
-	w.now, w.at = now, at
-	w.clock = w.run.Ended.IsZero()
-	w.build()
+	w.frame = frame
+	w.build(now)
 }
 
 // build draws the header and the agents' rows that changed, and groups them:
 // agents with no phase, then each phase in the order of its first agent.
-func (w *workflowDialog) build() {
+func (w *workflowDialog) build(now time.Time) {
+	w.nextElapsed = time.Time{}
+	liveElapsed := func(start time.Time) time.Duration {
+		elapsed := max(0, now.Sub(start)).Truncate(time.Second)
+		next := start.Add(elapsed + time.Second)
+		if w.nextElapsed.IsZero() || next.Before(w.nextElapsed) {
+			w.nextElapsed = next
+		}
+		return elapsed
+	}
 	type group struct {
 		phase string
 		idx   []int
@@ -268,11 +270,18 @@ func (w *workflowDialog) build() {
 	var phases []*group
 	byPhase := map[string]*group{}
 	var plain []int
-	frame := spinnerFrame(w.now)
 	for i, a := range w.agents {
 		running := a.State == tool.TaskRunning
-		if c, ok := w.cache[a.N]; !ok || c.a != a || (running && (c.at != w.at || c.frame != frame)) {
-			w.cache[a.N] = drawnAgent{a: a, at: w.at, frame: frame, row: w.drawAgent(a)}
+		var elapsed time.Duration
+		if !a.Started.IsZero() {
+			if running {
+				elapsed = liveElapsed(a.Started)
+			} else {
+				elapsed = max(0, a.Ended.Sub(a.Started))
+			}
+		}
+		if c, ok := w.cache[a.N]; !ok || c.a != a || (running && (c.elapsed != elapsed || c.frame != w.frame)) {
+			w.cache[a.N] = drawnAgent{a: a, elapsed: elapsed, frame: w.frame, row: w.drawAgent(a, elapsed)}
 		}
 		if a.Phase == "" {
 			plain = append(plain, i)
@@ -328,12 +337,18 @@ func (w *workflowDialog) build() {
 	if len(w.order) > 0 {
 		w.m.rows.workflowSel[w.id] = w.agents[w.order[d.sel]].N
 	}
-	w.header()
+	var elapsed time.Duration
+	if w.run.Ended.IsZero() {
+		elapsed = liveElapsed(w.run.Started)
+	} else {
+		elapsed = max(0, w.run.Ended.Sub(w.run.Started))
+	}
+	w.header(elapsed)
 }
 
 // header draws the two head rows: the title, then the bar, counts, how the run
 // ended if it failed or was stopped, and the elapsed time.
-func (w *workflowDialog) header() {
+func (w *workflowDialog) header(elapsed time.Duration) {
 	run := w.run
 	text := fg(w.th.text)
 	w.head[0] = "  " + text.Bold(true).Render(cut("Workflow › "+oneLine(run.Description), w.width-2))
@@ -342,11 +357,7 @@ func (w *workflowDialog) header() {
 		_, word := taskTone(run.State).styles(w.th)
 		parts = append(parts, word.Render(string(run.State)))
 	}
-	end := run.Ended
-	if end.IsZero() {
-		end = w.at
-	}
-	parts = append(parts, text.Render(formatDuration(max(0, end.Sub(run.Started)))))
+	parts = append(parts, text.Render(formatDuration(elapsed)))
 	w.head[1] = ansi.Truncate("  "+progressBar(run, w.th)+"  "+strings.Join(parts, text.Render(" · ")), w.width, "")
 }
 
@@ -366,10 +377,10 @@ func agentWhat(a app.WorkflowAgent) string {
 
 // stateBullet is the bullet of a list row in the colour of state, a spinner
 // frame while it runs.
-func stateBullet(state tool.TaskStatus, now time.Time, th theme) string {
+func stateBullet(state tool.TaskStatus, frame string, th theme) string {
 	t := taskTone(state)
 	bullet, _ := t.styles(th)
-	return bullet.Render(t.marker("•", now))
+	return bullet.Render(t.marker("•", frame))
 }
 
 // stateRow is a list row of width cells: lead, what the row is, cut to leave
@@ -386,9 +397,8 @@ func stateRow(lead, what, meta string, width int, th theme) string {
 }
 
 // drawAgent is agent a's row: its bullet in the colour of its state, what it
-// is, and flush right its state, elapsed time and context. Its text starts at
-// the bullet.
-func (w *workflowDialog) drawAgent(a app.WorkflowAgent) line {
+// is, and flush right its state, elapsed time and context.
+func (w *workflowDialog) drawAgent(a app.WorkflowAgent, elapsed time.Duration) line {
 	indent := 2
 	if a.Phase != "" {
 		indent = 4
@@ -399,17 +409,13 @@ func (w *workflowDialog) drawAgent(a app.WorkflowAgent) line {
 		meta = append(meta, string(a.State))
 	}
 	if !a.Started.IsZero() {
-		end := a.Ended
-		if a.State == tool.TaskRunning {
-			end = w.at
-		}
-		meta = append(meta, formatDuration(max(0, end.Sub(a.Started))))
+		meta = append(meta, formatDuration(elapsed))
 	}
 	if a.ContextTokens > 0 {
 		meta = append(meta, compactCount(a.ContextTokens))
 	}
-	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.now, w.th) + " "
-	return inset(stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th), indent)
+	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.frame, w.th) + " "
+	return inset(stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th), indent+2)
 }
 
 // selected is the selected agent, false without agents.

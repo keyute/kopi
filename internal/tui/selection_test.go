@@ -44,6 +44,26 @@ func grid() []line {
 	}
 }
 
+func TestSameSelectable(t *testing.T) {
+	a := line{text: "• one │ two", spans: []span{{from: 2, to: 5}, {from: 8, to: 11}}}
+	for _, tc := range []struct {
+		name string
+		row  line
+		same bool
+	}{
+		{"decoration and style", line{text: "⠋ \x1b[1mone\x1b[0m ┆ two", spans: a.spans}, true},
+		{"different text", line{text: "• one │ too", spans: a.spans}, false},
+		{"span moved", line{text: "• one │  two", spans: []span{a.spans[0], {from: 9, to: 12}}}, false},
+		{"join changed", line{text: a.text, spans: []span{{from: 2, to: 5, join: joinSpace}, a.spans[1]}}, false},
+		{"missing text spans", line{text: a.text}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.same, sameSelectable(a, tc.row))
+		})
+	}
+	assert.True(t, sameSelectable(line{text: "─"}, line{text: "═"}))
+}
+
 func TestSelectionPiecesClipRawPointsToSpans(t *testing.T) {
 	type cover struct{ line, from, to int }
 	covers := func(s selection, lines []line) []cover {

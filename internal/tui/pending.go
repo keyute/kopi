@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -42,40 +41,38 @@ type pendingCache struct {
 	tailed bool
 }
 
-// pendingRows draws the queued input above the working row in queue order:
+// pendingBudget caps the rows between the first and last shaded row, and the
+// rows of the entire queue area, respectively.
+type pendingBudget struct{ maxContent, maxRows int }
+
+// rows draws the queued input above the working row in queue order:
 // consecutive prompts share one shaded box with a blank line between messages
 // and each user command is a block of its own, a blank row between groups. The
 // note naming the keys that act on queued prompts follows under the last
-// prompt box, then a blank row. maxContent caps the rows between the first
-// shaded row and the last; maxRows caps the entire area.
-func pendingRows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []line {
-	var c pendingCache
-	return c.rows(queued, session, spans, km, width, maxContent, maxRows, th)
-}
-
-func (c *pendingCache) rows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, width, maxContent, maxRows int, th theme) []line {
+// prompt box, then a blank row.
+func (c *pendingCache) rows(queued []event.Queued, session string, spans func(string) []app.Span, km *keyMap, timing renderTime, width int, budget pendingBudget, th theme) []line {
 	if len(queued) == 0 {
 		c.queued, c.box, c.boxes, c.note = nil, nil, nil, nil
 		return nil
 	}
 	running := hasRunning(queued)
 	changed := c.box == nil || width != c.width || th != c.th || session != c.session || !slices.EqualFunc(queued, c.queued, sameQueued)
-	if running || changed || c.refit(c.fit(maxContent, maxRows)) {
+	if running || changed || c.refit(c.fit(budget)) {
 		c.queued, c.session, c.width, c.th = nil, session, width, th
 		if !running {
 			c.queued = slices.Clone(queued)
 		}
 		// The output tails shrink, down to none, before any row of the queue is cut.
 		for c.lines = 5; ; c.lines-- {
-			c.build(queued, spans, km)
-			c.total = c.fit(maxContent, maxRows)
+			c.build(queued, spans, km, timing)
+			c.total = c.fit(budget)
 			if len(c.box) <= c.total || c.lines == 0 {
 				break
 			}
 		}
 	}
 	noteRows := c.noteRows()
-	total := c.fit(maxContent, maxRows)
+	total := c.fit(budget)
 	if total < 3+noteRows {
 		return nil
 	}
@@ -102,11 +99,11 @@ func (c *pendingCache) noteRows() int {
 }
 
 // fit is the rows the queue may take, the note included.
-func (c *pendingCache) fit(maxContent, maxRows int) int {
-	return min(maxContent+2+c.noteRows(), maxRows-1)
+func (c *pendingCache) fit(budget pendingBudget) int {
+	return min(budget.maxContent+2+c.noteRows(), budget.maxRows-1)
 }
 
-func (c *pendingCache) build(queued []event.Queued, spans func(string) []app.Span, km *keyMap) {
+func (c *pendingCache) build(queued []event.Queued, spans func(string) []app.Span, km *keyMap, timing renderTime) {
 	c.box, c.boxes, c.opens, c.note, c.tailed = nil, nil, nil, nil, false
 	var prompts []string
 	gap := func() {
@@ -134,7 +131,7 @@ func (c *pendingCache) build(queued []event.Queued, spans func(string) []app.Spa
 		c.opens = append(c.opens, len(c.box))
 		cmd := c.command(*q.Command)
 		c.tailed = c.tailed || bodyText(cmd.Output) != ""
-		c.box = append(c.box, commandRows(cmd, c.options(*q.Command, km), c.width, c.th)...)
+		c.box = append(c.box, commandRows(cmd, c.options(*q.Command, km, timing), c.width, c.th)...)
 	}
 	flush()
 	if len(c.boxes) == 0 {
@@ -165,21 +162,18 @@ func (c *pendingCache) command(cmd event.UserCommand) event.UserCommand {
 	return cmd
 }
 
-func (c *pendingCache) options(cmd event.UserCommand, km *keyMap) commandOptions {
-	now := time.Now()
-	o := commandOptions{Lines: c.lines, Now: now}
+func (c *pendingCache) options(cmd event.UserCommand, km *keyMap, timing renderTime) commandOptions {
+	o := commandOptions{Lines: c.lines, Frame: timing.frame}
 	switch cmd.State {
 	case event.CommandExited, event.CommandStopped:
 		o.Unread = true
 	case event.CommandRunning:
-		o.Elapsed = now.Sub(cmd.Started)
-		if o.Elapsed >= hintDelay {
-			if ks := km.background.Keys(); len(ks) > 0 && c.backgroundable {
-				o.BackgroundKey = ks[0]
-			}
-			if ks := km.interrupt.Keys(); len(ks) > 0 && c.stoppable {
-				o.StopKey = ks[0]
-			}
+		o.Elapsed = timing.now.Sub(cmd.Started)
+		if ks := km.background.Keys(); len(ks) > 0 && c.backgroundable {
+			o.BackgroundKey = ks[0]
+		}
+		if ks := km.interrupt.Keys(); len(ks) > 0 && c.stoppable {
+			o.StopKey = ks[0]
 		}
 	}
 	return o
