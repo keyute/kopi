@@ -2154,6 +2154,13 @@ func TestScreenProperties(t *testing.T) {
 				send(m, event.TurnStart{Prompt: "again"}, call, event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)})
 			})
 		}},
+		{"queued tool call", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "again"}, goTest("b"),
+					event.ToolWaiting{CallID: "b", On: policy.WaitApproval, Since: time.Now().Add(-hintDelay)},
+					event.ToolWaiting{CallID: "b", On: policy.NotWaiting})
+			})
+		}},
 		{"idle while background work runs", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) { m.status.Agents, m.status.Workflows, m.status.Shells = 2, 1, 1 })
 		}},

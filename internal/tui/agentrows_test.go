@@ -275,16 +275,22 @@ func TestMultilineActivityStaysOnOneAgentRow(t *testing.T) {
 }
 
 func TestActivityIsTheLatestCallThatIsDue(t *testing.T) {
-	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$activity"}), explorer("t1"))
-	now := time.Now()
-	send(m, sub("t1", event.TurnStart{Prompt: "dig"}),
-		sub("t1", event.ToolStart{CallID: "a", Title: "Bash long"}), sub("t1", event.ToolBegan{CallID: "a", At: now.Add(-time.Minute)}),
-		sub("t1", event.ToolStart{CallID: "b", Title: "Read short"}), sub("t1", event.ToolBegan{CallID: "b", At: now}))
-	assert.Equal(t, "Bash long", m.entries()[1].activity, "the long call shows past a newer short one")
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := subagentRowsModel(t, 60, lineOf([]string{"$activity"}), explorer("t1"))
+		now := time.Now()
+		send(m, sub("t1", event.TurnStart{Prompt: "dig"}),
+			sub("t1", event.ToolStart{CallID: "a", Title: "Bash long"}), sub("t1", event.ToolBegan{CallID: "a", At: now.Add(-time.Minute)}),
+			sub("t1", event.ToolStart{CallID: "b", Title: "Read short"}), sub("t1", event.ToolBegan{CallID: "b", At: now}))
+		assert.Equal(t, "Bash long", m.entries()[1].activity, "the long call shows past a newer short one")
 
-	send(m, sub("t1", event.ToolEnd{CallID: "a"}))
-	assert.Empty(t, m.entries()[1].activity, "nothing shows until the remaining call is due")
-	assert.True(t, m.entryTicks(), "without $elapsed the ticks still reach the moment it is due")
+		send(m, sub("t1", event.ToolEnd{CallID: "a"}))
+		assert.Empty(t, m.entries()[1].activity, "nothing shows until the remaining call is due")
+		assert.True(t, m.entryTicks(), "without $elapsed the ticks still reach the moment it is due")
+
+		time.Sleep(hintDelay)
+		m.arrange()
+		assert.Equal(t, []string{"  ● main", "  ○ Read short"}, lastRows(m, 2))
+	})
 }
 
 func TestMainRowIgnoresTheSubagentRow(t *testing.T) {
