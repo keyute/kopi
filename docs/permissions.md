@@ -63,7 +63,7 @@ An allow rule that applies also allows calls that set [`unsandboxed`](sandbox.md
 
 ## Approval dialog
 
-The fullscreen interface asks before a call that needs approval. It shows the command or the change, or for other tools the name and arguments. In a terminal of a few rows it can show its options without what it asks about; enlarge the terminal before answering. The options are:
+The fullscreen interface asks before a call that needs approval; [while you have a draft](usage.md#keys) the dialog waits until you send or clear it. It shows the command or the change, or for other tools the name and arguments. In a terminal of a few rows it can show its options without what it asks about; enlarge the terminal before answering. The options are:
 
 - `Yes`
 - `Yes, allow all edits this session`, for `Write` and `Edit` when no rule asked. It never overrides a deny or ask rule, never covers `Bash`, and lasts until the session ends.

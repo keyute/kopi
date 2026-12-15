@@ -702,8 +702,8 @@ func TestQuestionPasteGoesToTheNoteEditor(t *testing.T) {
 
 func TestQuestionKeepsTheComposerDraft(t *testing.T) {
 	m, _ := newTestModel(t, 70, 30)
-	typeText(m, "draft")
 	send(m, event.QuestionRequested{Token: 7, Questions: []tool.Question{choice("db", false, "A", "B")}})
+	send(m, event.Unsent{Inputs: []event.Input{{Text: "draft"}}})
 	assert.NotContains(t, strings.Join(screen(m), "\n"), "draft")
 	send(m, event.QuestionEnded{Token: 7})
 	assert.Equal(t, "draft", m.composer.value())
