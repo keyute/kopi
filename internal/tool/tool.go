@@ -109,19 +109,25 @@ type Display struct {
 	// nil shows the tool's label and the arguments.
 	Preview func(args json.RawMessage) []PreviewLine
 	// Action is how a group counts calls: "Read 3 files". With no Many the
-	// clause is not counted: "Searched the web", "Searched the web 3 times".
+	// clause names no number of things: "Edited the plan", or, for calls with no
+	// Subject, "Searched the web 3 times".
 	Action Action
 	// Outcome is the done title and the group action of a successful call when
 	// either depends on the call's arguments or its result; a zero value keeps
 	// Done or Action.
 	Outcome func(args json.RawMessage, output string) (done string, action Action)
 	// Subject is what a successful call acted on, when a group counts that
-	// thing once however many calls touched it: a file's path, a task's id.
-	// nil or "" counts the call itself.
+	// thing once however many calls of one Action touched it: a file's path, a
+	// task's id. nil or "" counts the call itself.
 	Subject func(args json.RawMessage, output string) string
 }
 
-type Action struct{ Verb, One, Many string }
+type Action struct {
+	Verb, One, Many string
+	// Changes marks a file or plan change, which a group title too long to show
+	// every action keeps ahead of the others.
+	Changes bool
+}
 
 type PreviewKind int
 

@@ -85,8 +85,8 @@ func NewEdit(ws *Workspace) Tool {
 				return n
 			},
 			Preview: editPreview,
-			Action:  Action{Verb: "Edited", One: "file", Many: "files"},
-			Outcome: ws.fileOutcome("Edited"),
+			Action:  changeAction,
+			Outcome: ws.planOutcome,
 			Subject: ws.fileSubject,
 		},
 	}

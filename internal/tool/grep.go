@@ -141,6 +141,7 @@ func NewGrep(ws *Workspace, hidden Hidden) Tool {
 			Summary: foundSummary,
 			Body:    foundBody,
 			Action:  Action{Verb: "Searched for", One: "pattern", Many: "patterns"},
+			Subject: searchSubject,
 		},
 	}
 }

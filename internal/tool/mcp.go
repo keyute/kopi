@@ -53,7 +53,7 @@ func MCPDisplay(name string) Display {
 			}
 			return lineCount(countLines(output))
 		},
-		Action: Action{Verb: "Called", One: "MCP tool", Many: "MCP tools"},
+		Action: Action{Verb: "Made", One: "MCP call", Many: "MCP calls"},
 	}
 }
 

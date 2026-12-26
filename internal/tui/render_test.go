@@ -623,7 +623,7 @@ func TestGroupSentenceCountsUnsandboxedCalls(t *testing.T) {
 	assert.Equal(t, []string{"", "▸ Ran 2 commands (1 unsandboxed)", "", "Done."}, body(m))
 }
 
-func TestRowsAndGroupsShowLoadedInstructionFiles(t *testing.T) {
+func TestOnlyRowsShowLoadedInstructionFiles(t *testing.T) {
 	read := tool.Action{Verb: "Read", One: "file", Many: "files"}
 	start := func(id, title string) event.Event {
 		return event.ToolStart{CallID: id, Name: "Read", Title: "Read " + title, Done: "Read " + title, Action: read}
@@ -634,17 +634,17 @@ func TestRowsAndGroupsShowLoadedInstructionFiles(t *testing.T) {
 
 	send(m, start("b", "internal/tui/widgets/list.go"), event.ToolEnd{CallID: "b", Name: "Read", Summary: "80 lines", Loaded: []string{"a/AGENTS.md", "b/AGENTS.md"}})
 	assert.Equal(t, []string{
-		"", "• Read 2 files (loaded 3 instruction files)",
+		"", "• Read 2 files",
 		"  ↳ Read internal/tui/view.go · 120 lines · loaded internal/tui/AGENTS.md",
 		"  ↳ Read internal/tui/widgets/list.go · 80 lines · loaded 2 instruction files",
 	}, body(m))
 
 	send(m, event.TextDelta{Text: "Done."})
-	assert.Equal(t, []string{"", "▸ Read 2 files (loaded 3 instruction files)", "", "Done."}, body(m))
+	assert.Equal(t, []string{"", "▸ Read 2 files", "", "Done."}, body(m))
 }
 
 func TestGroupSentenceFollowsItsRowsVerbs(t *testing.T) {
-	plan := tool.Action{Verb: "Read", One: "the plan"}
+	read := tool.Action{Verb: "Read", One: "file", Many: "files"}
 	web := tool.Action{Verb: "Searched", One: "the web"}
 	shell := tool.Action{Verb: "Started", One: "shell", Many: "shells"}
 	agents := tool.Action{Verb: "Checked on", One: "agent", Many: "agents"}
@@ -663,7 +663,7 @@ func TestGroupSentenceFollowsItsRowsVerbs(t *testing.T) {
 	for _, c := range [][]event.Event{
 		{start("a"), ok("a", "")},
 		{start("b"), ok("b", "")},
-		call("c", "Read", "Read the plan", plan),
+		call("c", "Read", "Read the plan", read),
 		call("d", "WebSearch", "Searched the web for x", web),
 		call("e", "WebSearch", "Searched the web for y", web),
 		call("f", "WebSearch", "Searched the web for z", web),
@@ -673,7 +673,7 @@ func TestGroupSentenceFollowsItsRowsVerbs(t *testing.T) {
 	} {
 		events = append(events, c...)
 	}
-	sentence := "Read 2 files, read the plan, searched the web 3 times, started 1 shell, checked on 2 agents"
+	sentence := "Read 3 files, searched the web 3 times, started 1 shell, checked on 2 agents"
 	members := []string{"  ↳ a.go", "  ↳ b.go", "  ↳ Read the plan", "  ↳ Searched the web for x", "  ↳ Searched the web for y", "  ↳ Searched the web for z", "  ↳ Started make in background", "  ↳ TaskStop researcher › survey peers", "  ↳ TaskStop explorer › map the repo"}
 	m, _ := newTestModel(t, 120, 30)
 	send(m, events...)

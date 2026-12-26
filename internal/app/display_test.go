@@ -88,7 +88,7 @@ func TestDisplayReadsAnMCPCallWithoutItsTool(t *testing.T) {
 
 	assert.Equal(t, "gh/get_issue n: 1", start.Title)
 	assert.Equal(t, "Called gh/get_issue n: 1", start.Done)
-	assert.Equal(t, tool.Action{Verb: "Called", One: "MCP tool", Many: "MCP tools"}, start.Action)
+	assert.Equal(t, tool.Action{Verb: "Made", One: "MCP call", Many: "MCP calls"}, start.Action)
 	assert.Equal(t, "2 lines", end.Summary)
 }
 

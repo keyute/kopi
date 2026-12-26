@@ -179,6 +179,16 @@ func foundSummary(output string) string {
 	return strings.TrimPrefix(first, "Found ")
 }
 
+// searchSubject is the Display.Subject of a search: its pattern, so that one
+// searched for in several places counts once.
+func searchSubject(raw json.RawMessage, _ string) string {
+	var args struct {
+		Pattern string `json:"pattern"`
+	}
+	_ = json.Unmarshal(raw, &args)
+	return args.Pattern
+}
+
 // searchTitle returns a Display.Title such as "Grep TODO in internal". It
 // runs before the arguments are validated, so it decodes leniently.
 func searchTitle(ws *Workspace, verb string, quote bool) func(json.RawMessage) string {
@@ -191,9 +201,10 @@ func searchTitle(ws *Workspace, verb string, quote bool) func(json.RawMessage) s
 		if args.Pattern == "" {
 			return verb
 		}
-		title := verb + " " + args.Pattern
+		pattern := titleLine(args.Pattern)
+		title := verb + " " + pattern
 		if quote {
-			title = verb + ` "` + args.Pattern + `"`
+			title = verb + ` "` + pattern + `"`
 		}
 		if args.Path != "" {
 			title += " in " + ws.shown(args.Path)

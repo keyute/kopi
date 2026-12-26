@@ -136,7 +136,15 @@ func NewSkill(skills []skill.Skill, home string) Tool {
 				if args.File == "" {
 					return "", Action{}
 				}
-				return "", Action{Verb: "Read", One: "skill file", Many: "skill files"}
+				return "", readAction
+			},
+			Subject: func(raw json.RawMessage, _ string) string {
+				var args skillArgs
+				_ = json.Unmarshal(raw, &args)
+				if args.File == "" {
+					return ""
+				}
+				return "skill " + args.Name + " " + filepath.Clean(args.File)
 			},
 		},
 	}

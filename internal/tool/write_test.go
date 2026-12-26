@@ -32,7 +32,7 @@ func TestWriteDescribesItself(t *testing.T) {
 	assert.Equal(t, policy.Write, tool.Capability)
 	assert.Equal(t, []string{"file_path", "content"}, tool.Parameters["required"])
 	assert.Equal(t, false, tool.Parameters["additionalProperties"])
-	assert.Equal(t, Action{Verb: "Wrote", One: "file", Many: "files"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: "Changed", One: "file", Many: "files", Changes: true}, tool.Display.Action)
 	_, err := json.Marshal(tool.Parameters)
 	require.NoError(t, err)
 }
@@ -246,7 +246,7 @@ func TestWriteDisplayOutcome(t *testing.T) {
 
 	done, action := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
 	assert.Empty(t, done)
-	assert.Equal(t, Action{Verb: "Wrote", One: "the plan"}, action)
+	assert.Equal(t, Action{Verb: "Edited", One: "the plan", Changes: true}, action)
 	_, action = d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "")
 	assert.Equal(t, Action{}, action)
 	_, action = d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "")
