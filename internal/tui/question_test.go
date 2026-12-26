@@ -66,16 +66,16 @@ func TestQuestionRowsDrawTheTabStripOnlyForSeveralQuestions(t *testing.T) {
 
 	qs := []tool.Question{choice("Alpha", false, "A", "B"), choice("Bravo", false, "A", "B"), choice("Charlie", false, "A", "B"), choice("Delta", false, "A", "B")}
 	several := plainQuestionRows(qs, 1, 60, 6, 100)
-	assert.Equal(t, "   ☐ Alpha  ☐ Bravo  ☐ Charlie  ☐ Delta  ✔ Submit", several[1])
+	assert.Equal(t, "  Alpha   Bravo   Charlie   Delta   Submit", several[1])
 	assert.Equal(t, []string{"", "  Which Bravo?"}, several[2:4], "a blank row, then the title")
-	assert.Equal(t, "   ☐ Delta  ✔ Submit", plainQuestionRows(qs, 3, 30, 6, 100)[1], "a narrow strip starts at the active tab")
-	narrow := plainQuestionRows(qs, 2, 30, 6, 100)[1]
-	assert.Contains(t, narrow, "☐ Charlie")
+	assert.Equal(t, "  Delta   Submit", plainQuestionRows(qs, 3, 30, 6, 100)[1], "a narrow strip starts at the active tab")
+	narrow := plainQuestionRows(qs, 1, 30, 6, 100)[1]
+	assert.Contains(t, narrow, "Bravo")
 	assert.True(t, strings.HasSuffix(narrow, "…"), narrow)
 	assert.LessOrEqual(t, ansi.StringWidth(narrow), 30)
 
 	long := []tool.Question{choice("A header of more than sixteen", false, "A", "B"), qs[0]}
-	assert.Equal(t, "   ☐ A header of mor…  ☐ Alpha  ✔ Submit", plainQuestionRows(long, 0, 60, 6, 100)[1])
+	assert.Equal(t, "  A header of mor…   Alpha   Submit", plainQuestionRows(long, 0, 60, 6, 100)[1])
 }
 
 func TestQuestionRowsMarkAnsweredTabs(t *testing.T) {
@@ -83,7 +83,13 @@ func TestQuestionRowsMarkAnsweredTabs(t *testing.T) {
 	qs := []tool.Question{choice("One", false, "A", "B"), choice("Two", false, "A", "B")}
 	q := newQuestionDialog(event.QuestionRequested{Questions: qs}, &km, mocha())
 	q.pages[1].chosen = 0
-	assert.Equal(t, "   ☐ One  ☑ Two  ✔ Submit", plainRows(q.dialog(60, mocha()).rows(60, 100, 6, mocha()))[1])
+	assert.Equal(t, "  One   Two ✔   Submit", plainRows(q.dialog(60, mocha()).rows(60, 100, 6, mocha()))[1])
+
+	th := mocha()
+	q.tab = len(qs)
+	strip := q.dialog(60, th).rows(60, 100, 6, th)[1]
+	assert.Contains(t, strip, fg(th.muted).Render(" One"), "an unanswered name is muted")
+	assert.Contains(t, strip, fg(th.muted).Render(" Two")+fg(th.success).Render(" ✔"), "only the mark is success-coloured")
 }
 
 func TestQuestionRowsReviewShowAnswersAndGaps(t *testing.T) {
@@ -122,7 +128,7 @@ func TestQuestionRowsKeepTheSelectionAndRulesWhenShort(t *testing.T) {
 			require.LessOrEqual(t, len(rows), maxRows)
 			assert.Equal(t, rule40, rows[0])
 			assert.Equal(t, rule40, rows[len(rows)-1])
-			assert.Contains(t, rows[1], "☐ One", "the strip stays")
+			assert.Contains(t, rows[1], "One", "the strip stays")
 			assert.Contains(t, strings.Join(rows, "\n"), fmt.Sprintf("❭ %d. ", sel+1))
 		}
 	}

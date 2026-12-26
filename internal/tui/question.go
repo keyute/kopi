@@ -200,35 +200,32 @@ func (q *questionDialog) keys() []string {
 	return parts
 }
 
-// strip is the row of tabs, "" for a single question. When it is wider than
-// the dialog it starts at the active tab.
+// strip is the row of tabs, "" for a single question; an answered question's
+// tab ends in ✔. When it is wider than the dialog it starts at the active tab.
 func (q *questionDialog) strip(width int, th theme) string {
 	if len(q.qs) < 2 {
 		return ""
 	}
 	cells := make([]string, len(q.qs)+1)
-	styles := make([]lipgloss.Style, len(cells))
-	for i, qu := range q.qs {
-		mark, st := "☐", fg(th.muted)
-		if q.answered(i) {
-			mark, st = "☑", fg(th.success)
+	for i := range cells {
+		st := fg(th.muted)
+		if i == q.tab {
+			st = fg(th.accent).Bold(true).Background(th.userMessageBg)
 		}
-		cells[i], styles[i] = " "+mark+" "+cut(qu.Header, headerWidth)+" ", st
+		name, mark := "Submit", ""
+		if i < len(q.qs) {
+			name = cut(q.qs[i].Header, headerWidth)
+			if q.answered(i) {
+				mark = st.Foreground(th.success).Render(" ✔")
+			}
+		}
+		cells[i] = st.Render(" "+name) + mark + st.Render(" ")
 	}
-	cells[len(q.qs)], styles[len(q.qs)] = " ✔ Submit ", fg(th.muted)
-	styles[q.tab] = fg(th.accent).Bold(true).Background(th.userMessageBg)
-	start, total := 0, 0
-	for _, c := range cells {
-		total += lipgloss.Width(c)
+	row := strings.Join(cells, " ")
+	if lipgloss.Width(row) > width-1 {
+		row = strings.Join(cells[q.tab:], " ")
 	}
-	if total > width-2 {
-		start = q.tab
-	}
-	var b strings.Builder
-	for i := start; i < len(cells); i++ {
-		b.WriteString(styles[i].Render(cells[i]))
-	}
-	return "  " + ansi.Truncate(b.String(), width-2, "…")
+	return " " + ansi.Truncate(row, width-1, "…")
 }
 
 // dialog is the shown page with its tab strip, key hints and preview or
