@@ -66,6 +66,7 @@ func TestEditDisplayTitle(t *testing.T) {
 		{"path omitted", `{"file_path":"a.txt"}`, "Edit a.txt"},
 		{"path false", `{"file_path":"a.txt","replace_all":false}`, "Edit a.txt"},
 		{"path true", `{"file_path":"a.txt","replace_all":true}`, "Edit a.txt (replace all)"},
+		{"path with leading space", `{"file_path":" a.go","replace_all":true}`, "Edit  a.go (replace all)"},
 		{"wrong type", `{"file_path":"a.txt","replace_all":"yes"}`, "Edit a.txt"},
 		{"invalid json", `{"file_path":`, "Edit"},
 	} {

@@ -70,7 +70,11 @@ func NewEdit(ws *Workspace) Tool {
 				_ = json.Unmarshal(raw, &args)
 				phrase := editPhrase(ws, raw)
 				if args.ReplaceAll {
-					phrase.Object = strings.TrimPrefix(phrase.Object+" (replace all)", " ")
+					if phrase.Object == "" {
+						phrase.Object = "(replace all)"
+					} else {
+						phrase.Object += " (replace all)"
+					}
 				}
 				return phrase
 			},
