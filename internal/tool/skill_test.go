@@ -334,18 +334,17 @@ func TestSkillSpec(t *testing.T) {
 func TestSkillDisplay(t *testing.T) {
 	d := NewSkill(nil, "").Display
 
-	assert.Equal(t, "Skill", d.Title(json.RawMessage(`{}`)))
-	assert.Equal(t, "Skill deploy", d.Title(json.RawMessage(`{"name":"deploy"}`)))
-	assert.Equal(t, "Skill deploy ref.md", d.Title(json.RawMessage(`{"name":"deploy","file":"ref.md"}`)))
-	assert.Equal(t, "Loaded skill deploy", d.Done(json.RawMessage(`{"name":"deploy"}`)))
-	assert.Equal(t, "Read skill deploy ref.md", d.Done(json.RawMessage(`{"name":"deploy","file":"ref.md"}`)))
-	_, action := d.Outcome(json.RawMessage(`{"name":"deploy"}`), "")
-	assert.Equal(t, Action{}, action)
-	_, action = d.Outcome(json.RawMessage(`{"name":"deploy","file":"ref.md"}`), "")
-	assert.Equal(t, Action{Verb: "Read", One: "file", Many: "files"}, action)
+	phrase := func(args string) Phrase { return d.Phrase(json.RawMessage(args)) }
+	assert.Equal(t, "Load skill", phrase(`{}`).Title())
+	assert.Equal(t, "Load skill deploy", phrase(`{"name":"deploy"}`).Title())
+	assert.Equal(t, "Loaded skill deploy", phrase(`{"name":"deploy"}`).Done())
+	assert.Equal(t, "Read skill deploy ref.md", phrase(`{"name":"deploy","file":"ref.md"}`).Title())
+	assert.Equal(t, "Read skill deploy ref.md", phrase(`{"name":"deploy","file":"ref.md"}`).Done())
+	assert.Equal(t, Outcome{}, d.Outcome(json.RawMessage(`{"name":"deploy"}`), ""))
+	assert.Equal(t, Action{Verb: "Read", One: "file", Many: "files"}, d.Outcome(json.RawMessage(`{"name":"deploy","file":"ref.md"}`), "").Action)
 	assert.Empty(t, d.Subject(json.RawMessage(`{"name":"deploy"}`), ""), "each load counts")
 	assert.Equal(t, "skill deploy ref.md", d.Subject(json.RawMessage(`{"name":"deploy","file":"./ref.md","offset":3}`), ""))
-	assert.Equal(t, "loaded", d.Summary(skill.Text(skill.Skill{Name: "a"})))
+	assert.Empty(t, d.Summary(skill.Text(skill.Skill{Name: "a"})))
 	assert.Equal(t, "2 lines", d.Summary("     1\ta\n     2\tb\n"))
 	assert.Equal(t, "1  a\n2  b\n", d.Body("     1\ta\n     2\tb\n"))
 	text := skill.Text(skill.Skill{Name: "a"})

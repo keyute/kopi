@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -67,14 +68,15 @@ func NewSendMessage(agents Agents) Tool {
 			return Result{Text: text}, nil
 		},
 		Display: Display{
-			Title: sendMessageTitle("SendMessage"),
-			Done:  sendMessageTitle("Messaged"),
+			Phrase: func(raw json.RawMessage) Phrase {
+				return Phrase{messageVerb, sendMessageObject(raw)}
+			},
 			Summary: func(output string) string {
 				switch sendMessageOutcome(output) {
 				case MessageResumed:
 					return "continued"
 				case MessageEnded:
-					return "ended"
+					return "agent ended"
 				}
 				return "queued"
 			},
@@ -84,16 +86,11 @@ func NewSendMessage(agents Agents) Tool {
 				return "", previewLines(Context, args.Message)
 			},
 			Action: Action{Verb: "Messaged", One: "agent", Many: "agents"},
-			Outcome: func(_ json.RawMessage, output string) (string, Action) {
-				if sendMessageOutcome(output) != MessageEnded {
-					return taskOutcome("Messaged", output)
-				}
-				// Nothing was delivered, so the row keeps the call's name.
-				subject, noun, ok := taskSubject(output)
-				if !ok {
-					return "", Action{}
-				}
-				return "SendMessage " + subject, Action{Verb: "Tried to message", One: noun, Many: noun + "s"}
+			Outcome: func(_ json.RawMessage, output string) Outcome {
+				o := taskOutcome(messageVerb, output)
+				// An agent that has ended is not delivered to.
+				o.Nothing = sendMessageOutcome(output) == MessageEnded
+				return o
 			},
 			Subject: func(raw json.RawMessage, _ string) string {
 				var args sendMessageArgs
@@ -117,14 +114,11 @@ func sendMessageOutcome(output string) MessageOutcome {
 	return MessageQueued
 }
 
-// sendMessageTitle runs before the arguments are validated, so it decodes leniently.
-func sendMessageTitle(verb string) func(json.RawMessage) string {
-	return func(raw json.RawMessage) string {
-		var args sendMessageArgs
-		_ = json.Unmarshal(raw, &args)
-		if args.To == "" {
-			return verb
-		}
-		return verb + " " + args.To
-	}
+var messageVerb = Verb{"Message", "Messaged"}
+
+// sendMessageObject runs before the arguments are validated, so it decodes leniently.
+func sendMessageObject(raw json.RawMessage) string {
+	var args sendMessageArgs
+	_ = json.Unmarshal(raw, &args)
+	return cmp.Or(args.To, "agent")
 }

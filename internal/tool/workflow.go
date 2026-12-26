@@ -77,16 +77,14 @@ func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgent
 			return Result{Text: fmt.Sprintf("Workflow %s started.", id) + launchTail(waitOffered)}, nil
 		},
 		Display: Display{
-			// It runs before the arguments are validated, so it decodes leniently.
-			Title: func(raw json.RawMessage) string {
+			Phrase: func(raw json.RawMessage) Phrase {
 				var args workflowArgs
 				_ = json.Unmarshal(raw, &args)
 				if args.Description == "" {
-					return "Workflow"
+					return Phrase{launchVerb, "workflow"}
 				}
-				return "Workflow › " + args.Description
+				return Phrase{launchVerb, "workflow › " + args.Description}
 			},
-			Summary: launchSummary,
 			Change: func(raw json.RawMessage) (string, []PreviewLine) {
 				var args workflowArgs
 				_ = json.Unmarshal(raw, &args)
@@ -119,7 +117,7 @@ func NewStructuredOutput(schema map[string]any, record func(json.RawMessage)) To
 			return Result{Text: "Recorded."}, nil
 		},
 		Display: Display{
-			Done: func(json.RawMessage) string { return "Returned result" },
+			Phrase: func(json.RawMessage) Phrase { return Phrase{Verb{"Return", "Returned"}, "result"} },
 			Change: func(raw json.RawMessage) (string, []PreviewLine) {
 				return "", ArgsPreview(raw)
 			},

@@ -122,9 +122,9 @@ func TestTaskStopRejectsInvalidArgs(t *testing.T) {
 func TestTaskStopDisplay(t *testing.T) {
 	tool := NewTaskStop(NewTasks())
 
-	assert.Equal(t, "TaskStop t1", tool.Display.Title(json.RawMessage(`{"task_id":"t1"}`)))
-	assert.Equal(t, "TaskStop", tool.Display.Title(json.RawMessage(`{}`)))
-	assert.Equal(t, "Stopped task t1", tool.Display.Done(json.RawMessage(`{"task_id":"t1"}`)))
+	assert.Equal(t, "Stop t1", tool.Display.Phrase(json.RawMessage(`{"task_id":"t1"}`)).Title())
+	assert.Equal(t, "Stop task", tool.Display.Phrase(json.RawMessage(`{}`)).Title())
+	assert.Equal(t, "Stopped t1", tool.Display.Phrase(json.RawMessage(`{"task_id":"t1"}`)).Done())
 	assert.Empty(t, tool.Display.Body("Task t1 stopped."))
 	assert.Empty(t, tool.Display.Summary("Task t1 stopped."))
 	assert.Equal(t, "already completed (exit code 0)", tool.Display.Summary("Task t1 already completed (exit code 0)."))
@@ -133,23 +133,25 @@ func TestTaskStopDisplay(t *testing.T) {
 func TestTaskStopOutcome(t *testing.T) {
 	tool := NewTaskStop(NewTasks())
 	args := json.RawMessage(`{"task_id":"t1"}`)
+	stop := Verb{"Stop", "Stopped"}
+	named := func(object, noun string, nothing bool) Outcome {
+		return Outcome{Phrase: Phrase{stop, object}, Action: Action{Verb: "Stopped", One: noun, Many: noun + "s"}, Nothing: nothing}
+	}
 	for _, tc := range []struct {
-		name, output, done string
-		action             Action
+		name, output string
+		want         Outcome
 	}{
-		{"stopped agent", "Task t1 stopped. [named task]\nAgent: explore › look", "Stopped explore › look", Action{Verb: "Stopped", One: "agent", Many: "agents"}},
-		{"stopped shell", "Task t1 stopped. [named task]\nCommand: make", "Stopped shell make", Action{Verb: "Stopped", One: "shell", Many: "shells"}},
-		{"stopped workflow", "Task t1 stopped. [named task]\nWorkflow: audit", "Stopped workflow › audit", Action{Verb: "Stopped", One: "workflow", Many: "workflows"}},
-		{"stopped without name", "Task t1 stopped.", "", Action{}},
-		{"over agent", "Task t1 already failed (boom). [named task]\nAgent: explore › look", "TaskStop explore › look", Action{Verb: "Checked on", One: "agent", Many: "agents"}},
-		{"over shell", "Task t1 already completed (exit code 0). [named task]\nCommand: make", "TaskStop shell make", Action{Verb: "Checked on", One: "shell", Many: "shells"}},
-		{"over workflow", "Task t1 already completed. [named task]\nWorkflow: audit", "TaskStop workflow › audit", Action{Verb: "Checked on", One: "workflow", Many: "workflows"}},
-		{"over without name", "Task t1 already completed.", "TaskStop t1", Action{Verb: "Checked", One: "task", Many: "tasks"}},
+		{"stopped agent", "Task t1 stopped. [named task]\nAgent: explore › look", named("explore › look", "agent", false)},
+		{"stopped shell", "Task t1 stopped. [named task]\nCommand: make", named("shell make", "shell", false)},
+		{"stopped workflow", "Task t1 stopped. [named task]\nWorkflow: audit", named("workflow › audit", "workflow", false)},
+		{"stopped without name", "Task t1 stopped.", Outcome{}},
+		{"over agent", "Task t1 already failed (boom). [named task]\nAgent: explore › look", named("explore › look", "agent", true)},
+		{"over shell", "Task t1 already completed (exit code 0). [named task]\nCommand: make", named("shell make", "shell", true)},
+		{"over workflow", "Task t1 already completed. [named task]\nWorkflow: audit", named("workflow › audit", "workflow", true)},
+		{"over without name", "Task t1 already completed.", Outcome{Nothing: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			done, action := tool.Display.Outcome(args, tc.output)
-			assert.Equal(t, tc.done, done)
-			assert.Equal(t, tc.action, action)
+			assert.Equal(t, tc.want, tool.Display.Outcome(args, tc.output))
 		})
 	}
 	assert.Equal(t, "t1", tool.Display.Subject(args, "Task t1 stopped. [named task]\nCommand: make"), "two tasks may share a name")

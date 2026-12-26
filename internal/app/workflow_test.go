@@ -1264,7 +1264,9 @@ func TestWorkflowAgentEventsArriveWrappedThenSessionClosed(t *testing.T) {
 
 func TestWorkflowHistoryReturnsAClosedAgentsTranscriptAsDisplayEvents(t *testing.T) {
 	look := testTool("Look", policy.Read, func(context.Context, json.RawMessage) (string, error) { return "looked", nil })
-	look.Display.Title = func(json.RawMessage) string { return "Looked around" }
+	look.Display.Phrase = func(json.RawMessage) tool.Phrase {
+		return tool.Phrase{Verb: tool.Verb{Base: "Look", Past: "Looked"}, Object: "around"}
+	}
 	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{AgentTools: []tool.Tool{look}})
 	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(call("Look", "c1")), pigruntimetest.Text("done")})
 	a.rootAcks(1)
@@ -1281,7 +1283,7 @@ func TestWorkflowHistoryReturnsAClosedAgentsTranscriptAsDisplayEvents(t *testing
 			titles = append(titles, start.Title)
 		}
 	}
-	assert.Equal(t, []string{"Looked around"}, titles)
+	assert.Equal(t, []string{"Look around"}, titles)
 	assert.Contains(t, got, event.Event(event.TextDelta{Text: "done"}))
 	_, err = a.c.WorkflowHistory(id, 1)
 	assert.ErrorIs(t, err, pigruntime.ErrNotSaved, "an agent that never opened has none")

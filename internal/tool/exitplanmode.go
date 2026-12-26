@@ -77,8 +77,8 @@ func NewExitPlanMode(plans *Plans, review ReviewPlan) Tool {
 			return Result{Text: planResult(answer, mode, err != nil || after != plan)}, nil
 		},
 		Display: Display{
-			Title: func(json.RawMessage) string { return "Plan approval" },
-			Solo:  true,
+			Phrase: func(json.RawMessage) Phrase { return Phrase{Verb{"Present", "Presented"}, "plan"} },
+			Solo:   true,
 			Refused: func(output string) bool {
 				return strings.HasPrefix(output, planRevise) || strings.HasPrefix(output, planDismissed)
 			},

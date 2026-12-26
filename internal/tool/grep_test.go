@@ -516,16 +516,17 @@ func TestGrepDisplay(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "b.txt"), "x\n")
 
 	assert.Equal(t, Action{Verb: "Searched for", One: "pattern", Many: "patterns"}, tool.Display.Action)
-	assert.Equal(t, "Grep x in sub", tool.Display.Title(json.RawMessage(`{"pattern":"x","path":"sub"}`)))
-	assert.Equal(t, "Grep x", tool.Display.Title(json.RawMessage(`{"pattern":"x"}`)))
-	assert.Equal(t, `Searched for "x" in sub`, tool.Display.Done(json.RawMessage(`{"pattern":"x","path":"sub"}`)))
-	assert.Equal(t, `Searched for "x"`, tool.Display.Done(json.RawMessage(`{"pattern":"x"}`)))
+	phrase := func(args string) Phrase { return tool.Display.Phrase(json.RawMessage(args)) }
+	assert.Equal(t, `Search for "x" in sub`, phrase(`{"pattern":"x","path":"sub"}`).Title())
+	assert.Equal(t, `Search for "x"`, phrase(`{"pattern":"x"}`).Title())
+	assert.Equal(t, `Searched for "x" in sub`, phrase(`{"pattern":"x","path":"sub"}`).Done())
+	assert.Equal(t, `Searched for "x"`, phrase(`{"pattern":"x"}`).Done())
 	assert.Equal(t, "x", tool.Display.Subject(json.RawMessage(`{"pattern":"x","path":"sub"}`), ""))
 	assert.Empty(t, tool.Display.Subject(json.RawMessage(`{"pattern":`), ""))
 	long := strings.Repeat("a", 200)
 	cut := strings.Repeat("a", 80) + " …"
-	assert.Equal(t, "Grep "+cut+" in sub", tool.Display.Title(json.RawMessage(`{"pattern":"`+long+`","path":"sub"}`)))
-	assert.Equal(t, `Searched for "`+cut+`" in sub`, tool.Display.Done(json.RawMessage(`{"pattern":"`+long+`","path":"sub"}`)))
+	assert.Equal(t, `Search for "`+cut+`" in sub`, phrase(`{"pattern":"`+long+`","path":"sub"}`).Title())
+	assert.Equal(t, `Searched for "`+cut+`" in sub`, phrase(`{"pattern":"`+long+`","path":"sub"}`).Done())
 	assert.Empty(t, tool.Display.Body("No matches found"))
 	assert.Equal(t, "Found 1 file\na.txt", tool.Display.Body("Found 1 file\na.txt"))
 	for _, tc := range []struct {

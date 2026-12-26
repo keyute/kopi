@@ -383,11 +383,11 @@ func callLine(c transcript.Call, bg string, now time.Time) (string, hit) {
 		case !due(c.ActiveSince, now):
 			return "", hit{}
 		case c.Waiting == policy.WaitReview:
-			return "under review", hit{}
+			return "waiting for classifier", hit{}
 		case c.Waiting != policy.NotWaiting:
 			return "waiting for approval", hit{}
 		case !c.Began.IsZero():
-			text := "running " + formatDuration(now.Sub(c.Began))
+			text := formatDuration(now.Sub(c.Began))
 			if c.Backgroundable && bg != "" {
 				text += " · " + bg + " to background"
 			}

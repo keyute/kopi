@@ -70,8 +70,10 @@ func NewWebSearch(search func(ctx context.Context, system, query string) (Search
 			return Result{Text: searchOutput(res)}, nil
 		},
 		Display: Display{
-			Title: queryTitle("WebSearch", false),
-			Done:  queryTitle("Searched the web", true),
+			Phrase: queryPhrase(Verb{"Search the web", "Searched the web"}),
+			Approval: func(raw json.RawMessage) string {
+				return titleLine(phraseText("WebSearch", queryArg(raw)))
+			},
 			Summary: func(output string) string {
 				i := strings.LastIndex(output, "\n\nSources:")
 				if i < 0 || output[i:] == webSearchNoSources {

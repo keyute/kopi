@@ -194,18 +194,16 @@ func TestFoundSummary(t *testing.T) {
 	}
 }
 
-func TestSearchTitle(t *testing.T) {
+func TestSearchPhrase(t *testing.T) {
 	ws := newWorkspace(t, t.TempDir(), nil)
-	title := searchTitle(ws, "Grep", false)
-	assert.Equal(t, "Grep TODO in internal", title(json.RawMessage(`{"pattern":"TODO","path":"internal"}`)))
-	assert.Equal(t, "Grep TODO in sub", title(json.RawMessage(`{"pattern":"TODO","path":"`+filepath.Join(ws.given, "sub")+`"}`)))
-	assert.Equal(t, "Grep TODO", title(json.RawMessage(`{"pattern":"TODO"}`)))
-	assert.Equal(t, "Grep", title(json.RawMessage(`{"path":"internal"}`)))
+	phrase := searchPhrase(ws)
+	title := func(args string) string { return phrase(json.RawMessage(args)).Title() }
 
-	done := searchTitle(ws, "Searched for", true)
-	assert.Equal(t, `Searched for "TODO" in internal`, done(json.RawMessage(`{"pattern":"TODO","path":"internal"}`)))
-	assert.Equal(t, `Searched for "TODO"`, done(json.RawMessage(`{"pattern":"TODO"}`)))
-	assert.Equal(t, "Searched for TODO", searchTitle(ws, "Searched for", false)(json.RawMessage(`{"pattern":"TODO"}`)))
+	assert.Equal(t, `Search for "TODO" in internal`, title(`{"pattern":"TODO","path":"internal"}`))
+	assert.Equal(t, `Search for "TODO" in sub`, title(`{"pattern":"TODO","path":"`+filepath.Join(ws.given, "sub")+`"}`))
+	assert.Equal(t, `Search for "TODO"`, title(`{"pattern":"TODO"}`))
+	assert.Equal(t, "Search", title(`{"path":"internal"}`))
+	assert.Equal(t, `Searched for "TODO" in internal`, phrase(json.RawMessage(`{"pattern":"TODO","path":"internal"}`)).Done())
 }
 
 func TestFoundBody(t *testing.T) {

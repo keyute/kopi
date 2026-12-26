@@ -61,8 +61,9 @@ func NewWrite(ws *Workspace) Tool {
 			return Result{Text: fmt.Sprintf("wrote %s to %s", lineCount(countLines(*args.Content)), args.FilePath)}, nil
 		},
 		Display: Display{
-			Title:   pathTitle(ws, "Write"),
-			Done:    pathTitle(ws, "Wrote"),
+			Phrase: func(raw json.RawMessage) Phrase {
+				return Phrase{Verb{"Write", "Wrote"}, pathObject(ws, raw)}
+			},
 			Change:  writeChange,
 			Preview: writePreview,
 			Action:  changeAction,
@@ -116,19 +117,17 @@ func changeLines(kind PreviewKind, text string) []PreviewLine {
 	return lines
 }
 
-// pathTitle returns a Display.Title naming the call by its file_path. It runs
+// pathObject is the call's file_path as a row names it, "" without one. It runs
 // before the arguments are validated, so it decodes leniently.
-func pathTitle(ws *Workspace, verb string) func(json.RawMessage) string {
-	return func(raw json.RawMessage) string {
-		var args struct {
-			FilePath string `json:"file_path"`
-		}
-		_ = json.Unmarshal(raw, &args)
-		if args.FilePath == "" {
-			return verb
-		}
-		return verb + " " + ws.shown(args.FilePath)
+func pathObject(ws *Workspace, raw json.RawMessage) string {
+	var args struct {
+		FilePath string `json:"file_path"`
 	}
+	_ = json.Unmarshal(raw, &args)
+	if args.FilePath == "" {
+		return ""
+	}
+	return ws.shown(args.FilePath)
 }
 
 // previewLines is every line of text as kind.

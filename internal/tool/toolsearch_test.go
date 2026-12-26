@@ -144,7 +144,7 @@ func TestToolSearchReportsNoMatch(t *testing.T) {
 	assert.Equal(t, `No deferred tool matches "mcp__gh__get_issue weather". Try other keywords, or exact names from the system prompt.`, out.Text)
 	assert.Equal(t, "no match", tool.Display.Summary(out.Text))
 	assert.Empty(t, tool.Display.Body(out.Text))
-	assert.Equal(t, `Searched tools for "mcp__gh__get_issue weather"`, tool.Display.Done(json.RawMessage(`{"query":"mcp__gh__get_issue weather"}`)))
+	assert.Equal(t, `Searched tools for "mcp__gh__get_issue weather"`, tool.Display.Phrase(json.RawMessage(`{"query":"mcp__gh__get_issue weather"}`)).Done())
 	assert.False(t, loaded)
 }
 
@@ -192,14 +192,14 @@ func TestToolSearchDisplay(t *testing.T) {
 	d := NewToolSearch(searchableNow, nil, noRank, noLoad).Display
 
 	for _, tc := range []struct{ name, args, want string }{
-		{"no query", `{}`, "ToolSearch"},
-		{"invalid", `{"query":`, "ToolSearch"},
-		{"query", `{"query":"github issues"}`, "ToolSearch github issues"},
-		{"multiline", `{"query":"a\nb"}`, "ToolSearch a …"},
-		{"cut", `{"query":"` + strings.Repeat("x", 100) + `"}`, "ToolSearch " + strings.Repeat("x", 80-len("ToolSearch ")) + " …"},
+		{"no query", `{}`, "Search tools"},
+		{"invalid", `{"query":`, "Search tools"},
+		{"query", `{"query":"github issues"}`, `Search tools for "github issues"`},
+		{"multiline", `{"query":"a\nb"}`, `Search tools for "a …"`},
+		{"cut", `{"query":"` + strings.Repeat("x", 100) + `"}`, `Search tools for "` + strings.Repeat("x", 80) + ` …"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, d.Title(json.RawMessage(tc.args)))
+			assert.Equal(t, tc.want, d.Phrase(json.RawMessage(tc.args)).Title())
 		})
 	}
 }

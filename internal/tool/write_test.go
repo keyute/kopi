@@ -83,15 +83,15 @@ func TestWriteRejectsInvalidArgs(t *testing.T) {
 func TestWriteDisplayTitle(t *testing.T) {
 	tool, _ := newWriteTool(t)
 
-	assert.Equal(t, "Write cmd/root.go", tool.Display.Title(json.RawMessage(`{"file_path":"cmd/root.go"}`)))
-	assert.Equal(t, "Write", tool.Display.Title(json.RawMessage(`{"file_path":`)))
+	assert.Equal(t, "Write cmd/root.go", tool.Display.Phrase(json.RawMessage(`{"file_path":"cmd/root.go"}`)).Title())
+	assert.Equal(t, "Write", tool.Display.Phrase(json.RawMessage(`{"file_path":`)).Title())
 }
 
 func TestWriteDisplayDone(t *testing.T) {
 	tool, _ := newWriteTool(t)
 
-	assert.Equal(t, "Wrote cmd/root.go", tool.Display.Done(json.RawMessage(`{"file_path":"cmd/root.go"}`)))
-	assert.Equal(t, "Wrote", tool.Display.Done(json.RawMessage(`{"file_path":`)))
+	assert.Equal(t, "Wrote cmd/root.go", tool.Display.Phrase(json.RawMessage(`{"file_path":"cmd/root.go"}`)).Done())
+	assert.Equal(t, "Wrote", tool.Display.Phrase(json.RawMessage(`{"file_path":`)).Done())
 	assert.Nil(t, tool.Display.Summary)
 	assert.Equal(t, "cmd/root.go", tool.Display.Subject(json.RawMessage(`{"file_path":"cmd/root.go"}`), ""))
 }
@@ -244,13 +244,10 @@ func TestWriteDisplayOutcome(t *testing.T) {
 	ws, plan, _ := newPlanWorkspace(t, t.TempDir())
 	d := NewWrite(ws).Display
 
-	done, action := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
-	assert.Empty(t, done)
-	assert.Equal(t, Action{Verb: "Edited", One: "the plan", Changes: true}, action)
-	_, action = d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "")
-	assert.Equal(t, Action{}, action)
-	_, action = d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "")
-	assert.Equal(t, Action{}, action)
+	got := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
+	assert.Equal(t, Action{Verb: "Edited", One: "the plan", Changes: true}, got.Action)
+	assert.Equal(t, Action{}, d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "").Action)
+	assert.Equal(t, Action{}, d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "").Action)
 }
 
 func TestWriteReachesAnAddedDirectory(t *testing.T) {

@@ -219,11 +219,10 @@ func TestWebFetchReturnsCrossHostRedirect(t *testing.T) {
 		`To read it, call WebFetch again with url "https://other.example.org/x".`, out.Text)
 	assert.Empty(t, *calls)
 	assert.Equal(t, "redirected", tool.Display.Summary(out.Text))
-	assert.Equal(t, "Fetched example.com", tool.Display.Done(json.RawMessage(`{"url":"http://example.com/a","prompt":"p"}`)))
-	done, action := tool.Display.Outcome(json.RawMessage(`{"url":"http://example.com/a","prompt":"p"}`), out.Text)
-	assert.Equal(t, "WebFetch example.com", done)
-	assert.Equal(t, Action{Verb: "Hit", One: "redirect", Many: "redirects"}, action)
-	assert.Equal(t, "Fetched not a url", tool.Display.Done(json.RawMessage(`{"url":"not a url","prompt":"p"}`)))
+	args := json.RawMessage(`{"url":"http://example.com/a","prompt":"p"}`)
+	assert.Equal(t, "Fetched example.com", tool.Display.Phrase(args).Done())
+	assert.Equal(t, Outcome{Nothing: true}, tool.Display.Outcome(args, out.Text))
+	assert.Equal(t, "Fetched not a url", tool.Display.Phrase(json.RawMessage(`{"url":"not a url","prompt":"p"}`)).Done())
 }
 
 func TestWebFetchRedirectNamesThePageThatRedirected(t *testing.T) {
@@ -260,9 +259,14 @@ func TestWebFetchDisplay(t *testing.T) {
 	answer, _ := recordAnswers("")
 	d := NewWebFetch("Kopi/test", answer).Display
 
-	assert.Equal(t, "WebFetch go.dev", d.Title(json.RawMessage(`{"url":"https://go.dev/doc/devel/release","prompt":"p"}`)))
-	assert.Equal(t, "WebFetch not a url", d.Title(json.RawMessage(`{"url":"not a url"}`)))
-	assert.Equal(t, "WebFetch", d.Title(json.RawMessage(`{}`)))
+	for _, tc := range []struct{ args, title, approval string }{
+		{`{"url":"https://go.dev/doc/devel/release","prompt":"p"}`, "Fetch go.dev", "WebFetch go.dev"},
+		{`{"url":"not a url"}`, "Fetch not a url", "WebFetch not a url"},
+		{`{}`, "Fetch page", "WebFetch"},
+	} {
+		assert.Equal(t, tc.title, d.Phrase(json.RawMessage(tc.args)).Title(), tc.args)
+		assert.Equal(t, tc.approval, d.Approval(json.RawMessage(tc.args)), tc.args)
+	}
 	assert.Equal(t, []PreviewLine{
 		{Kind: Context, Text: "https://go.dev/doc/devel/release"},
 		{Kind: Context, Text: "Prompt: What changed?"},
@@ -273,7 +277,5 @@ func TestWebFetchDisplay(t *testing.T) {
 		{Kind: Context, Text: "Offset: 500"},
 	}, d.Preview(json.RawMessage(`{"url":"https://go.dev/","prompt":"p","offset":500}`)))
 	assert.Equal(t, "3 lines", d.Summary("Line one.\n\nSource: https://go.dev/"))
-	done, action := d.Outcome(json.RawMessage(`{"url":"https://go.dev/","prompt":"p"}`), "Line one.\n\nSource: https://go.dev/")
-	assert.Empty(t, done)
-	assert.Equal(t, Action{}, action)
+	assert.Equal(t, Outcome{}, d.Outcome(json.RawMessage(`{"url":"https://go.dev/","prompt":"p"}`), "Line one.\n\nSource: https://go.dev/"))
 }

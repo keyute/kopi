@@ -209,10 +209,12 @@ func TestGlobDisplay(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "b.go"), "")
 
 	assert.Equal(t, Action{Verb: "Searched for", One: "pattern", Many: "patterns"}, tool.Display.Action)
-	assert.Equal(t, "Glob *.go in sub", tool.Display.Title(json.RawMessage(`{"pattern":"*.go","path":"sub"}`)))
-	assert.Equal(t, "Glob", tool.Display.Title(json.RawMessage(`{"pattern":`)))
-	assert.Equal(t, "Searched for *.go in sub", tool.Display.Done(json.RawMessage(`{"pattern":"*.go","path":"sub"}`)))
-	assert.Equal(t, "Searched for *.go", tool.Display.Done(json.RawMessage(`{"pattern":"*.go"}`)))
+	phrase := func(args string) Phrase { return tool.Display.Phrase(json.RawMessage(args)) }
+	assert.Equal(t, `Search for "*.go" in sub`, phrase(`{"pattern":"*.go","path":"sub"}`).Title())
+	assert.Equal(t, "Search", phrase(`{"pattern":`).Title())
+	assert.Equal(t, "Searched", phrase(`{"pattern":`).Done())
+	assert.Equal(t, `Searched for "*.go" in sub`, phrase(`{"pattern":"*.go","path":"sub"}`).Done())
+	assert.Equal(t, `Searched for "*.go"`, phrase(`{"pattern":"*.go"}`).Done())
 	assert.Equal(t, "*.go", tool.Display.Subject(json.RawMessage(`{"pattern":"*.go","path":"sub"}`), ""))
 	assert.Empty(t, tool.Display.Body("No files found"))
 	assert.Equal(t, "Found 1 file\na.go", tool.Display.Body("Found 1 file\na.go"))

@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -53,21 +54,16 @@ func NewTaskStop(tasks *Tasks) Tool {
 			return Result{Text: fmt.Sprintf("Task %s %s.%s\n%s", info.ID, status, namedTaskResult, taskName(info))}, nil
 		},
 		Display: Display{
-			Title:   taskTitle("TaskStop"),
-			Done:    taskTitle("Stopped task"),
+			Phrase: func(raw json.RawMessage) Phrase {
+				return Phrase{stopVerb, taskObject(raw)}
+			},
 			Body:    func(string) string { return "" },
 			Summary: taskStopSummary,
 			Action:  Action{Verb: "Stopped", One: "task", Many: "tasks"},
-			Outcome: func(raw json.RawMessage, output string) (string, Action) {
-				if taskStopSummary(output) == "" {
-					return taskOutcome("Stopped", output)
-				}
-				// Nothing was stopped, so the row keeps the call's title.
-				subject, noun, ok := taskSubject(output)
-				if !ok {
-					return taskTitle("TaskStop")(raw), Action{Verb: "Checked", One: "task", Many: "tasks"}
-				}
-				return "TaskStop " + subject, Action{Verb: "Checked on", One: noun, Many: noun + "s"}
+			Outcome: func(_ json.RawMessage, output string) Outcome {
+				o := taskOutcome(stopVerb, output)
+				o.Nothing = taskStopSummary(output) != ""
+				return o
 			},
 			Subject: func(raw json.RawMessage, _ string) string {
 				var args taskIDArgs
@@ -78,6 +74,8 @@ func NewTaskStop(tasks *Tasks) Tool {
 	}
 }
 
+var stopVerb = Verb{"Stop", "Stopped"}
+
 // taskStopSummary is "" for a task this call stopped, which the title says.
 func taskStopSummary(output string) string {
 	if summary := taskSummary(output); summary != "stopped" {
@@ -86,16 +84,11 @@ func taskStopSummary(output string) string {
 	return ""
 }
 
-// taskTitle runs before the arguments are validated, so it decodes leniently.
-func taskTitle(label string) func(json.RawMessage) string {
-	return func(raw json.RawMessage) string {
-		var args taskIDArgs
-		_ = json.Unmarshal(raw, &args)
-		if args.TaskID == "" {
-			return label
-		}
-		return label + " " + args.TaskID
-	}
+// taskObject runs before the arguments are validated, so it decodes leniently.
+func taskObject(raw json.RawMessage) string {
+	var args taskIDArgs
+	_ = json.Unmarshal(raw, &args)
+	return cmp.Or(args.TaskID, "task")
 }
 
 // taskSummary relies on the result's first line reading "Task <id> <status>.",
@@ -150,7 +143,7 @@ func readTaskName(output string) (kind, name string, ok bool) {
 	return "", "", false
 }
 
-// taskSubject names the task in output for a title, and gives its noun:
+// taskSubject names the task in output for a row, and gives its noun:
 // "explore › look" and "agent", "shell make test" and "shell".
 func taskSubject(output string) (subject, noun string, ok bool) {
 	kind, name, ok := readTaskName(output)
@@ -165,13 +158,12 @@ func taskSubject(output string) (subject, noun string, ok bool) {
 	return "workflow › " + name, "workflow", true
 }
 
-// taskOutcome is the done title and action of a call that names the task in
-// output as "<verb> <task>": "Stopped explore › look". Without a name line
-// it is zero, so the row keeps its static title and action.
-func taskOutcome(verb, output string) (string, Action) {
+// taskOutcome names the task in output, as in "Stopped explore › look", and
+// counts it by its kind. Without a name line it is zero.
+func taskOutcome(verb Verb, output string) Outcome {
 	subject, noun, ok := taskSubject(output)
 	if !ok {
-		return "", Action{}
+		return Outcome{}
 	}
-	return verb + " " + subject, Action{Verb: verb, One: noun, Many: noun + "s"}
+	return Outcome{Phrase: Phrase{verb, subject}, Action: Action{Verb: verb.Past, One: noun, Many: noun + "s"}}
 }

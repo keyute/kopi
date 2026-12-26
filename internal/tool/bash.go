@@ -161,12 +161,6 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		}
 	}
 	planSandboxed := plan.Sandboxed()
-	unsandboxed := func(args bashArgs) string {
-		if unsandboxedHook != nil && args.Unsandboxed {
-			return " · unsandboxed"
-		}
-		return ""
-	}
 	stream := func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (Result, error) {
 		args, err := decodeBashArgs(raw)
 		if err != nil {
@@ -246,42 +240,33 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			return stream(ctx, raw, admit, nil)
 		},
 		Display: Display{
-			Title: func(raw json.RawMessage) string { return bashTitle(raw, unsandboxedHook != nil) },
-			Done: func(raw json.RawMessage) string {
-				var args bashArgs
-				_ = json.Unmarshal(raw, &args)
-				done := "Ran " + titleLine(args.Command)
-				if args.RunInBackground {
-					done = "Started " + titleLine(args.Command) + " in background"
-				}
-				return done + unsandboxed(args)
+			Phrase: func(raw json.RawMessage) Phrase { return bashPhrase(raw, unsandboxedHook != nil) },
+			Approval: func(raw json.RawMessage) string {
+				return bashTitle(raw, unsandboxedHook != nil)
 			},
-			Outcome: func(raw json.RawMessage, output string) (string, Action) {
-				started, ok := backgroundTask(output)
-				if !ok {
-					return "", Action{}
+			Outcome: func(raw json.RawMessage, output string) Outcome {
+				if _, ok := backgroundTask(output); !ok {
+					return Outcome{}
 				}
-				var args bashArgs
-				_ = json.Unmarshal(raw, &args)
-				action := Action{Verb: "Started", One: "shell", Many: "shells"}
-				if started {
-					return "", action
-				}
-				return "Moved " + titleLine(args.Command) + " to background" + unsandboxed(args), action
+				phrase := bashPhrase(raw, unsandboxedHook != nil)
+				phrase.Verb = startVerb
+				return Outcome{Phrase: phrase, Action: Action{Verb: "Started", One: "shell", Many: "shells"}}
 			},
 			Summary: func(output string) string {
 				if m := timeoutResult.FindStringSubmatch(output); m != nil {
 					if d, err := time.ParseDuration(m[2]); err == nil {
-						return "after " + waitText(d)
+						return movedSummary + " after " + waitText(d)
 					}
 				}
-				switch _, ok := backgroundTask(output); {
-				case !ok && output == noOutputNotice:
+				switch started, ok := backgroundTask(output); {
+				case started:
+					return ""
+				case ok:
+					return movedSummary
+				case output == noOutputNotice:
 					return "no output"
-				case !ok:
-					return lineCount(countLines(output))
 				}
-				return ""
+				return lineCount(countLines(output))
 			},
 			Body: func(output string) string {
 				if _, ok := backgroundTask(output); ok || output == noOutputNotice {
@@ -385,6 +370,30 @@ func bashForeground(raw json.RawMessage) bool {
 	return !args.RunInBackground
 }
 
+var startVerb = Verb{"Start", "Started"}
+
+// movedSummary is the line under a command that moved to the background.
+const movedSummary = "moved to background"
+
+// bashPhrase runs before the arguments are validated, so it decodes leniently.
+func bashPhrase(raw json.RawMessage, unsandboxedOffered bool) Phrase {
+	var args bashArgs
+	_ = json.Unmarshal(raw, &args)
+	verb := Verb{"Run", "Ran"}
+	if args.RunInBackground {
+		verb = startVerb
+	}
+	object := titleLine(args.Command)
+	if object == "" {
+		object = "command"
+	}
+	if unsandboxedOffered && args.Unsandboxed {
+		object = "(unsandboxed) " + object
+	}
+	return Phrase{verb, object}
+}
+
+// bashTitle is the approval prompt's title, which names the tool as rules do.
 func bashTitle(raw json.RawMessage, unsandboxedOffered bool) string {
 	name := "Bash"
 	if unsandboxedOffered && bashUnsandboxed(raw) {

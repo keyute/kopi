@@ -63,18 +63,17 @@ func NewEdit(ws *Workspace) Tool {
 			return edit(ctx, ws, args, admit)
 		},
 		Display: Display{
-			Title: func(raw json.RawMessage) string {
+			Phrase: func(raw json.RawMessage) Phrase {
 				var args struct {
 					ReplaceAll bool `json:"replace_all"`
 				}
 				_ = json.Unmarshal(raw, &args)
-				title := pathTitle(ws, "Edit")(raw)
+				phrase := editPhrase(ws, raw)
 				if args.ReplaceAll {
-					title += " (replace all)"
+					phrase.Object = strings.TrimPrefix(phrase.Object+" (replace all)", " ")
 				}
-				return title
+				return phrase
 			},
-			Done:   pathTitle(ws, "Edited"),
 			Change: editChange,
 			// Relies on edit's output shape: "replaced N occurrences in P".
 			Summary: func(output string) string {
@@ -86,10 +85,20 @@ func NewEdit(ws *Workspace) Tool {
 			},
 			Preview: editPreview,
 			Action:  changeAction,
-			Outcome: ws.planOutcome,
+			// The done row drops "(replace all)".
+			Outcome: func(raw json.RawMessage, output string) Outcome {
+				o := ws.planOutcome(raw, output)
+				o.Phrase = editPhrase(ws, raw)
+				return o
+			},
 			Subject: ws.fileSubject,
 		},
 	}
+}
+
+// editPhrase runs before the arguments are validated, so it decodes leniently.
+func editPhrase(ws *Workspace, raw json.RawMessage) Phrase {
+	return Phrase{Verb{"Edit", "Edited"}, pathObject(ws, raw)}
 }
 
 func decodeEditArgs(raw json.RawMessage) (editArgs, error) {

@@ -104,8 +104,9 @@ func NewLS(ws *Workspace, hidden Hidden) Tool {
 			return Result{Text: lsOutput(names)}, nil
 		},
 		Display: Display{
-			Title:   lsTitle(ws, "LS"),
-			Done:    lsTitle(ws, "Listed"),
+			Phrase: func(raw json.RawMessage) Phrase {
+				return Phrase{Verb{"List", "Listed"}, lsObject(ws, raw)}
+			},
 			Summary: lsSummary,
 			Body: func(output string) string {
 				if output == emptyDirNotice {
@@ -129,19 +130,14 @@ func lsOutput(names []string) string {
 		fmt.Sprintf("\n[Showing %d of %d entries.]", maxLSEntries, len(names))
 }
 
-// lsTitle runs before the arguments are validated, so it decodes leniently.
-func lsTitle(ws *Workspace, verb string) func(json.RawMessage) string {
-	return func(raw json.RawMessage) string {
-		var args lsArgs
-		_ = json.Unmarshal(raw, &args)
-		switch {
-		case args.Path != "":
-			return verb + " " + ws.shown(args.Path)
-		case verb == "LS":
-			return verb
-		}
-		return verb + " ."
+// lsObject runs before the arguments are validated, so it decodes leniently.
+func lsObject(ws *Workspace, raw json.RawMessage) string {
+	var args lsArgs
+	_ = json.Unmarshal(raw, &args)
+	if args.Path == "" {
+		return "."
 	}
+	return ws.shown(args.Path)
 }
 
 // lsSummary relies on lsOutput's shape: one entry per line, and a notice line

@@ -918,7 +918,7 @@ func TestTaskOutputHasPromptToolAndTextLines(t *testing.T) {
 	id := a.launch(t, "explorer", "find it", "do it")
 	a.untilStatus(t, id, tool.TaskCompleted)
 
-	assert.Equal(t, "› do it\n• Look\nthe answer", a.info(t, id).Output)
+	assert.Equal(t, "› do it\n• Call Look\nthe answer", a.info(t, id).Output)
 }
 
 // rootAcks scripts n answers for the root turns its children's notices wake.
@@ -1394,7 +1394,7 @@ func TestChildEventsArriveWrappedWithItsIDAndApprovalsBareAndLabelled(t *testing
 			titles = append(titles, start.Title)
 		}
 	}
-	assert.Equal(t, []string{"Probe"}, titles)
+	assert.Equal(t, []string{"Call Probe"}, titles)
 	end, ok := own[len(own)-1].(event.TurnEnd)
 	require.True(t, ok)
 	assert.Equal(t, event.Completed, end.Outcome.Status)
