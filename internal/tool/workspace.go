@@ -317,17 +317,17 @@ var (
 )
 
 // planOutcome is the Display.Outcome of a tool changing a file_path: a group
-// names the plan as such, any other path keeps the tool's own action. The done
-// title is the tool's.
-func (w *Workspace) planOutcome(raw json.RawMessage, _ string) (string, Action) {
+// names the plan as such, any other path keeps the tool's own action. The row
+// is the tool's.
+func (w *Workspace) planOutcome(raw json.RawMessage, _ string) Outcome {
 	var args struct {
 		FilePath string `json:"file_path"`
 	}
 	_ = json.Unmarshal(raw, &args)
 	if w.isPlan(args.FilePath) {
-		return "", planAction
+		return Outcome{Action: planAction}
 	}
-	return "", Action{}
+	return Outcome{}
 }
 
 // fileSubject is the Display.Subject of a tool acting on a file_path: the file

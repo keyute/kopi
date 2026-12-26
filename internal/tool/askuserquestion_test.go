@@ -157,15 +157,15 @@ func TestAskUserQuestionRefusesMismatchedAnswers(t *testing.T) {
 	}
 }
 
-func TestAskUserQuestionTitle(t *testing.T) {
-	title := NewAskUserQuestion(nil).Display.Title
+func TestAskUserQuestionPhrase(t *testing.T) {
+	phrase := NewAskUserQuestion(nil).Display.Phrase
 
-	done := NewAskUserQuestion(nil).Display.Done
-
-	assert.Equal(t, "AskUserQuestion", title(json.RawMessage(questionsArgs)))
-	assert.Equal(t, "Asked about Database, Features, Target", done(json.RawMessage(questionsArgs)))
-	assert.Equal(t, "Asked", done(json.RawMessage(`{`)))
-	assert.Equal(t, "Asked", done(json.RawMessage(`{}`)))
+	asked := phrase(json.RawMessage(questionsArgs))
+	assert.Equal(t, "Ask about Database, Features, Target", asked.Title())
+	assert.Equal(t, "Asked about Database, Features, Target", asked.Done())
+	for _, args := range []string{`{`, `{}`, `{"questions":[{"question":"q"}]}`} {
+		assert.Equal(t, Phrase{Verb: Verb{"Ask", "Asked"}}, phrase(json.RawMessage(args)), args)
+	}
 }
 
 func TestAskUserQuestionRefused(t *testing.T) {

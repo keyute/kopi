@@ -189,26 +189,22 @@ func searchSubject(raw json.RawMessage, _ string) string {
 	return args.Pattern
 }
 
-// searchTitle returns a Display.Title such as "Grep TODO in internal". It
-// runs before the arguments are validated, so it decodes leniently.
-func searchTitle(ws *Workspace, verb string, quote bool) func(json.RawMessage) string {
-	return func(raw json.RawMessage) string {
+// searchPhrase returns a Display.Phrase such as `Search for "TODO" in
+// internal`. It runs before the arguments are validated, so it decodes leniently.
+func searchPhrase(ws *Workspace) func(json.RawMessage) Phrase {
+	return func(raw json.RawMessage) Phrase {
 		var args struct {
 			Pattern string `json:"pattern"`
 			Path    string `json:"path"`
 		}
 		_ = json.Unmarshal(raw, &args)
 		if args.Pattern == "" {
-			return verb
+			return Phrase{Verb: Verb{"Search", "Searched"}}
 		}
-		pattern := titleLine(args.Pattern)
-		title := verb + " " + pattern
-		if quote {
-			title = verb + ` "` + pattern + `"`
-		}
+		object := `"` + titleLine(args.Pattern) + `"`
 		if args.Path != "" {
-			title += " in " + ws.shown(args.Path)
+			object += " in " + ws.shown(args.Path)
 		}
-		return title
+		return Phrase{Verb{"Search for", "Searched for"}, object}
 	}
 }

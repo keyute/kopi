@@ -2065,7 +2065,7 @@ func TestTickLaysOutOnlyWhileTheTranscriptIsLive(t *testing.T) {
 		shown := &m.view().lines[0]
 		m.Update(m.spinner.Tick())
 		assert.NotSame(t, shown, &m.view().lines[0])
-		assert.Contains(t, body(m), "  ↳ running 3s")
+		assert.Contains(t, body(m), "  ↳ 3s")
 
 		send(m, event.ToolEnd{CallID: "a", Name: "Bash", Summary: "ok"}, event.TurnEnd{})
 		require.False(t, m.view().tr.Live())

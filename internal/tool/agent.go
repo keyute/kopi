@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -96,16 +95,14 @@ func NewAgent(defs []subagent.Definition, agents Agents, waitOffered bool) Tool 
 			return Result{Text: fmt.Sprintf("Agent %s started.", id) + launchTail(waitOffered)}, nil
 		},
 		Display: Display{
-			// It runs before the arguments are validated, so it decodes leniently.
-			Title: func(raw json.RawMessage) string {
+			Phrase: func(raw json.RawMessage) Phrase {
 				var args agentArgs
 				_ = json.Unmarshal(raw, &args)
 				if args.SubagentType == "" || args.Description == "" {
-					return "Agent"
+					return Phrase{launchVerb, "agent"}
 				}
-				return args.SubagentType + " › " + args.Description
+				return Phrase{launchVerb, args.SubagentType + " › " + args.Description}
 			},
-			Summary: launchSummary,
 			Change: func(raw json.RawMessage) (string, []PreviewLine) {
 				var args agentArgs
 				_ = json.Unmarshal(raw, &args)
@@ -125,16 +122,7 @@ func launchTail(waitOffered bool) string {
 	return " Its end is reported to you."
 }
 
-// launchResult matches a launch's result with or without launchTail, which a
-// session saved before it existed lacks.
-var launchResult = regexp.MustCompile(`^(?:Agent|Workflow) t\d+ started\.`)
-
-func launchSummary(output string) string {
-	if launchResult.MatchString(output) {
-		return "launched"
-	}
-	return ""
-}
+var launchVerb = Verb{"Launch", "Launched"}
 
 // agentDescription lists the subagents in the order given.
 func agentDescription(defs []subagent.Definition) string {

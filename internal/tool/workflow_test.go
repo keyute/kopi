@@ -142,14 +142,9 @@ func TestWorkflowReturnsStartError(t *testing.T) {
 func TestWorkflowDisplay(t *testing.T) {
 	tool := NewWorkflow(nil, nil, 4, 16, false, true, false)
 
-	assert.Equal(t, "Workflow › audit", tool.Display.Title(json.RawMessage(`{"description":"audit","script":"s"}`)))
-	assert.Equal(t, "Workflow", tool.Display.Title(json.RawMessage(`{`)))
-	assert.Equal(t, "launched", tool.Display.Summary("Workflow t3 started. Its end is reported to you; TaskWait waits for it."))
-	assert.Equal(t, "launched", tool.Display.Summary("Workflow t3 started. Its end is reported to you."))
-	assert.Equal(t, "launched", tool.Display.Summary("Workflow t3 started. Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work."), "a session saved with an earlier result")
-	assert.Equal(t, "launched", tool.Display.Summary("Workflow t3 started."))
-	assert.Empty(t, tool.Display.Summary("too many"))
-	assert.Nil(t, tool.Display.Done)
+	assert.Equal(t, Phrase{Verb{"Launch", "Launched"}, "workflow › audit"}, tool.Display.Phrase(json.RawMessage(`{"description":"audit","script":"s"}`)))
+	assert.Equal(t, "Launch workflow", tool.Display.Phrase(json.RawMessage(`{`)).Title())
+	assert.Nil(t, tool.Display.Summary, "the row says it all")
 }
 
 func TestStructuredOutputRecordsLastCall(t *testing.T) {
@@ -197,7 +192,7 @@ func TestWorkflowDisplayOpensToTheScript(t *testing.T) {
 func TestStructuredOutputDisplay(t *testing.T) {
 	display := NewStructuredOutput(map[string]any{"type": "object"}, func(json.RawMessage) {}).Display
 
-	assert.Equal(t, "Returned result", display.Done(json.RawMessage(`{"a":1}`)))
+	assert.Equal(t, Phrase{Verb{"Return", "Returned"}, "result"}, display.Phrase(json.RawMessage(`{"a":1}`)))
 	assert.Nil(t, display.Summary)
 	assert.Equal(t, Action{Verb: "Returned", One: "result", Many: "results"}, display.Action)
 	assert.Nil(t, display.Body)

@@ -39,13 +39,13 @@ Print mode is the fullscreen interface with no one at the terminal and one promp
 
 ```json
 {"type":"init","kopi_version":"v0.6.0","session_id":"…","model":"anthropic/…","mode":"execute"}
-{"type":"tool","name":"Bash","title":"Bash task lint","status":"ok"}
+{"type":"tool","name":"Bash","title":"Run task lint","status":"ok"}
 {"type":"retry","attempt":1,"max":3,"reason":"overloaded"}
 {"type":"result","status":"completed","result":"Fixed 3 lint errors…","duration_ms":41200,"usage":{"input":1200,"output":340,"cache_read":9000,"cache_write":0},"cost_usd":0.18}
 ```
 
 - `init` comes first, `result` last. `result` is also written for a failed or interrupted run, with `status` `failed` or `interrupted` and an `error`; the exit status stays as above. A start that fails before the session opens writes no lines.
-- `tool` is written when a call ends. `status` is `ok`, `failed`, `denied` or `interrupted`. A line carries what the call's row in the transcript shows, never the full result: its `title`, which can include a command, a path or an MCP call's arguments, and for a call that did not succeed a one-line `summary` of why, which can be the tool's own error text. Mind who can read the log of a public CI run.
+- `tool` is written when a call ends. `status` is `ok`, `failed`, `denied` or `interrupted`. A line carries what the call's row in the transcript shows, never the full result: its `title`, in the form a [row](#transcript) has before it succeeds, which can include a command, a path or an MCP call's arguments, and for a call that did not succeed a one-line `summary` of why, which can be the tool's own error text. Mind who can read the log of a public CI run.
 - `retry` is written when the provider request is retried, and `error` for an error the run reports on the way.
 - `agent` is on a `tool`, `retry` or `error` line that comes from a subagent or workflow agent rather than the main session: a subagent's task id, as [`/tasks`](#commands) lists it, or a workflow agent's session id.
 - `usage` and `cost_usd` are the session's totals, as [`/usage`](#usage-1) shows them.
@@ -129,7 +129,7 @@ An approval, question or plan request that arrives while you have a draft waits:
 
 ## Transcript
 
-Each tool call is a row with a `↳` summary line. Several calls fold into a group (`Read 3 files, ran 2 commands`; a long title ends in `and N other calls`); click it or press Ctrl+O to list them. A row opens, by click or Ctrl+O, to the result as the model received it; `Edit` and `Write` rows open to the removed and added lines.
+Each tool call is a row that says what it does, `Run go test ./...`, and once it succeeds what it did, `Ran go test ./...`; a call that failed, was refused or did nothing keeps the first form. A `↳` line under it adds what the row does not say, if anything. Several calls fold into a group (`Read 3 files, ran 2 commands`; a long title ends in `and N other calls`); click it or press Ctrl+O to list them. A row opens, by click or Ctrl+O, to the result as the model received it; `Edit` and `Write` rows open to the removed and added lines.
 
 ```text
 • Ran go test ./...
@@ -140,7 +140,7 @@ Each tool call is a row with a `↳` summary line. Several calls fold into a gro
 
 A call that did not succeed says why on its `↳` line: `rejected` (you answered `No` in the [approval dialog](permissions.md#approval-dialog)), `denied` (a rule, the mode, the classifier or a run that cannot ask refused it), `interrupted` or `failed`.
 
-A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command that ran outside the [sandbox](sandbox.md#outside-the-sandbox) ends its row `· unsandboxed`.
+A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command outside the [sandbox](sandbox.md#outside-the-sandbox) is marked in its row, `Ran (unsandboxed) npm i`.
 
 A `sequenceDiagram` or `erDiagram` in a closed `mermaid` fence renders if it fits. Other diagram types, including flowcharts, show as code. Footnotes are not supported.
 

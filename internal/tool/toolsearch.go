@@ -79,8 +79,7 @@ func NewToolSearch(deferred func() []Tool, connecting func() []string, rank func
 			return Result{Text: loadedText(names, tools)}, nil
 		},
 		Display: Display{
-			Title: queryTitle("ToolSearch", false),
-			Done:  queryTitle("Searched tools", true),
+			Phrase: queryPhrase(Verb{"Search tools", "Searched tools"}),
 			Body: func(output string) string {
 				if !strings.HasPrefix(output, "Loaded ") {
 					return ""
@@ -153,21 +152,23 @@ func loadedText(names []string, deferred []Tool) string {
 	return out.String()
 }
 
-// queryTitle returns a Display.Title naming the call by its query, in quotes
-// after verb and "for" when quoted. It runs before the arguments are validated, so it
-// decodes leniently.
-func queryTitle(verb string, quoted bool) func(json.RawMessage) string {
-	return func(raw json.RawMessage) string {
-		var args struct {
-			Query string `json:"query"`
+// queryPhrase returns a Display.Phrase of a search, verb, "for" the call's
+// query in quotes.
+func queryPhrase(verb Verb) func(json.RawMessage) Phrase {
+	return func(raw json.RawMessage) Phrase {
+		query := queryArg(raw)
+		if query == "" {
+			return Phrase{Verb: verb}
 		}
-		_ = json.Unmarshal(raw, &args)
-		switch {
-		case args.Query == "":
-			return verb
-		case quoted:
-			return verb + ` for "` + titleLine(args.Query) + `"`
-		}
-		return titleLine(verb + " " + args.Query)
+		return Phrase{Verb{verb.Base + " for", verb.Past + " for"}, `"` + titleLine(query) + `"`}
 	}
+}
+
+// queryArg runs before the arguments are validated, so it decodes leniently.
+func queryArg(raw json.RawMessage) string {
+	var args struct {
+		Query string `json:"query"`
+	}
+	_ = json.Unmarshal(raw, &args)
+	return args.Query
 }

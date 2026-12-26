@@ -97,7 +97,7 @@ func TestWorkingRowSharesTheFrameWithToolCallsAndUserCommands(t *testing.T) {
 		require.NotEqual(t, first, next, "wall time is now on another frame")
 		send(m, event.ToolOutput{CallID: "a", Text: "tail"})
 		check(first, "2s", "running 2s · ctrl+b to background")
-		assert.Contains(t, screen(m), "  ↳ running 2s")
+		assert.Contains(t, screen(m), "  ↳ 2s")
 
 		tick(m)
 		check(next, "2s", "running 2s · ctrl+b to background")

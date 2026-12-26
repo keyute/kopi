@@ -48,8 +48,8 @@ func TestEditDescribesItself(t *testing.T) {
 	assert.Equal(t, []string{"file_path", "old_string", "new_string"}, tool.Parameters["required"])
 	assert.Equal(t, false, tool.Parameters["additionalProperties"])
 	assert.Equal(t, Action{Verb: "Changed", One: "file", Many: "files", Changes: true}, tool.Display.Action)
-	assert.Equal(t, "Edited a.txt", tool.Display.Done(json.RawMessage(`{"file_path":"a.txt","replace_all":true}`)))
-	assert.Equal(t, "Edit a.txt", tool.Display.Title(json.RawMessage(`{"file_path":"a.txt"}`)))
+	assert.Equal(t, "Edited a.txt", tool.Display.Outcome(json.RawMessage(`{"file_path":"a.txt","replace_all":true}`), "").Phrase.Done())
+	assert.Equal(t, "Edit a.txt", tool.Display.Phrase(json.RawMessage(`{"file_path":"a.txt"}`)).Title())
 	_, err := json.Marshal(tool.Parameters)
 	require.NoError(t, err)
 }
@@ -66,11 +66,12 @@ func TestEditDisplayTitle(t *testing.T) {
 		{"path omitted", `{"file_path":"a.txt"}`, "Edit a.txt"},
 		{"path false", `{"file_path":"a.txt","replace_all":false}`, "Edit a.txt"},
 		{"path true", `{"file_path":"a.txt","replace_all":true}`, "Edit a.txt (replace all)"},
+		{"path with leading space", `{"file_path":" a.go","replace_all":true}`, "Edit  a.go (replace all)"},
 		{"wrong type", `{"file_path":"a.txt","replace_all":"yes"}`, "Edit a.txt"},
 		{"invalid json", `{"file_path":`, "Edit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, tool.Display.Title(json.RawMessage(tc.args)))
+			assert.Equal(t, tc.want, tool.Display.Phrase(json.RawMessage(tc.args)).Title())
 		})
 	}
 }
@@ -248,13 +249,10 @@ func TestEditDisplayOutcome(t *testing.T) {
 	ws, plan, _ := newPlanWorkspace(t, t.TempDir())
 	d := NewEdit(ws).Display
 
-	done, action := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
-	assert.Empty(t, done)
-	assert.Equal(t, Action{Verb: "Edited", One: "the plan", Changes: true}, action)
-	_, action = d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "")
-	assert.Equal(t, Action{}, action)
-	_, action = d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "")
-	assert.Equal(t, Action{}, action)
+	got := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
+	assert.Equal(t, Action{Verb: "Edited", One: "the plan", Changes: true}, got.Action)
+	assert.Equal(t, Action{}, d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "").Action)
+	assert.Equal(t, Action{}, d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "").Action)
 
 	assert.Equal(t, "a.go", d.Subject(json.RawMessage(`{"file_path":"a.go","old_string":"x","new_string":"y"}`), ""))
 }

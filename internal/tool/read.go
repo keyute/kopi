@@ -101,7 +101,7 @@ func NewRead(ws *Workspace) Tool {
 			return read(ctx, f, args)
 		},
 		Display: Display{
-			Title:   readTitle(ws),
+			Phrase:  readPhrase(ws),
 			Summary: readSummary,
 			Body:    readBody,
 			Action:  readAction,
@@ -110,24 +110,25 @@ func NewRead(ws *Workspace) Tool {
 	}
 }
 
-// readTitle runs before the arguments are validated, so it decodes leniently.
-func readTitle(ws *Workspace) func(json.RawMessage) string {
-	return func(raw json.RawMessage) string {
+// readPhrase runs before the arguments are validated, so it decodes leniently.
+func readPhrase(ws *Workspace) func(json.RawMessage) Phrase {
+	return func(raw json.RawMessage) Phrase {
+		verb := Verb{"Read", "Read"}
 		var args readArgs
 		_ = json.Unmarshal(raw, &args)
 		if args.FilePath == "" {
-			return "Read"
+			return Phrase{Verb: verb}
 		}
-		title := "Read " + ws.shown(args.FilePath)
+		object := ws.shown(args.FilePath)
 		switch {
 		case args.Offset != nil && args.Limit != nil:
-			title += fmt.Sprintf(":%d-%d", *args.Offset, *args.Offset+*args.Limit-1)
+			object += fmt.Sprintf(":%d-%d", *args.Offset, *args.Offset+*args.Limit-1)
 		case args.Offset != nil:
-			title += fmt.Sprintf(":%d-", *args.Offset)
+			object += fmt.Sprintf(":%d-", *args.Offset)
 		case args.Limit != nil:
-			title += fmt.Sprintf(":1-%d", *args.Limit)
+			object += fmt.Sprintf(":1-%d", *args.Limit)
 		}
-		return title
+		return Phrase{verb, object}
 	}
 }
 

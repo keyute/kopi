@@ -189,19 +189,21 @@ func TestBashWithoutAPlanSandboxRunsAPlanCallInTheExecShell(t *testing.T) {
 func TestBashDisplayTitle(t *testing.T) {
 	tool, _ := newBashTool(t)
 
-	assert.Equal(t, "Bash go test ./...", tool.Display.Title(json.RawMessage(`{"command":"go test ./..."}`)))
-	assert.Equal(t, "Bash ls", tool.Display.Title(json.RawMessage(`{"command":"ls\n"}`)))
-	assert.Equal(t, "Bash cd a …", tool.Display.Title(json.RawMessage(`{"command":"cd a\nls"}`)))
-	assert.Equal(t, "Bash", tool.Display.Title(json.RawMessage(`{"command":`)))
+	assert.Equal(t, "Run go test ./...", tool.Display.Phrase(json.RawMessage(`{"command":"go test ./..."}`)).Title())
+	assert.Equal(t, "Run ls", tool.Display.Phrase(json.RawMessage(`{"command":"ls\n"}`)).Title())
+	assert.Equal(t, "Run cd a …", tool.Display.Phrase(json.RawMessage(`{"command":"cd a\nls"}`)).Title())
+	assert.Equal(t, "Run command", tool.Display.Phrase(json.RawMessage(`{"command":`)).Title())
+	assert.Equal(t, "Bash go test ./...", tool.Display.Approval(json.RawMessage(`{"command":"go test ./..."}`)))
+	assert.Equal(t, "Bash", tool.Display.Approval(json.RawMessage(`{"command":`)))
 
 	exact, err := json.Marshal(map[string]string{"command": strings.Repeat("é", maxBashTitleRunes)})
 	require.NoError(t, err)
-	assert.Equal(t, "Bash "+strings.Repeat("é", maxBashTitleRunes), tool.Display.Title(exact))
+	assert.Equal(t, "Run "+strings.Repeat("é", maxBashTitleRunes), tool.Display.Phrase(exact).Title())
 
 	long, err := json.Marshal(map[string]string{"command": strings.Repeat("a", maxBashTitleRunes-1) + "日本語"})
 	require.NoError(t, err)
-	title := tool.Display.Title(long)
-	assert.Equal(t, "Bash "+strings.Repeat("a", maxBashTitleRunes-1)+"日 …", title)
+	title := tool.Display.Phrase(long).Title()
+	assert.Equal(t, "Run "+strings.Repeat("a", maxBashTitleRunes-1)+"日 …", title)
 	assert.True(t, utf8.ValidString(title))
 }
 
@@ -212,8 +214,8 @@ func TestBashDisplaySummary(t *testing.T) {
 	assert.Equal(t, "1 line", tool.Display.Summary("hi\n"))
 	assert.Equal(t, "3 lines", tool.Display.Summary("a\nb\nc"))
 	assert.Empty(t, tool.Display.Summary("Background task t1 started."))
-	assert.Empty(t, tool.Display.Summary("Background task t1: the user moved this command to the background, where it keeps running."))
-	assert.Equal(t, "after 2m", tool.Display.Summary("Background task t1: this command did not finish within its 2m0s timeout and keeps running in the background."))
+	assert.Equal(t, "moved to background", tool.Display.Summary("Background task t1: the user moved this command to the background, where it keeps running."))
+	assert.Equal(t, "moved to background after 2m", tool.Display.Summary("Background task t1: this command did not finish within its 2m0s timeout and keeps running in the background."))
 	assert.Equal(t, "1 line", tool.Display.Summary("Background task t1x"))
 }
 
@@ -226,17 +228,17 @@ func TestBashDisplayBackgroundNotifications(t *testing.T) {
 		{"started", "Background task t1 started" + BackgroundTail("/outputs/s1/a.txt", true), ""},
 		{"started without a file", "Background task t1 started" + BackgroundTail("", true), ""},
 		{"started where no end wakes", "Background task t1 started" + BackgroundTail("/outputs/s1/a.txt", false), ""},
-		{"timeout moved where no end wakes", "Background task t2: this command did not finish within its 10s timeout and keeps running in the background" + BackgroundTail("/outputs/s1/a.txt", false), "after 10s"},
-		{"user moved", "Background task t12: the user moved this command to the background, where it keeps running" + BackgroundTail("/outputs/s1/a.txt", true), ""},
-		{"timeout moved", "Background task t123: this command did not finish within its 1s timeout and keeps running in the background" + BackgroundTail("/outputs/s1/a.txt", true), "after 1s"},
-		{"timeout moved without a file", "Background task t123: this command did not finish within its 1m30s timeout and keeps running in the background" + BackgroundTail("", true), "after 1m 30s"},
-		{"millisecond timeout", "Background task t1: this command did not finish within its 1ms timeout and keeps running in the background" + BackgroundTail("", true), "after 1ms"},
-		{"fractional timeout", "Background task t1: this command did not finish within its 1.001s timeout and keeps running in the background" + BackgroundTail("", true), "after 1.001s"},
+		{"timeout moved where no end wakes", "Background task t2: this command did not finish within its 10s timeout and keeps running in the background" + BackgroundTail("/outputs/s1/a.txt", false), "moved to background after 10s"},
+		{"user moved", "Background task t12: the user moved this command to the background, where it keeps running" + BackgroundTail("/outputs/s1/a.txt", true), "moved to background"},
+		{"timeout moved", "Background task t123: this command did not finish within its 1s timeout and keeps running in the background" + BackgroundTail("/outputs/s1/a.txt", true), "moved to background after 1s"},
+		{"timeout moved without a file", "Background task t123: this command did not finish within its 1m30s timeout and keeps running in the background" + BackgroundTail("", true), "moved to background after 1m 30s"},
+		{"millisecond timeout", "Background task t1: this command did not finish within its 1ms timeout and keeps running in the background" + BackgroundTail("", true), "moved to background after 1ms"},
+		{"fractional timeout", "Background task t1: this command did not finish within its 1.001s timeout and keeps running in the background" + BackgroundTail("", true), "moved to background after 1.001s"},
 		{"started, saved before the read hint", "Background task t1 started, writing its output to /outputs/s1/a.txt.", ""},
-		{"timeout moved, saved before the read hint", "Background task t2: this command did not finish within its 10s timeout and keeps running in the background, writing its output to /outputs/s1/a.txt.", "after 10s"},
+		{"timeout moved, saved before the read hint", "Background task t2: this command did not finish within its 10s timeout and keeps running in the background, writing its output to /outputs/s1/a.txt.", "moved to background after 10s"},
 		{"started, saved before the tail", "Background task t1 started.", ""},
-		{"user moved, saved before the tail", "Background task t12: the user moved this command to the background, where it keeps running.", ""},
-		{"timeout moved, saved before the tail", "Background task t123: this command did not finish within its 2m0s timeout and keeps running in the background.", "after 2m"},
+		{"user moved, saved before the tail", "Background task t12: the user moved this command to the background, where it keeps running.", "moved to background"},
+		{"timeout moved, saved before the tail", "Background task t123: this command did not finish within its 2m0s timeout and keeps running in the background.", "moved to background after 2m"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.summary, tool.Display.Summary(tc.output))
@@ -275,11 +277,13 @@ func TestBashDisplayPreservesBackgroundLookalikes(t *testing.T) {
 
 func TestBashDisplayDone(t *testing.T) {
 	tool, _ := newBashTool(t)
+	done := func(args string) string { return tool.Display.Phrase(json.RawMessage(args)).Done() }
 
-	assert.Equal(t, "Ran go test", tool.Display.Done(json.RawMessage(`{"command":"go test"}`)))
-	assert.Equal(t, "Ran cd a …", tool.Display.Done(json.RawMessage(`{"command":"cd a\nls"}`)))
-	assert.Equal(t, "Started sleep 5 in background", tool.Display.Done(json.RawMessage(`{"command":"sleep 5","run_in_background":true}`)))
-	assert.Equal(t, "Ran git config -l", tool.Display.Done(json.RawMessage(`{"command":"git config -l","unsandboxed":true}`)))
+	assert.Equal(t, "Ran go test", done(`{"command":"go test"}`))
+	assert.Equal(t, "Ran cd a …", done(`{"command":"cd a\nls"}`))
+	assert.Equal(t, "Started sleep 5", done(`{"command":"sleep 5","run_in_background":true}`))
+	assert.Equal(t, "Start sleep 5", tool.Display.Phrase(json.RawMessage(`{"command":"sleep 5","run_in_background":true}`)).Title())
+	assert.Equal(t, "Ran git config -l", done(`{"command":"git config -l","unsandboxed":true}`))
 }
 
 func TestBashDisplayOutcome(t *testing.T) {
@@ -288,25 +292,24 @@ func TestBashDisplayOutcome(t *testing.T) {
 	moved := "Background task t1: the user moved this command to the background, where it keeps running" + BackgroundTail("/outputs/s1/a.txt", true)
 	timeout := "Background task t1: this command did not finish within its 2m0s timeout and keeps running in the background" + BackgroundTail("/outputs/s1/a.txt", true)
 
-	done, action := tool.Display.Outcome(json.RawMessage(`{"command":"sleep 5","run_in_background":true}`), "Background task t1 started"+BackgroundTail("/outputs/s1/a.txt", true))
-	assert.Empty(t, done)
-	assert.Equal(t, started, action)
+	got := tool.Display.Outcome(json.RawMessage(`{"command":"sleep 5","run_in_background":true}`), "Background task t1 started"+BackgroundTail("/outputs/s1/a.txt", true))
+	assert.Equal(t, "Started sleep 5", got.Phrase.Done())
+	assert.Equal(t, started, got.Action)
 
 	for _, out := range []string{moved, timeout} {
-		done, action = tool.Display.Outcome(json.RawMessage(`{"command":"sleep 5\nls"}`), out)
-		assert.Equal(t, "Moved sleep 5 … to background", done)
-		assert.Equal(t, started, action)
+		got = tool.Display.Outcome(json.RawMessage(`{"command":"sleep 5\nls"}`), out)
+		assert.Equal(t, "Started sleep 5 …", got.Phrase.Done())
+		assert.Equal(t, started, got.Action)
+		assert.False(t, got.Nothing)
 	}
 
 	sandboxed := NewBash(NewShell(t.TempDir(), &sandbox.Sandbox{}), NewShell(t.TempDir(), nil), NewTasks(), true, true)
-	done, _ = sandboxed.Display.Outcome(json.RawMessage(`{"command":"sleep 5","unsandboxed":true}`), moved)
-	assert.Equal(t, "Moved sleep 5 to background · unsandboxed", done)
-	done, _ = tool.Display.Outcome(json.RawMessage(`{"command":"sleep 5","unsandboxed":true}`), moved)
-	assert.Equal(t, "Moved sleep 5 to background", done)
+	got = sandboxed.Display.Outcome(json.RawMessage(`{"command":"sleep 5","unsandboxed":true}`), moved)
+	assert.Equal(t, "Started (unsandboxed) sleep 5", got.Phrase.Done())
+	got = tool.Display.Outcome(json.RawMessage(`{"command":"sleep 5","unsandboxed":true}`), moved)
+	assert.Equal(t, "Started sleep 5", got.Phrase.Done())
 
-	done, action = tool.Display.Outcome(json.RawMessage(`{"command":"ls"}`), "a\n")
-	assert.Empty(t, done)
-	assert.Equal(t, Action{}, action)
+	assert.Equal(t, Outcome{}, tool.Display.Outcome(json.RawMessage(`{"command":"ls"}`), "a\n"))
 }
 
 func TestBashDisplayBody(t *testing.T) {
@@ -517,15 +520,23 @@ func TestBashDisplayTitleMarksUnsandboxedOnlyWhenOffered(t *testing.T) {
 	offered := NewBash(NewShell(dir, &sandbox.Sandbox{}), NewShell(dir, &sandbox.Sandbox{}), NewTasks(), true, true)
 	notOffered := NewBash(NewShell(dir, &sandbox.Sandbox{}), NewShell(dir, &sandbox.Sandbox{}), NewTasks(), false, true)
 
-	assert.Equal(t, "Bash (unsandboxed) git config -l", offered.Display.Title(json.RawMessage(`{"command":"git config -l","unsandboxed":true}`)))
-	assert.Equal(t, "Bash (unsandboxed) cd a …", offered.Display.Title(json.RawMessage(`{"command":"cd a\nls","unsandboxed":true}`)))
-	assert.Equal(t, "Bash (unsandboxed)", offered.Display.Title(json.RawMessage(`{"unsandboxed":true}`)))
-	assert.Equal(t, "Bash git config -l", offered.Display.Title(json.RawMessage(`{"command":"git config -l","unsandboxed":false}`)))
-	assert.Equal(t, "Bash git config -l", notOffered.Display.Title(json.RawMessage(`{"command":"git config -l","unsandboxed":true}`)))
-	assert.Equal(t, "Ran git config -l · unsandboxed", offered.Display.Done(json.RawMessage(`{"command":"git config -l","unsandboxed":true}`)))
-	assert.Equal(t, "Started make in background · unsandboxed", offered.Display.Done(json.RawMessage(`{"command":"make","run_in_background":true,"unsandboxed":true}`)))
-	assert.Equal(t, "Ran git config -l", offered.Display.Done(json.RawMessage(`{"command":"git config -l"}`)))
-	assert.Equal(t, "Ran git config -l", notOffered.Display.Done(json.RawMessage(`{"command":"git config -l","unsandboxed":true}`)))
+	for _, tc := range []struct {
+		tool                  Tool
+		args, approval, title string
+		done                  string
+	}{
+		{offered, `{"command":"git config -l","unsandboxed":true}`, "Bash (unsandboxed) git config -l", "Run (unsandboxed) git config -l", "Ran (unsandboxed) git config -l"},
+		{offered, `{"command":"cd a\nls","unsandboxed":true}`, "Bash (unsandboxed) cd a …", "Run (unsandboxed) cd a …", "Ran (unsandboxed) cd a …"},
+		{offered, `{"unsandboxed":true}`, "Bash (unsandboxed)", "Run (unsandboxed) command", "Ran (unsandboxed) command"},
+		{offered, `{"command":"make","run_in_background":true,"unsandboxed":true}`, "Bash (unsandboxed) make", "Start (unsandboxed) make", "Started (unsandboxed) make"},
+		{offered, `{"command":"git config -l","unsandboxed":false}`, "Bash git config -l", "Run git config -l", "Ran git config -l"},
+		{notOffered, `{"command":"git config -l","unsandboxed":true}`, "Bash git config -l", "Run git config -l", "Ran git config -l"},
+	} {
+		phrase := tc.tool.Display.Phrase(json.RawMessage(tc.args))
+		assert.Equal(t, tc.approval, tc.tool.Display.Approval(json.RawMessage(tc.args)), tc.args)
+		assert.Equal(t, tc.title, phrase.Title(), tc.args)
+		assert.Equal(t, tc.done, phrase.Done(), tc.args)
+	}
 }
 
 func TestBashFailureOfRealCommands(t *testing.T) {
@@ -578,5 +589,5 @@ func TestBashDisplayCommand(t *testing.T) {
 	assert.Equal(t, wide, command(wide+"\n"))
 	assert.Empty(t, command(strings.Repeat("x", maxBashTitleRunes)))
 	assert.Empty(t, tool.Display.Command(json.RawMessage(`{"command":`)))
-	assert.Equal(t, "Bash ls", tool.Display.Title(json.RawMessage(`{"command":"ls\n\n"}`)))
+	assert.Equal(t, "Run ls", tool.Display.Phrase(json.RawMessage(`{"command":"ls\n\n"}`)).Title())
 }

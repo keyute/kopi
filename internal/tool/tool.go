@@ -77,14 +77,49 @@ func Specs(tools []Tool) map[string]policy.ToolSpec {
 	return specs
 }
 
+// Verb is a tool's one verb: "Run", "Ran".
+type Verb struct{ Base, Past string }
+
+// Phrase is what a call does: a verb and what it acts on, "go test". Object is
+// "" when the verb says it all.
+type Phrase struct {
+	Verb   Verb
+	Object string
+}
+
+// Title names a call that has not succeeded: "Run go test".
+func (p Phrase) Title() string { return phraseText(p.Verb.Base, p.Object) }
+
+// Done names a call that succeeded: "Ran go test".
+func (p Phrase) Done() string { return phraseText(p.Verb.Past, p.Object) }
+
+func phraseText(verb, object string) string {
+	if object == "" {
+		return verb
+	}
+	return verb + " " + object
+}
+
+// Outcome is how a successful call reads when that depends on its arguments or
+// its result; a zero Phrase or Action keeps the tool's own.
+type Outcome struct {
+	Phrase Phrase
+	Action Action
+	// Nothing reports that the call did nothing: its row keeps the base form
+	// and a group says that it was tried.
+	Nothing bool
+}
+
 // Display is how a call reads in a transcript.
 type Display struct {
-	// Title names one call: "Read cmd/root.go".
-	Title func(args json.RawMessage) string
-	// Done is the title of a call that succeeded: "Wrote a.go"; nil reads
-	// as Title.
-	Done func(args json.RawMessage) string
-	// Summary is the line under a successfully finished call: "212 lines".
+	// Phrase is what one call does; nil reads "Call <label>". It runs before
+	// the arguments are validated, so it decodes leniently.
+	Phrase func(args json.RawMessage) Phrase
+	// Approval is the title of the approval prompt of a tool with a Preview,
+	// which names the tool as permission rules do; nil is Phrase's base form.
+	Approval func(args json.RawMessage) string
+	// Summary is the line under a successfully finished call: "212 lines". It
+	// holds only what the row does not say, "" when there is nothing.
 	Summary func(output string) string
 	// Body is what an opened row shows of a successful result; nil is the
 	// output, "" means the row does not open. Its text starts at column 0: the
@@ -100,7 +135,7 @@ type Display struct {
 	// Failure is the line under a call that ran and failed and the body an
 	// opened row shows.
 	Failure func(output string) (summary, body string)
-	// Command is the command a call runs when Title does not show all of it,
+	// Command is the command a call runs when the row does not show all of it,
 	// "" when it does.
 	Command func(args json.RawMessage) string
 	// Solo reports that the row records a human decision: it never joins a group.
@@ -112,10 +147,9 @@ type Display struct {
 	// clause names no number of things: "Edited the plan", or, for calls with no
 	// Subject, "Searched the web 3 times".
 	Action Action
-	// Outcome is the done title and the group action of a successful call when
-	// either depends on the call's arguments or its result; a zero value keeps
-	// Done or Action.
-	Outcome func(args json.RawMessage, output string) (done string, action Action)
+	// Outcome is how a successful call reads when that depends on its
+	// arguments or its result.
+	Outcome func(args json.RawMessage, output string) Outcome
 	// Subject is what a successful call acted on, when a group counts that
 	// thing once however many calls of one Action touched it: a file's path, a
 	// task's id. nil or "" counts the call itself.

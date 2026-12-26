@@ -133,19 +133,7 @@ func NewAskUserQuestion(ask Ask) Tool {
 			return Result{Text: formatAnswers(args.Questions, answers)}, nil
 		},
 		Display: Display{
-			Title: func(json.RawMessage) string { return "AskUserQuestion" },
-			// It runs before the arguments are validated, so it decodes leniently.
-			Done: func(raw json.RawMessage) string {
-				var args askUserQuestionArgs
-				if json.Unmarshal(raw, &args) != nil || len(args.Questions) == 0 {
-					return "Asked"
-				}
-				headers := make([]string, len(args.Questions))
-				for i, q := range args.Questions {
-					headers[i] = q.Header
-				}
-				return titleLine("Asked about " + strings.Join(headers, ", "))
-			},
+			Phrase: askPhrase,
 			Summary: func(output string) string {
 				if output == questionsDismissed {
 					return "dismissed"
@@ -165,6 +153,22 @@ func NewAskUserQuestion(ask Ask) Tool {
 			Body:    func(string) string { return "" },
 		},
 	}
+}
+
+// askPhrase runs before the arguments are validated, so it decodes leniently.
+func askPhrase(raw json.RawMessage) Phrase {
+	var args askUserQuestionArgs
+	_ = json.Unmarshal(raw, &args)
+	var headers []string
+	for _, q := range args.Questions {
+		if q.Header != "" {
+			headers = append(headers, q.Header)
+		}
+	}
+	if len(headers) == 0 {
+		return Phrase{Verb: Verb{"Ask", "Asked"}}
+	}
+	return Phrase{Verb{"Ask about", "Asked about"}, titleLine(strings.Join(headers, ", "))}
 }
 
 func checkQuestions(qs []Question) error {

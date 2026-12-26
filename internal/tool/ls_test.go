@@ -176,11 +176,12 @@ func TestLSDisplay(t *testing.T) {
 	}
 
 	assert.Equal(t, Action{Verb: "Listed", One: "directory", Many: "directories"}, tool.Display.Action)
-	assert.Equal(t, "LS internal", tool.Display.Title(json.RawMessage(`{"path":"internal"}`)))
-	assert.Equal(t, "LS", tool.Display.Title(json.RawMessage(`{}`)))
-	assert.Equal(t, "LS", tool.Display.Title(json.RawMessage(`{"path":`)))
-	assert.Equal(t, "Listed internal", tool.Display.Done(json.RawMessage(`{"path":"internal"}`)))
-	assert.Equal(t, "Listed .", tool.Display.Done(json.RawMessage(`{}`)))
+	phrase := func(args string) Phrase { return tool.Display.Phrase(json.RawMessage(args)) }
+	assert.Equal(t, "List internal", phrase(`{"path":"internal"}`).Title())
+	assert.Equal(t, "List .", phrase(`{}`).Title())
+	assert.Equal(t, "List .", phrase(`{"path":`).Title())
+	assert.Equal(t, "Listed internal", phrase(`{"path":"internal"}`).Done())
+	assert.Equal(t, "Listed .", phrase(`{}`).Done())
 	assert.Empty(t, tool.Display.Body(emptyDirNotice))
 	assert.Equal(t, "a.txt", tool.Display.Body("a.txt"))
 	for _, tc := range []struct {

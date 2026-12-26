@@ -156,12 +156,13 @@ func TestMCPDisplay(t *testing.T) {
 		{"cut", `{"s":"` + strings.Repeat("x", 100) + `"}`, "gh/get_issue s: " + strings.Repeat("x", 80-len("gh/get_issue s: ")) + " …"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, d.Title(json.RawMessage(tc.args)))
+			assert.Equal(t, tc.want, d.Phrase(json.RawMessage(tc.args)).Object)
 		})
 	}
-	assert.Equal(t, "a_b/t", NewMCP(MCPTool{Server: "a\nb", Tool: "t"}, noCall).Display.Title(json.RawMessage(`{}`)))
-	assert.Equal(t, "Called gh/get_issue n: 1", d.Done(json.RawMessage(`{ "n": 1 }`)))
-	assert.Equal(t, "Called gh/get_issue", d.Done(json.RawMessage(`{}`)))
+	assert.Equal(t, "a_b/t", NewMCP(MCPTool{Server: "a\nb", Tool: "t"}, noCall).Display.Phrase(json.RawMessage(`{}`)).Object)
+	assert.Equal(t, "Call gh/get_issue n: 1", d.Phrase(json.RawMessage(`{ "n": 1 }`)).Title())
+	assert.Equal(t, "Called gh/get_issue n: 1", d.Phrase(json.RawMessage(`{ "n": 1 }`)).Done())
+	assert.Equal(t, "Called gh/get_issue", d.Phrase(json.RawMessage(`{}`)).Done())
 	assert.Empty(t, d.Body(noOutputNotice))
 	assert.Equal(t, "x", d.Body("x"))
 
@@ -178,8 +179,8 @@ func TestMCPDisplayNeedsOnlyTheName(t *testing.T) {
 		stored := MCPDisplay(live.Name)
 
 		assert.Equal(t, tc.want, live.Label)
-		assert.Equal(t, tc.want+" n: 1", stored.Title(json.RawMessage(`{"n":1}`)))
-		assert.Equal(t, live.Display.Title(json.RawMessage(`{"n":1}`)), stored.Title(json.RawMessage(`{"n":1}`)))
+		assert.Equal(t, tc.want+" n: 1", stored.Phrase(json.RawMessage(`{"n":1}`)).Object)
+		assert.Equal(t, live.Display.Phrase(json.RawMessage(`{"n":1}`)), stored.Phrase(json.RawMessage(`{"n":1}`)))
 		assert.Equal(t, live.Display.Action, stored.Action)
 	}
 }

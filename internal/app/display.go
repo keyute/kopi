@@ -13,7 +13,10 @@ import (
 	"github.com/keyute/kopi/internal/tool"
 )
 
-var fallbackAction = tool.Action{Verb: "Ran", One: "tool", Many: "tools"}
+var (
+	fallbackVerb   = tool.Verb{Base: "Call", Past: "Called"}
+	fallbackAction = tool.Action{Verb: "Called", One: "tool", Many: "tools"}
+)
 
 // display fills the transcript fields of tool events from each tool's Display.
 type display struct {
@@ -47,14 +50,9 @@ func (d *display) apply(ev event.Event) event.Event {
 	case event.ToolStart:
 		t := d.tool(e.Name)
 		args := json.RawMessage(e.Args)
-		e.Title = d.title(e.Name, args)
-		if t.Display.Done != nil {
-			e.Done = t.Display.Done(args)
-		}
-		e.Action = t.Display.Action
-		if e.Action == (tool.Action{}) {
-			e.Action = fallbackAction
-		}
+		phrase := d.phrase(e.Name, args)
+		e.Title, e.Done = phrase.Title(), phrase.Done()
+		e.Action = d.action(e.Name)
 		if t.Display.Change != nil {
 			e.Change, e.Preview = t.Display.Change(args)
 		}
@@ -91,7 +89,7 @@ func (d *display) apply(ev event.Event) event.Event {
 			e.Kind = event.EndRejected
 		}
 		if display.Outcome != nil {
-			e.Done, e.Action = display.Outcome(json.RawMessage(e.Args), e.Output)
+			e.Done, e.Action = d.outcome(e.Name, json.RawMessage(e.Args), e.Output)
 		}
 		if display.Subject != nil {
 			e.Subject = display.Subject(json.RawMessage(e.Args), e.Output)
@@ -130,22 +128,45 @@ func (d *display) failure(name, text string) (event.EndKind, string, string) {
 	return event.EndRan, "failed", text
 }
 
-func (d *display) title(name string, args json.RawMessage) string {
+// phrase is what a call does; a tool that does not say is called by its label.
+func (d *display) phrase(name string, args json.RawMessage) tool.Phrase {
 	t := d.tool(name)
-	switch {
-	case t.Display.Title != nil:
-		return t.Display.Title(args)
-	case t.Label != "":
-		return t.Label
+	if t.Display.Phrase != nil {
+		return t.Display.Phrase(args)
 	}
-	return name
+	return tool.Phrase{Verb: fallbackVerb, Object: cmp.Or(t.Label, name)}
+}
+
+func (d *display) action(name string) tool.Action {
+	return cmp.Or(d.tool(name).Display.Action, fallbackAction)
+}
+
+// outcome is the done title and group action the tool's Outcome gives a
+// successful call, each zero where the start's holds.
+func (d *display) outcome(name string, args json.RawMessage, output string) (string, tool.Action) {
+	o := d.tool(name).Display.Outcome(args, output)
+	phrase := o.Phrase
+	if o.Nothing {
+		phrase = cmp.Or(phrase, d.phrase(name, args))
+		action := cmp.Or(o.Action, d.action(name))
+		action.Verb = "Tried to " + strings.ToLower(phrase.Verb.Base)
+		return phrase.Title(), action
+	}
+	if phrase == (tool.Phrase{}) {
+		return "", o.Action
+	}
+	return phrase.Done(), o.Action
 }
 
 func (d *display) approval(r policy.Request) event.ApprovalRequested {
 	ev := event.ApprovalRequested{CallID: r.CallID, Rule: r.Rule, Review: r.Review, Edits: r.Edits}
 	t := d.tool(r.Tool)
 	if t.Display.Preview != nil {
-		ev.Title = d.title(r.Tool, r.Args)
+		if t.Display.Approval != nil {
+			ev.Title = t.Display.Approval(r.Args)
+		} else {
+			ev.Title = d.phrase(r.Tool, r.Args).Title()
+		}
 		ev.Preview = t.Display.Preview(r.Args)
 		return ev
 	}

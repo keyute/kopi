@@ -144,15 +144,10 @@ func TestAgentReturnsLaunchError(t *testing.T) {
 func TestAgentDisplay(t *testing.T) {
 	tool := NewAgent(testDefs, nil, true)
 
-	assert.Equal(t, "explore › look", tool.Display.Title(json.RawMessage(`{"description":"look","prompt":"p","subagent_type":"explore"}`)))
-	assert.Equal(t, "Agent", tool.Display.Title(json.RawMessage(`{`)))
-	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started. Its end is reported to you; TaskWait waits for it."))
-	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started. Its end is reported to you."))
-	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started. Completion is reported automatically and resumes you if needed. Unless you have independent work, end your turn immediately. Do not wait by thinking, polling, sleeping or duplicating work."), "a session saved with an earlier result")
-	assert.Equal(t, "launched", tool.Display.Summary("Agent t3 started."), "a session saved before the result said how the end arrives")
+	assert.Equal(t, Phrase{Verb{"Launch", "Launched"}, "explore › look"}, tool.Display.Phrase(json.RawMessage(`{"description":"look","prompt":"p","subagent_type":"explore"}`)))
+	assert.Equal(t, "Launch agent", tool.Display.Phrase(json.RawMessage(`{`)).Title())
+	assert.Nil(t, tool.Display.Summary, "the row says it all")
 	_, lines := tool.Display.Change(json.RawMessage(`{"description":"look","prompt":"a\nb","subagent_type":"explore"}`))
 	assert.Equal(t, []PreviewLine{{Kind: Context, Text: "a"}, {Kind: Context, Text: "b"}}, lines)
 	assert.Nil(t, tool.Display.Body)
-	assert.Nil(t, tool.Display.Done)
-	assert.Empty(t, tool.Display.Summary("failed to start"))
 }

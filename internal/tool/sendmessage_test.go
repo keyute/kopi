@@ -86,13 +86,13 @@ func TestSendMessageReturnsMessageError(t *testing.T) {
 func TestSendMessageDisplay(t *testing.T) {
 	tool := NewSendMessage(nil)
 
-	assert.Equal(t, "SendMessage t3", tool.Display.Title(json.RawMessage(`{"to":"t3","message":"hi"}`)))
-	assert.Equal(t, "SendMessage", tool.Display.Title(json.RawMessage(`{}`)))
-	assert.Equal(t, "Messaged t3", tool.Display.Done(json.RawMessage(`{"to":"t3","message":"hi"}`)))
+	assert.Equal(t, "Message t3", tool.Display.Phrase(json.RawMessage(`{"to":"t3","message":"hi"}`)).Title())
+	assert.Equal(t, "Message agent", tool.Display.Phrase(json.RawMessage(`{}`)).Title())
+	assert.Equal(t, "Messaged t3", tool.Display.Phrase(json.RawMessage(`{"to":"t3","message":"hi"}`)).Done())
 	assert.Nil(t, tool.Display.Body)
 	assert.Equal(t, "queued", tool.Display.Summary("Message queued for t3. [named task]\nAgent: explore › look"))
 	assert.Equal(t, "continued", tool.Display.Summary("Agent t3 continued. [named task]\nAgent: explore › look"))
-	assert.Equal(t, "ended", tool.Display.Summary("Agent t3 has ended; this message was not delivered. Its report follows. [named task]\nAgent: explore › look"))
+	assert.Equal(t, "agent ended", tool.Display.Summary("Agent t3 has ended; this message was not delivered. Its report follows. [named task]\nAgent: explore › look"))
 	assert.Equal(t, "queued", tool.Display.Summary("Message queued for t3."))
 	assert.Equal(t, "continued", tool.Display.Summary("Agent t3 continued."))
 
@@ -104,24 +104,20 @@ func TestSendMessageOutcome(t *testing.T) {
 	tool := NewSendMessage(nil)
 	args := json.RawMessage(`{"to":"t3","message":"hi"}`)
 
-	done, action := tool.Display.Outcome(args, "Agent t3 continued. [named task]\nAgent: explore › look")
-	assert.Equal(t, "Messaged explore › look", done)
-	assert.Equal(t, Action{Verb: "Messaged", One: "agent", Many: "agents"}, action)
+	got := tool.Display.Outcome(args, "Agent t3 continued. [named task]\nAgent: explore › look")
+	assert.Equal(t, "Messaged explore › look", got.Phrase.Done())
+	assert.Equal(t, Action{Verb: "Messaged", One: "agent", Many: "agents"}, got.Action)
+	assert.False(t, got.Nothing)
 	assert.Equal(t, "t3", tool.Display.Subject(args, "Agent t3 continued. [named task]\nAgent: explore › look"))
 
 	ended := "Agent t3 has ended; this message was not delivered. Its report follows. [named task]\nAgent: explore › look"
-	done, action = tool.Display.Outcome(args, ended)
-	assert.Equal(t, "SendMessage explore › look", done, "nothing was delivered, so the row keeps the call's name")
-	assert.Equal(t, Action{Verb: "Tried to message", One: "agent", Many: "agents"}, action)
+	got = tool.Display.Outcome(args, ended)
+	assert.Equal(t, "Message explore › look", got.Phrase.Title())
+	assert.True(t, got.Nothing, "nothing was delivered")
 	assert.Equal(t, "t3", tool.Display.Subject(args, ended))
 
-	done, action = tool.Display.Outcome(args, "Agent t3 has ended; this message was not delivered. Its report follows.")
-	assert.Empty(t, done)
-	assert.Equal(t, Action{}, action)
-
-	done, action = tool.Display.Outcome(args, "Message queued for t3.")
-	assert.Empty(t, done)
-	assert.Equal(t, Action{}, action)
+	assert.Equal(t, Outcome{Nothing: true}, tool.Display.Outcome(args, "Agent t3 has ended; this message was not delivered. Its report follows."))
+	assert.Equal(t, Outcome{}, tool.Display.Outcome(args, "Message queued for t3."))
 }
 
 func TestSendMessageOmitsTheNameLineWhenTheLookupFailed(t *testing.T) {

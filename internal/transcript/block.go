@@ -23,8 +23,9 @@ const (
 	Rejected
 )
 
-// Call is one tool call. Title is the call's name until it succeeds, then its
-// done form; Preview is a successful file change's lines; Command is the
+// Call is one tool call. Title says what the call does in its verb's base form,
+// and in the past form once it succeeded; a call that did nothing keeps the base
+// form. Preview is a successful file change's lines; Command is the
 // command when Title does not show all of it; Subject is what a successful
 // call acted on, when a group counts that thing rather than the call.
 type Call struct {

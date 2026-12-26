@@ -197,7 +197,7 @@ func TestReadDisplayTitle(t *testing.T) {
 		{"bad json", `{"file_path":`, "Read"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, tool.Display.Title(json.RawMessage(tc.args)))
+			assert.Equal(t, tc.want, tool.Display.Phrase(json.RawMessage(tc.args)).Title())
 		})
 	}
 }

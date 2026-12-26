@@ -49,7 +49,7 @@ func TestExitPlanModeDescribesItself(t *testing.T) {
 	assert.True(t, tool.Exclusive)
 	assert.False(t, tool.Ask)
 	assert.Nil(t, tool.Target)
-	assert.Equal(t, "Plan approval", tool.Display.Title(json.RawMessage(`{}`)))
+	assert.Equal(t, Phrase{Verb{"Present", "Presented"}, "plan"}, tool.Display.Phrase(json.RawMessage(`{}`)))
 	assert.Zero(t, tool.Display.Action)
 	assert.True(t, tool.Display.Solo)
 }

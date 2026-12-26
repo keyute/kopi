@@ -618,13 +618,10 @@ func TestWorkspacePlanOutcome(t *testing.T) {
 		{"workspace file named like an output", "output bash-1.txt", Action{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			done, action := ws.planOutcome(args(tc.path), "")
-			assert.Empty(t, done)
-			assert.Equal(t, tc.want, action)
+			assert.Equal(t, Outcome{Action: tc.want}, ws.planOutcome(args(tc.path), ""))
 		})
 	}
-	_, action := ws.planOutcome(json.RawMessage(`{`), "")
-	assert.Equal(t, Action{}, action)
+	assert.Equal(t, Outcome{}, ws.planOutcome(json.RawMessage(`{`), ""))
 }
 
 func TestWorkspaceFileSubject(t *testing.T) {

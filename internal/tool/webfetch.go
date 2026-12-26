@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -102,14 +103,14 @@ func newWebFetch(f *fetcher, answer func(ctx context.Context, system, prompt str
 			return Result{Text: reply + webFetchSource + page.url.String()}, nil
 		},
 		Display: Display{
-			Title: func(raw json.RawMessage) string { return webFetchTitle("WebFetch", raw) },
-			Done:  func(raw json.RawMessage) string { return webFetchTitle("Fetched", raw) },
-			Outcome: func(raw json.RawMessage, output string) (string, Action) {
-				if !webFetchRedirected(output) {
-					return "", Action{}
-				}
-				// Nothing was fetched, so the row keeps the call's title.
-				return webFetchTitle("WebFetch", raw), Action{Verb: "Hit", One: "redirect", Many: "redirects"}
+			Phrase: func(raw json.RawMessage) Phrase {
+				return Phrase{Verb{"Fetch", "Fetched"}, cmp.Or(webFetchObject(raw), "page")}
+			},
+			Approval: func(raw json.RawMessage) string {
+				return titleLine(phraseText("WebFetch", webFetchObject(raw)))
+			},
+			Outcome: func(_ json.RawMessage, output string) Outcome {
+				return Outcome{Nothing: webFetchRedirected(output)}
 			},
 			Summary: func(output string) string {
 				if webFetchRedirected(output) {
@@ -143,18 +144,15 @@ func webFetchRedirected(output string) bool {
 	return i < 0 || strings.Contains(output[i+len(webFetchSource):], "\n")
 }
 
-// webFetchTitle names the call by verb and the URL's host. It runs before the
-// arguments are validated, so it decodes leniently.
-func webFetchTitle(verb string, raw json.RawMessage) string {
+// webFetchObject is the URL's host, else the URL, "" without one. It runs
+// before the arguments are validated, so it decodes leniently.
+func webFetchObject(raw json.RawMessage) string {
 	var args webFetchArgs
 	_ = json.Unmarshal(raw, &args)
-	if args.URL == "" {
-		return verb
-	}
 	if u, err := url.Parse(args.URL); err == nil && u.Host != "" {
-		return titleLine(verb + " " + u.Host)
+		return titleLine(u.Host)
 	}
-	return titleLine(verb + " " + args.URL)
+	return titleLine(args.URL)
 }
 
 func decodeWebFetchArgs(raw json.RawMessage) (webFetchArgs, error) {

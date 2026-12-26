@@ -2,7 +2,9 @@ package tool
 
 import (
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,6 +32,34 @@ func TestRootToolsOrder(t *testing.T) {
 	got := RootTools(RootOptions{Workspace: ws, Plans: NewPlans(dir), Outputs: NewOutputs(dir), Shell: shell, PlanShell: planShell, Tasks: NewTasks(), UserAgent: "Kopi/test"})
 
 	assert.Equal(t, []string{"Read", "Glob", "Grep", "LS", "Write", "Edit", "Bash", "TaskStop", "WebFetch"}, names(got))
+}
+
+func TestEveryBuiltInToolSaysWhatItsCallsDo(t *testing.T) {
+	ws, err := NewWorkspace(t.TempDir(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	dir := t.TempDir()
+	shell := NewShell(dir, &sandbox.Sandbox{})
+	root := RootTools(RootOptions{Workspace: ws, Plans: NewPlans(dir), Outputs: NewOutputs(dir), Shell: shell, PlanShell: shell, Tasks: NewTasks()})
+	tools := slices.Concat(root, []Tool{
+		NewToolSearch(nil, nil, nil, nil), NewSkill(nil, ""), NewWebSearch(nil), NewAskUserQuestion(nil), NewExitPlanMode(nil, nil),
+		NewAgent(nil, nil, false), NewSendMessage(nil), NewTaskWait(nil), NewWorkflow(nil, nil, 1, 1, false, false, false), NewStructuredOutput(nil, nil),
+	})
+	require.ElementsMatch(t, slices.Collect(maps.Keys(RuleSpecs(root))), names(tools), "a built-in tool is missing from this test")
+
+	full := `{"command":"make","file_path":"a.go","path":"sub","pattern":"x","query":"q","url":"https://go.dev/","name":"deploy",` +
+		`"task_id":"t1","to":"t1","subagent_type":"explore","description":"look","questions":[{"header":"DB"}]}`
+	for _, tl := range tools {
+		require.NotNil(t, tl.Display.Phrase, tl.Name)
+		for _, args := range []string{full, `{}`, ""} {
+			phrase := tl.Display.Phrase(json.RawMessage(args))
+			assert.NotEmpty(t, phrase.Verb.Base, "%s %s", tl.Name, args)
+			assert.NotEmpty(t, phrase.Verb.Past, "%s %s", tl.Name, args)
+		}
+		if !tl.Display.Solo {
+			assert.NotZero(t, tl.Display.Action, tl.Name)
+		}
+	}
 }
 
 func TestSubagentToolNames(t *testing.T) {

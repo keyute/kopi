@@ -31,16 +31,14 @@ func MCPLabel(name string) string {
 // name, so a stored call reads the same while its server is not connected.
 func MCPDisplay(name string) Display {
 	label := MCPLabel(name)
-	// It runs before the arguments are validated, so it decodes leniently.
-	title := func(raw json.RawMessage) string {
-		if line := argsLine(raw); line != "" {
-			return titleLine(label + " " + line)
-		}
-		return titleLine(label)
-	}
 	return Display{
-		Title: title,
-		Done:  func(raw json.RawMessage) string { return "Called " + title(raw) },
+		Phrase: func(raw json.RawMessage) Phrase {
+			object := label
+			if line := argsLine(raw); line != "" {
+				object += " " + line
+			}
+			return Phrase{Verb{"Call", "Called"}, titleLine(object)}
+		},
 		Body: func(output string) string {
 			if output == noOutputNotice {
 				return ""

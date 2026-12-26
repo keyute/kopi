@@ -10,13 +10,17 @@ import (
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
+	"github.com/keyute/kopi/internal/sandbox"
 	"github.com/keyute/kopi/internal/tool"
+	"github.com/keyute/kopi/internal/transcript"
 )
 
 func TestDisplayUsesToolDisplay(t *testing.T) {
 	shown := testTool("Show", policy.Read, nil)
 	shown.Display = tool.Display{
-		Title:   func(args json.RawMessage) string { return "Show " + string(args) },
+		Phrase: func(args json.RawMessage) tool.Phrase {
+			return tool.Phrase{Verb: tool.Verb{Base: "Show", Past: "Showed"}, Object: string(args)}
+		},
 		Summary: func(output string) string { return "shown " + output },
 		Action:  tool.Action{Verb: "Showed", One: "thing", Many: "things"},
 	}
@@ -25,15 +29,15 @@ func TestDisplayUsesToolDisplay(t *testing.T) {
 	start := d.apply(event.ToolStart{CallID: "c1", Name: "Show", Args: `{"x":1}`})
 	end := d.apply(event.ToolEnd{CallID: "c1", Name: "Show", Output: "ok"})
 
-	assert.Equal(t, event.ToolStart{CallID: "c1", Name: "Show", Args: `{"x":1}`, Title: `Show {"x":1}`, Action: shown.Display.Action}, start)
+	assert.Equal(t, event.ToolStart{CallID: "c1", Name: "Show", Args: `{"x":1}`, Title: `Show {"x":1}`, Done: `Showed {"x":1}`, Action: shown.Display.Action}, start)
 	assert.Equal(t, event.ToolEnd{CallID: "c1", Name: "Show", Output: "ok", Summary: "shown ok", Body: "ok"}, end)
 }
 
 func TestDisplayOutcomeOnSuccessOnly(t *testing.T) {
 	action := tool.Action{Verb: "Searched", One: "the web"}
 	hooked := testTool("Hooked", policy.Read, nil)
-	hooked.Display.Outcome = func(args json.RawMessage, output string) (string, tool.Action) {
-		return "Done " + string(args) + " " + output, action
+	hooked.Display.Outcome = func(args json.RawMessage, output string) tool.Outcome {
+		return tool.Outcome{Phrase: tool.Phrase{Verb: tool.Verb{Base: "Do", Past: "Done"}, Object: string(args) + " " + output}, Action: action}
 	}
 	hooked.Display.Subject = func(args json.RawMessage, output string) string { return string(args) + "|" + output }
 	plain := testTool("Plain", policy.Read, nil)
@@ -64,15 +68,16 @@ func TestDisplayFallbacks(t *testing.T) {
 	d := newDisplay([]tool.Tool{labelled, unlabelled})
 
 	for _, tc := range []struct {
-		name, tool, output, title, summary string
+		name, tool, output, object, summary string
 	}{
-		{"label as title", "Plain", "one\ntwo\n", "Plain tool", "2 lines"},
-		{"name as title", "Bare", "one", "Bare", "1 line"},
+		{"label as object", "Plain", "one\ntwo\n", "Plain tool", "2 lines"},
+		{"name as object", "Bare", "one", "Bare", "1 line"},
 		{"unknown tool", "Ghost", "", "Ghost", "no output"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			start := d.apply(event.ToolStart{CallID: tc.name, Name: tc.tool}).(event.ToolStart)
-			assert.Equal(t, tc.title, start.Title)
+			assert.Equal(t, "Call "+tc.object, start.Title)
+			assert.Equal(t, "Called "+tc.object, start.Done)
 			assert.Equal(t, fallbackAction, start.Action)
 			end := d.apply(event.ToolEnd{CallID: tc.name, Name: tc.tool, Output: tc.output}).(event.ToolEnd)
 			assert.Equal(t, tc.summary, end.Summary)
@@ -86,7 +91,7 @@ func TestDisplayReadsAnMCPCallWithoutItsTool(t *testing.T) {
 	start := d.apply(event.ToolStart{CallID: "c1", Name: "mcp__gh__get_issue", Args: `{"n":1}`}).(event.ToolStart)
 	end := d.apply(event.ToolEnd{CallID: "c1", Name: "mcp__gh__get_issue", Output: "one\ntwo\n"}).(event.ToolEnd)
 
-	assert.Equal(t, "gh/get_issue n: 1", start.Title)
+	assert.Equal(t, "Call gh/get_issue n: 1", start.Title)
 	assert.Equal(t, "Called gh/get_issue n: 1", start.Done)
 	assert.Equal(t, tool.Action{Verb: "Made", One: "MCP call", Many: "MCP calls"}, start.Action)
 	assert.Equal(t, "2 lines", end.Summary)
@@ -157,7 +162,9 @@ func TestDisplayFillsStartFields(t *testing.T) {
 	change := testTool("Change", policy.Write, nil)
 	change.Unsandboxed = func(args json.RawMessage) bool { return string(args) == "{}" }
 	change.Display = tool.Display{
-		Done:    func(json.RawMessage) string { return "Changed" },
+		Phrase: func(json.RawMessage) tool.Phrase {
+			return tool.Phrase{Verb: tool.Verb{Base: "Change", Past: "Changed"}}
+		},
 		Command: func(json.RawMessage) string { return "the command" },
 		Change: func(json.RawMessage) (string, []tool.PreviewLine) {
 			return "+1 -1", []tool.PreviewLine{{Kind: tool.Added, Text: "line"}}
@@ -175,7 +182,6 @@ func TestDisplayFillsStartFields(t *testing.T) {
 	assert.True(t, start.Unsandboxed)
 
 	plain := d.apply(event.ToolStart{CallID: "c2", Name: "Plain", Args: "{}"}).(event.ToolStart)
-	assert.Empty(t, plain.Done)
 	assert.Empty(t, plain.Change)
 	assert.Nil(t, plain.Preview)
 	assert.Empty(t, plain.Command)
@@ -263,7 +269,9 @@ func TestDisplayPassesOtherEventsThrough(t *testing.T) {
 func TestDisplayApprovalCarriesTitleAndPreview(t *testing.T) {
 	changed := testTool("Change", policy.Write, nil)
 	changed.Display = tool.Display{
-		Title: func(args json.RawMessage) string { return "Change " + string(args) },
+		Phrase: func(args json.RawMessage) tool.Phrase {
+			return tool.Phrase{Verb: tool.Verb{Base: "Change", Past: "Changed"}, Object: string(args)}
+		},
 		Preview: func(args json.RawMessage) []tool.PreviewLine {
 			return []tool.PreviewLine{{Kind: tool.Removed, Text: "old"}, {Kind: tool.Added, Text: string(args)}}
 		},
@@ -288,7 +296,111 @@ func TestDisplayApprovalCarriesTitleAndPreview(t *testing.T) {
 	withArgs := d.approval(policy.Request{CallID: "c3", Tool: "Labelled", Args: json.RawMessage(`{"x":1}`)})
 	assert.Equal(t, event.ApprovalRequested{CallID: "c3", Title: "Pretty", Preview: []tool.PreviewLine{{Kind: tool.Context, Label: "x:", Text: "1"}}}, withArgs)
 	own := d.approval(policy.Request{CallID: "c4", Tool: "Silent", Args: json.RawMessage(`{"x":1}`)})
-	assert.Equal(t, event.ApprovalRequested{CallID: "c4", Title: "Quiet"}, own)
+	assert.Equal(t, event.ApprovalRequested{CallID: "c4", Title: "Call Quiet"}, own)
+}
+
+func TestDisplayApprovalNamesToolsAsRulesDo(t *testing.T) {
+	dir := t.TempDir()
+	sh := tool.NewShell(dir, &sandbox.Sandbox{})
+	ws, err := tool.NewWorkspace(dir, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	d := newDisplay([]tool.Tool{
+		tool.NewBash(sh, sh, nil, true, false), tool.NewWebFetch("Kopi/test", nil), tool.NewWebSearch(nil),
+		tool.NewWrite(ws), tool.NewEdit(ws),
+	})
+
+	for _, tc := range []struct{ tool, args, title string }{
+		{"Bash", `{"command":"make"}`, "Bash make"},
+		{"Bash", `{"command":"make","unsandboxed":true}`, "Bash (unsandboxed) make"},
+		{"WebFetch", `{"url":"https://go.dev/doc","prompt":"p"}`, "WebFetch go.dev"},
+		{"WebSearch", `{"query":"go release"}`, "WebSearch go release"},
+		{"Write", `{"file_path":"a.go","content":"x"}`, "Write a.go"},
+		{"Edit", `{"file_path":"a.go","replace_all":true}`, "Edit a.go (replace all)"},
+	} {
+		assert.Equal(t, tc.title, d.approval(policy.Request{Tool: tc.tool, Args: json.RawMessage(tc.args)}).Title, tc.args)
+	}
+}
+
+func TestDisplayRowTakesThePastFormOnlyOnSuccess(t *testing.T) {
+	sh := tool.NewShell(t.TempDir(), nil)
+	d := newDisplay([]tool.Tool{tool.NewBash(sh, sh, nil, false, false)})
+
+	for _, tc := range []struct {
+		name, title string
+		end         event.ToolEnd
+	}{
+		{"succeeded", "Ran make", event.ToolEnd{Output: "ok"}},
+		{"failed", "Run make", event.ToolEnd{Output: "boom\nexit status 1", IsError: true}},
+		{"denied", "Run make", event.ToolEnd{Output: `tool "Bash" needs execute mode; the session is in plan mode: denied by policy`, IsError: true}},
+		{"interrupted", "Run make", event.ToolEnd{Output: "context canceled", IsError: true, Kind: event.EndInterrupted}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tr transcript.Transcript
+			tc.end.CallID, tc.end.Name, tc.end.Args = "c1", "Bash", `{"command":"make"}`
+			tr.Apply(d.apply(event.ToolStart{CallID: "c1", Name: "Bash", Args: tc.end.Args}))
+			tr.Apply(d.apply(tc.end))
+
+			blocks := tr.Blocks()
+
+			require.Len(t, blocks, 1)
+			row, ok := blocks[0].(transcript.Row)
+			require.True(t, ok)
+			assert.Equal(t, tc.title, row.Call.Title)
+		})
+	}
+}
+
+func TestDisplayCallThatDidNothing(t *testing.T) {
+	d := newDisplay([]tool.Tool{
+		tool.NewTaskStop(nil), tool.NewSendMessage(nil), tool.NewTaskWait(nil), tool.NewWebFetch("Kopi/test", nil),
+	})
+	const ended = "Agent t3 has ended; this message was not delivered. Its report follows."
+
+	for _, tc := range []struct {
+		name, tool, args, output, title, summary string
+		action                                   tool.Action
+	}{
+		{
+			"ended agent", "SendMessage", `{"to":"t3"}`, ended + " [named task]\nAgent: explore › look",
+			"Message explore › look", "agent ended",
+			tool.Action{Verb: "Tried to message", One: "agent", Many: "agents"},
+		},
+		{
+			"ended agent without a name", "SendMessage", `{"to":"t3"}`, ended,
+			"Message t3", "agent ended",
+			tool.Action{Verb: "Tried to message", One: "agent", Many: "agents"},
+		},
+		{
+			"task over", "TaskStop", `{"task_id":"t1"}`, "Task t1 already completed. [named task]\nAgent: explore › look",
+			"Stop explore › look", "already completed",
+			tool.Action{Verb: "Tried to stop", One: "agent", Many: "agents"},
+		},
+		{
+			"task over without a name", "TaskStop", `{"task_id":"t1"}`, "Task t1 already completed.",
+			"Stop t1", "already completed",
+			tool.Action{Verb: "Tried to stop", One: "task", Many: "tasks"},
+		},
+		{
+			"redirect", "WebFetch", `{"url":"http://example.com/a"}`, "http://example.com/a redirects (HTTP 301) to https://other.example.org/x, which was not followed.",
+			"Fetch example.com", "redirected",
+			tool.Action{Verb: "Tried to fetch", One: "page", Many: "pages"},
+		},
+		{
+			"nothing to wait for", "TaskWait", `{}`, "No running task would resume you.",
+			"Pause for tasks", "nothing to wait for",
+			tool.Action{Verb: "Tried to pause", One: "for tasks"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			end := d.apply(event.ToolEnd{Name: tc.tool, Args: tc.args, Output: tc.output}).(event.ToolEnd)
+
+			assert.Equal(t, event.EndRan, end.Kind)
+			assert.Equal(t, tc.title, end.Done)
+			assert.Equal(t, tc.summary, end.Summary)
+			assert.Equal(t, tc.action, end.Action)
+		})
+	}
 }
 
 func TestDisplayApprovalCopiesReview(t *testing.T) {
@@ -305,7 +417,7 @@ func TestDisplayTaskResultEnvelopes(t *testing.T) {
 	for _, body := range []string{"Command: make", "Agent: explore › look", "Workflow: audit", "ordinary output"} {
 		t.Run(body, func(t *testing.T) {
 			start := d.apply(event.ToolStart{Name: "TaskStop", Args: `{"task_id":"t1"}`}).(event.ToolStart)
-			assert.Equal(t, "Stopped task t1", start.Done)
+			assert.Equal(t, "Stopped t1", start.Done)
 			assert.Equal(t, tool.Action{Verb: "Stopped", One: "task", Many: "tasks"}, start.Action)
 			end := d.apply(event.ToolEnd{Name: "TaskStop", Args: `{"task_id":"t1"}`, Output: "Task t1 stopped.\n" + body}).(event.ToolEnd)
 			assert.Empty(t, end.Summary)
@@ -317,7 +429,7 @@ func TestDisplayTaskResultEnvelopes(t *testing.T) {
 		name, output, done, summary, body string
 	}{
 		{"TaskStop", "Task t1 stopped. [named task]\nCommand: make", "Stopped shell make", "", ""},
-		{"TaskStop", "Task t1 already completed. [named task]\nCommand: make", "TaskStop shell make", "already completed", ""},
+		{"TaskStop", "Task t1 already completed. [named task]\nCommand: make", "Stop shell make", "already completed", ""},
 	} {
 		end := d.apply(event.ToolEnd{Name: tc.name, Args: `{"task_id":"t1"}`, Output: tc.output}).(event.ToolEnd)
 		assert.Equal(t, tc.done, end.Done)

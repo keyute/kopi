@@ -94,7 +94,7 @@ func TestWebSearchCountsOnlyKopisSources(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "No idea.\n\nSources: none", out.Text)
 	assert.Equal(t, "no sources", tool.Display.Summary(out.Text))
-	assert.Equal(t, `Searched the web for "q"`, tool.Display.Done(json.RawMessage(`{"query":"q"}`)))
+	assert.Equal(t, `Searched the web for "q"`, tool.Display.Phrase(json.RawMessage(`{"query":"q"}`)).Done())
 }
 
 func TestWebSearchIgnoresSourcesTheAnswerListsItself(t *testing.T) {
@@ -139,8 +139,10 @@ func TestWebSearchDisplay(t *testing.T) {
 	search, _ := recordSearches(SearchResult{}, nil)
 	d := NewWebSearch(search).Display
 
-	assert.Equal(t, "WebSearch go release", d.Title(json.RawMessage(`{"query":"go release"}`)))
-	assert.Equal(t, "WebSearch", d.Title(json.RawMessage(`{}`)))
+	assert.Equal(t, `Search the web for "go release"`, d.Phrase(json.RawMessage(`{"query":"go release"}`)).Title())
+	assert.Equal(t, "Search the web", d.Phrase(json.RawMessage(`{}`)).Title())
+	assert.Equal(t, "WebSearch go release", d.Approval(json.RawMessage(`{"query":"go release"}`)))
+	assert.Equal(t, "WebSearch", d.Approval(json.RawMessage(`{}`)))
 	assert.Equal(t, "no sources", d.Summary("answer"))
 	assert.Equal(t, "no sources", d.Summary("answer\n\nSources:\n- a\n- b\n\nSources: none"))
 	assert.Equal(t, "1 source", d.Summary("answer\n\nSources:\n- https://a.example"))

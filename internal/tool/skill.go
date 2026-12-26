@@ -95,31 +95,21 @@ func NewSkill(skills []skill.Skill, home string) Tool {
 			return readSkillFile(ctx, skills[i], loaded[i], home, args, target)
 		},
 		Display: Display{
-			Title: func(raw json.RawMessage) string {
+			Phrase: func(raw json.RawMessage) Phrase {
 				var args skillArgs
 				_ = json.Unmarshal(raw, &args)
+				load := Verb{"Load", "Loaded"}
 				switch {
 				case args.Name == "":
-					return "Skill"
+					return Phrase{load, "skill"}
 				case args.File == "":
-					return "Skill " + args.Name
+					return Phrase{load, "skill " + args.Name}
 				}
-				return "Skill " + args.Name + " " + args.File
-			},
-			Done: func(raw json.RawMessage) string {
-				var args skillArgs
-				_ = json.Unmarshal(raw, &args)
-				switch {
-				case args.Name == "":
-					return "Loaded skill"
-				case args.File == "":
-					return "Loaded skill " + args.Name
-				}
-				return "Read skill " + args.Name + " " + args.File
+				return Phrase{Verb{"Read", "Read"}, "skill " + args.Name + " " + args.File}
 			},
 			Summary: func(output string) string {
 				if strings.HasPrefix(output, skillOpen) {
-					return "loaded"
+					return ""
 				}
 				return readSummary(output)
 			},
@@ -130,13 +120,13 @@ func NewSkill(skills []skill.Skill, home string) Tool {
 				return readBody(output)
 			},
 			Action: Action{Verb: "Loaded", One: "skill", Many: "skills"},
-			Outcome: func(raw json.RawMessage, _ string) (string, Action) {
+			Outcome: func(raw json.RawMessage, _ string) Outcome {
 				var args skillArgs
 				_ = json.Unmarshal(raw, &args)
 				if args.File == "" {
-					return "", Action{}
+					return Outcome{}
 				}
-				return "", readAction
+				return Outcome{Action: readAction}
 			},
 			Subject: func(raw json.RawMessage, _ string) string {
 				var args skillArgs

@@ -136,8 +136,7 @@ func NewGrep(ws *Workspace, hidden Hidden) Tool {
 			return grep(ctx, ws, hidden, args, re, match, grepSource{root: root, rel: rel, info: info, saved: saved})
 		},
 		Display: Display{
-			Title:   searchTitle(ws, "Grep", false),
-			Done:    searchTitle(ws, "Searched for", true),
+			Phrase:  searchPhrase(ws),
 			Summary: foundSummary,
 			Body:    foundBody,
 			Action:  Action{Verb: "Searched for", One: "pattern", Many: "patterns"},
