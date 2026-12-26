@@ -155,7 +155,7 @@ func (r *Runtime) Login(ctx context.Context, provider string, ui LoginUI) (notic
 		return "", fmt.Errorf("failed to log in to %q: %w", provider, deviceErr)
 	}
 	// PiG saves the credential before it synchronizes its model state, and
-	// reports a failure of the second as this error (PiG v0.9.5
+	// reports a failure of the second as this error (PiG v0.9.6
 	// internal/codingagent/native_model_runtime.go Login; recheck on a bump).
 	if _, unsynced := errors.AsType[*coding.CredentialSynchronizationError](err); unsynced {
 		slog.Warn("failed to synchronize after login", "provider", provider, "error", err)
