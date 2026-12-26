@@ -127,6 +127,11 @@ func newWebFetch(f *fetcher, answer func(ctx context.Context, system, prompt str
 				return previewLines(Context, preview)
 			},
 			Action: Action{Verb: "Fetched", One: "page", Many: "pages"},
+			Subject: func(raw json.RawMessage, _ string) string {
+				var args webFetchArgs
+				_ = json.Unmarshal(raw, &args)
+				return args.URL
+			},
 		},
 	}
 }

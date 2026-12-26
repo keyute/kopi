@@ -65,8 +65,8 @@ func NewWrite(ws *Workspace) Tool {
 			Done:    pathTitle(ws, "Wrote"),
 			Change:  writeChange,
 			Preview: writePreview,
-			Action:  Action{Verb: "Wrote", One: "file", Many: "files"},
-			Outcome: ws.fileOutcome("Wrote"),
+			Action:  changeAction,
+			Outcome: ws.planOutcome,
 			Subject: ws.fileSubject,
 		},
 	}

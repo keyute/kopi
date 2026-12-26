@@ -104,8 +104,7 @@ func NewRead(ws *Workspace) Tool {
 			Title:   readTitle(ws),
 			Summary: readSummary,
 			Body:    readBody,
-			Action:  Action{Verb: "Read", One: "file", Many: "files"},
-			Outcome: ws.fileOutcome("Read"),
+			Action:  readAction,
 			Subject: ws.fileSubject,
 		},
 	}

@@ -598,10 +598,9 @@ func newPlanWorkspace(t *testing.T, dir string) (ws *Workspace, plan, outputs st
 	return newWorkspace(t, dir, nil).WithPlans(plans).WithOutputs(saved), plans.Path(), outputDir
 }
 
-func TestWorkspaceFileOutcome(t *testing.T) {
+func TestWorkspacePlanOutcome(t *testing.T) {
 	dir := t.TempDir()
 	ws, plan, outputs := newPlanWorkspace(t, dir)
-	outcome := ws.fileOutcome("Read")
 	args := func(path string) json.RawMessage {
 		raw, err := json.Marshal(map[string]string{"file_path": path})
 		require.NoError(t, err)
@@ -612,19 +611,19 @@ func TestWorkspaceFileOutcome(t *testing.T) {
 		name, path string
 		want       Action
 	}{
-		{"plan", plan, Action{Verb: "Read", One: "the plan"}},
-		{"output file", filepath.Join(outputs, "bash-1.txt"), Action{Verb: "Read", One: "output file", Many: "output files"}},
+		{"plan", plan, Action{Verb: "Edited", One: "the plan", Changes: true}},
+		{"output file", filepath.Join(outputs, "bash-1.txt"), Action{}},
 		{"workspace file", "a.go", Action{}},
 		{"workspace file named plan", "plan", Action{}},
 		{"workspace file named like an output", "output bash-1.txt", Action{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			done, action := outcome(args(tc.path), "")
+			done, action := ws.planOutcome(args(tc.path), "")
 			assert.Empty(t, done)
 			assert.Equal(t, tc.want, action)
 		})
 	}
-	_, action := outcome(json.RawMessage(`{`), "")
+	_, action := ws.planOutcome(json.RawMessage(`{`), "")
 	assert.Equal(t, Action{}, action)
 }
 

@@ -47,7 +47,7 @@ func TestEditDescribesItself(t *testing.T) {
 	assert.Equal(t, policy.Write, tool.Capability)
 	assert.Equal(t, []string{"file_path", "old_string", "new_string"}, tool.Parameters["required"])
 	assert.Equal(t, false, tool.Parameters["additionalProperties"])
-	assert.Equal(t, Action{Verb: "Edited", One: "file", Many: "files"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: "Changed", One: "file", Many: "files", Changes: true}, tool.Display.Action)
 	assert.Equal(t, "Edited a.txt", tool.Display.Done(json.RawMessage(`{"file_path":"a.txt","replace_all":true}`)))
 	assert.Equal(t, "Edit a.txt", tool.Display.Title(json.RawMessage(`{"file_path":"a.txt"}`)))
 	_, err := json.Marshal(tool.Parameters)
@@ -250,7 +250,7 @@ func TestEditDisplayOutcome(t *testing.T) {
 
 	done, action := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
 	assert.Empty(t, done)
-	assert.Equal(t, Action{Verb: "Edited", One: "the plan"}, action)
+	assert.Equal(t, Action{Verb: "Edited", One: "the plan", Changes: true}, action)
 	_, action = d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "")
 	assert.Equal(t, Action{}, action)
 	_, action = d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "")

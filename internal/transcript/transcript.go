@@ -252,12 +252,5 @@ func loadedSummary(loaded []string) string {
 	case 1:
 		return "loaded " + loaded[0]
 	}
-	return "loaded " + loadedCount(len(loaded))
-}
-
-func loadedCount(n int) string {
-	if n == 1 {
-		return "1 instruction file"
-	}
-	return strconv.Itoa(n) + " instruction files"
+	return "loaded " + strconv.Itoa(len(loaded)) + " instruction files"
 }

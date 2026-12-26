@@ -422,19 +422,13 @@ func TestToolsUseAdmittedHandlesAfterParentRetarget(t *testing.T) {
 	}
 }
 
-func TestReadDisplayOutcome(t *testing.T) {
+func TestReadDisplaySubject(t *testing.T) {
 	ws, plan, outputs := newPlanWorkspace(t, t.TempDir())
 	d := NewRead(ws).Display
 
-	_, action := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
-	assert.Equal(t, Action{Verb: "Read", One: "the plan"}, action)
-	_, action = d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(filepath.Join(outputs, "x.txt"))+`}`), "")
-	assert.Equal(t, Action{Verb: "Read", One: "output file", Many: "output files"}, action)
-	_, action = d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "")
-	assert.Equal(t, Action{}, action)
-	_, action = d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "")
-	assert.Equal(t, Action{}, action)
-
+	assert.Nil(t, d.Outcome, "the plan and saved output count as files")
+	assert.Equal(t, "plan", d.Subject(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), ""))
+	assert.Equal(t, "output x.txt", d.Subject(json.RawMessage(`{"file_path":`+strconv.Quote(filepath.Join(outputs, "x.txt"))+`}`), ""))
 	assert.Equal(t, "a.go", d.Subject(json.RawMessage(`{"file_path":"a.go","offset":40,"limit":50}`), ""), "whatever range was read")
 }
 

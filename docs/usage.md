@@ -129,7 +129,7 @@ An approval, question or plan request that arrives while you have a draft waits:
 
 ## Transcript
 
-Each tool call is a row with a `↳` summary line. Several calls fold into a group (`Read 3 files, ran 2 commands`); click it or press Ctrl+O to list them. A row opens, by click or Ctrl+O, to the result as the model received it; `Edit` and `Write` rows open to the removed and added lines.
+Each tool call is a row with a `↳` summary line. Several calls fold into a group (`Read 3 files, ran 2 commands`; a long title ends in `and N other calls`); click it or press Ctrl+O to list them. A row opens, by click or Ctrl+O, to the result as the model received it; `Edit` and `Write` rows open to the removed and added lines.
 
 ```text
 • Ran go test ./...

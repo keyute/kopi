@@ -520,6 +520,12 @@ func TestGrepDisplay(t *testing.T) {
 	assert.Equal(t, "Grep x", tool.Display.Title(json.RawMessage(`{"pattern":"x"}`)))
 	assert.Equal(t, `Searched for "x" in sub`, tool.Display.Done(json.RawMessage(`{"pattern":"x","path":"sub"}`)))
 	assert.Equal(t, `Searched for "x"`, tool.Display.Done(json.RawMessage(`{"pattern":"x"}`)))
+	assert.Equal(t, "x", tool.Display.Subject(json.RawMessage(`{"pattern":"x","path":"sub"}`), ""))
+	assert.Empty(t, tool.Display.Subject(json.RawMessage(`{"pattern":`), ""))
+	long := strings.Repeat("a", 200)
+	cut := strings.Repeat("a", 80) + " …"
+	assert.Equal(t, "Grep "+cut+" in sub", tool.Display.Title(json.RawMessage(`{"pattern":"`+long+`","path":"sub"}`)))
+	assert.Equal(t, `Searched for "`+cut+`" in sub`, tool.Display.Done(json.RawMessage(`{"pattern":"`+long+`","path":"sub"}`)))
 	assert.Empty(t, tool.Display.Body("No matches found"))
 	assert.Equal(t, "Found 1 file\na.txt", tool.Display.Body("Found 1 file\na.txt"))
 	for _, tc := range []struct {

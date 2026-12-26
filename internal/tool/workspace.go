@@ -309,23 +309,25 @@ func (w *Workspace) isOutput(path string) bool {
 	return ok
 }
 
-// fileOutcome is the Display.Outcome of a tool acting on a file_path: the plan
-// and saved output files are named as such in a group, any other path keeps the
-// tool's own action. The done title is the tool's.
-func (w *Workspace) fileOutcome(verb string) func(json.RawMessage, string) (string, Action) {
-	return func(raw json.RawMessage, _ string) (string, Action) {
-		var args struct {
-			FilePath string `json:"file_path"`
-		}
-		_ = json.Unmarshal(raw, &args)
-		switch {
-		case w.isPlan(args.FilePath):
-			return "", Action{Verb: verb, One: "the plan"}
-		case w.isOutput(args.FilePath):
-			return "", Action{Verb: verb, One: "output file", Many: "output files"}
-		}
-		return "", Action{}
+// The file tools share these, so that a group counts their calls together.
+var (
+	readAction   = Action{Verb: "Read", One: "file", Many: "files"}
+	changeAction = Action{Verb: "Changed", One: "file", Many: "files", Changes: true}
+	planAction   = Action{Verb: "Edited", One: "the plan", Changes: true}
+)
+
+// planOutcome is the Display.Outcome of a tool changing a file_path: a group
+// names the plan as such, any other path keeps the tool's own action. The done
+// title is the tool's.
+func (w *Workspace) planOutcome(raw json.RawMessage, _ string) (string, Action) {
+	var args struct {
+		FilePath string `json:"file_path"`
 	}
+	_ = json.Unmarshal(raw, &args)
+	if w.isPlan(args.FilePath) {
+		return "", planAction
+	}
+	return "", Action{}
 }
 
 // fileSubject is the Display.Subject of a tool acting on a file_path: the file
