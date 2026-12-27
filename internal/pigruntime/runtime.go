@@ -191,7 +191,10 @@ type OpenOptions struct {
 	Waiting func(callID string, on policy.Wait)
 	// Recall returns what the model is told again once its context has been
 	// compacted; nil or "" tells it nothing. It runs on PiG's event executor.
-	Recall func() string
+	// read is called once the message holding text is in the session, on the
+	// goroutine that appends it, which may hold PiG's session lock: it must not
+	// call back into the Session. Nil is no callback.
+	Recall func() (text string, read func())
 	// Nested, when not nil, supplies the instruction files a Read, Edit or
 	// Write reaches; they follow the call's result, and the session forgets
 	// what it sent once a compaction succeeds. Nil delivers none.

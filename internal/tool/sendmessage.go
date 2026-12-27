@@ -63,7 +63,7 @@ func NewSendMessage(agents Agents) Tool {
 				text = fmt.Sprintf("Agent %s has ended; this message was not delivered. Its report follows.", args.To)
 			}
 			if to.ID != "" {
-				text += namedTaskResult + "\n" + taskName(to)
+				text += namedTaskResult + "\n" + TaskName(to)
 			}
 			return Result{Text: text}, nil
 		},

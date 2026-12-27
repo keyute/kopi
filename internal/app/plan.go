@@ -88,26 +88,58 @@ func modeLine(mode policy.Mode, planPath string, approval bool) string {
 }
 
 // recall is what the main session's model is told again after a compaction,
-// which may have summarised the mode line away: that line, in execute mode the
-// plan file when it has content, and the directories it has read. It does not
-// count as told.
-func (c *Controller) recall() string {
+// which may have summarised it away: the mode line, in execute mode the plan
+// file when it has content, the tasks still running, and the directories it has
+// read. The call clears the mode line told, so the next prompt handed over
+// carries the current line. read records the recall's line as told, and is for
+// when the model has read text.
+func (c *Controller) recall() (text string, read func()) {
 	mode, path := c.mode(), c.cfg.Plans.Path()
 	line := modeLine(mode, path, c.planApproval())
-	if mode == policy.Execute && path != "" {
-		if plan, err := c.cfg.Plans.Read(); err == nil && strings.TrimSpace(plan) != "" {
-			line += " Its plan file is " + path + "."
+	text = line
+	c.mu.Lock()
+	sess := c.main.sess
+	c.mu.Unlock()
+	read = func() {
+		c.queue.Lock()
+		defer c.queue.Unlock()
+		c.mu.Lock()
+		current := c.main.sess == sess
+		c.mu.Unlock()
+		if current {
+			c.main.told = line
 		}
 	}
 	// The runtime calls recall during a compaction, with queue free; the
 	// directory changes not yet read arrive with the next prompt.
 	c.queue.Lock()
 	told := c.main.dirsTold
+	c.main.told = ""
 	c.queue.Unlock()
-	if text := c.dirsText(0, told, true); text != "" {
-		line += "\n" + text
+	if mode == policy.Execute && path != "" {
+		if plan, err := c.cfg.Plans.Read(); err == nil && strings.TrimSpace(plan) != "" {
+			text += " Its plan file is " + path + "."
+		}
 	}
-	return line
+	// No session is called for the roster: PiG may hold its lock here.
+	var running []string
+	for _, info := range c.cfg.Tasks.List() {
+		if info.Status != tool.TaskRunning {
+			continue
+		}
+		task := info.ID + " " + tool.TaskName(info)
+		if info.OutputFile != "" {
+			task += " [output: " + info.OutputFile + "]"
+		}
+		running = append(running, task)
+	}
+	if len(running) > 0 {
+		text += "\nRunning when the context was compacted:\n" + strings.Join(running, "\n")
+	}
+	if dirs := c.dirsText(0, told, true); dirs != "" {
+		text += "\n" + dirs
+	}
+	return text, read
 }
 
 // planApproval reports whether the session offers ExitPlanMode.

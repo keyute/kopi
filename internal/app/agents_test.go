@@ -2100,6 +2100,56 @@ func TestSubagentWithoutInstructionsIsToldTheAddedDirectoryButNotItsFiles(t *tes
 	assert.NotContains(t, req.raw, "use tabs")
 }
 
+func TestCompactionRecallsASubagentsAddedDirectories(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		instructions bool
+		add          bool
+	}{{"with their files", true, true}, {"without instruction files", false, true}, {"no added directory", true, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			sb := pigruntimetest.NewSandbox(t)
+			cfg, _, _ := dirConfig(t, sb, Config{})
+			def := agentDef("explorer")
+			def.Instructions = tc.instructions
+			a := newAgentHarness(t, sb, cfg, def)
+			dir := otherDir(t)
+			decide(t, a.c, dir, trust.Trusted)
+			if tc.add {
+				require.NoError(t, a.c.addDir(dir))
+			}
+			// As for the main session, the second prompt leaves the first, and the
+			// directories told with it, to the summary.
+			old, kept := strings.Repeat("a", 240_000), strings.Repeat("b", 240_000)
+			requests := make(chan childRequest, 1)
+			a.child.SetResponses([]ai.FauxResponseStep{
+				pigruntimetest.Text("first"), pigruntimetest.Text("second"), pigruntimetest.Text("the summary"), captureChild(requests, nil, "third"),
+			})
+			a.rootAcks(3)
+
+			id := a.launch(t, "explorer", "look", old)
+			a.untilStatus(t, id, tool.TaskCompleted)
+			for _, prompt := range []string{kept, "next"} {
+				w, err := a.c.Submit(t.Context(), id, prompt)
+				require.NoError(t, err)
+				wait(t, w.Done())
+			}
+
+			req := receiveChild(t, requests)
+			assert.Contains(t, req.raw, "the summary")
+			if !tc.add {
+				assert.NotContains(t, req.raw, "The workspace")
+				return
+			}
+			want := told(sb.Workspace, dir)
+			if !tc.instructions {
+				want, _, _ = strings.Cut(want, "\n")
+				assert.NotContains(t, req.raw, "use tabs")
+			}
+			assert.Equal(t, 1, strings.Count(req.raw, inJSON(t, want)), "recalled once")
+		})
+	}
+}
+
 func TestChildReviewUsesDeliveredPromptAuthorship(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	reviews := make(chan string, 2)

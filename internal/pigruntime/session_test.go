@@ -1849,21 +1849,48 @@ func recordNotices(t *testing.T, sess *Session) <-chan event.Event {
 
 var compacted = []event.Event{event.Notice{Text: "Compacting context (threshold)"}, event.Notice{Text: "Compaction done"}}
 
+// recallOf is a Recall that returns text with no read.
+func recallOf(text string) func() (string, func()) {
+	return func() (string, func()) { return text, nil }
+}
+
+// readRecall is a Recall that returns text; each run of its read appends to
+// reads the number of recall messages *sess then holds.
+func readRecall(sess **Session, text string, reads *[]int) func() (string, func()) {
+	return func() (string, func()) {
+		return text, func() {
+			n := 0
+			for _, e := range (*sess).inner.SessionManager().GetBranch() {
+				if strings.Contains(string(e.Raw()), recallType) {
+					n++
+				}
+			}
+			*reads = append(*reads, n)
+		}
+	}
+}
+
 func TestRecallFollowsCompactionWithoutAnotherRequest(t *testing.T) {
+	var sess *Session
+	var reads []int
 	for _, tc := range []struct {
-		name   string
-		recall func() string
-		want   []string
+		name      string
+		recall    func() (string, func())
+		want      []string
+		wantReads []int
 	}{
-		{"recall", func() string { return "recalled" }, []string{"kept prompt", "recalled", "next"}},
-		{"empty recall", func() string { return "" }, []string{"kept prompt", "next"}},
-		{"no recall", nil, []string{"kept prompt", "next"}},
+		{"recall", readRecall(&sess, "recalled", &reads), []string{"kept prompt", "recalled", "next"}, []int{1}},
+		{"no read", recallOf("recalled"), []string{"kept prompt", "recalled", "next"}, nil},
+		{"empty recall", readRecall(&sess, "", &reads), []string{"kept prompt", "next"}, nil},
+		{"no recall", nil, []string{"kept prompt", "next"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, faux := newTestRuntime(t, newSandbox(t))
 			requests := make(chan []ai.Message, 1)
 			faux.SetResponses([]ai.FauxResponseStep{reply("first"), reply("second"), reply("the summary"), captureRequest(requests, "third")})
-			sess, err := r.Open(t.Context(), OpenOptions{Model: fauxModel, SystemPrompt: kopiPrompt, Authority: policy.NewAuthority(), Recall: tc.recall})
+			reads = nil
+			var err error
+			sess, err = r.Open(t.Context(), OpenOptions{Model: fauxModel, SystemPrompt: kopiPrompt, Authority: policy.NewAuthority(), Recall: tc.recall})
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
 			notices := recordNotices(t, sess)
@@ -1878,6 +1905,7 @@ func TestRecallFollowsCompactionWithoutAnotherRequest(t *testing.T) {
 			_, err = sess.Send(t.Context(), Prompt{Text: "next"}, nil, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, afterSummary(t, <-requests, "the summary"))
+			assert.Equal(t, tc.wantReads, reads, "read once, with the message in the session")
 		})
 	}
 }
@@ -1886,9 +1914,11 @@ func TestRecallFollowsCompactionInsideRun(t *testing.T) {
 	r, faux := newTestRuntime(t, newSandbox(t))
 	requests := make(chan []ai.Message, 2)
 	faux.SetResponses([]ai.FauxResponseStep{reply("first"), callProbe(), reply("the summary"), captureRequest(requests, "second"), captureRequest(requests, "third")})
+	var sess *Session
+	var reads []int
 	sess, err := r.Open(t.Context(), OpenOptions{
 		Model: fauxModel, SystemPrompt: kopiPrompt, Tools: []tool.Tool{probeTool(okProbe)}, Authority: policy.NewAuthority(),
-		Recall: func() string { return "recalled" },
+		Recall: readRecall(&sess, "recalled", &reads),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
@@ -1901,6 +1931,7 @@ func TestRecallFollowsCompactionInsideRun(t *testing.T) {
 	assert.Equal(t, compacted, drain(notices))
 	assert.Equal(t, 4, faux.CallCount())
 	assert.Equal(t, []string{"kept prompt"}, afterSummary(t, <-requests, "the summary"), "the run's next request follows the compaction without the recalled line")
+	assert.Equal(t, []int{1}, reads, "read once, with the message in the session")
 
 	_, err = sess.Send(t.Context(), Prompt{Text: "next"}, nil, nil)
 	require.NoError(t, err)
@@ -1913,10 +1944,13 @@ func TestRecallSkipsFailedCompaction(t *testing.T) {
 		reply("first"), reply("second"),
 		ai.FauxAssistantMessage(ai.FauxContentString(""), ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonError), ErrorMessage: "invalid request: bad thing"}),
 	})
-	var recalls atomic.Int32
+	var recalls, reads atomic.Int32
 	sess, err := r.Open(t.Context(), OpenOptions{
 		Model: fauxModel, SystemPrompt: kopiPrompt, Authority: policy.NewAuthority(),
-		Recall: func() string { recalls.Add(1); return "recalled" },
+		Recall: func() (string, func()) {
+			recalls.Add(1)
+			return "recalled", func() { reads.Add(1) }
+		},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
@@ -1931,6 +1965,7 @@ func TestRecallSkipsFailedCompaction(t *testing.T) {
 	assert.Equal(t, compacted[0], evs[0])
 	assert.Contains(t, evs[1].(event.Notice).Text, "Compaction failed")
 	assert.Zero(t, recalls.Load())
+	assert.Zero(t, reads.Load())
 }
 
 func TestRecallBeforeTheSendsOwnPromptDoesNotReadItsModeLine(t *testing.T) {
@@ -1940,7 +1975,7 @@ func TestRecallBeforeTheSendsOwnPromptDoesNotReadItsModeLine(t *testing.T) {
 		ai.FauxAssistantMessage(ai.FauxContentString("second"), ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonAborted)}),
 		reply("the summary"), reply("third"),
 	})
-	sess, err := r.Open(t.Context(), OpenOptions{Model: fauxModel, SystemPrompt: kopiPrompt, Authority: policy.NewAuthority(), Recall: func() string { return "recalled" }})
+	sess, err := r.Open(t.Context(), OpenOptions{Model: fauxModel, SystemPrompt: kopiPrompt, Authority: policy.NewAuthority(), Recall: recallOf("recalled")})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, sess.Close(context.Background())) })
 	notices := recordNotices(t, sess)
