@@ -88,7 +88,9 @@ func translate(ev agent.AgentEvent) (event.Event, bool) {
 		case ev.Aborted:
 			return event.Notice{Text: "Compaction aborted"}, true
 		case ev.ErrorMessage != "":
-			return event.Notice{Text: "Compaction failed: " + pigTexts.Replace(ev.ErrorMessage)}, true
+			// PiG v0.9.6 already prefixes a manual compaction's message; recheck on a bump.
+			message := strings.TrimPrefix(ev.ErrorMessage, "Compaction failed: ")
+			return event.Notice{Text: "Compaction failed: " + pigTexts.Replace(message)}, true
 		}
 		return event.Notice{Text: "Compaction done"}, true
 	}

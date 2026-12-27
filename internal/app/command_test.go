@@ -591,6 +591,133 @@ func TestModelChangeThatAcquiresLifeAfterCloseChangesNothing(t *testing.T) {
 	assert.Equal(t, before, h.c.Model())
 }
 
+// openCompactableHarness is a harness whose session holds enough for /compact
+// to summarise.
+func openCompactableHarness(t *testing.T, cfg Config) *harness {
+	t.Helper()
+	h, _ := openHarness(t, cfg)
+	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("first"), pigruntimetest.Text("second")})
+	h.turn(t, "old prompt")
+	// More than PiG keeps verbatim, so the turn before it is summarised.
+	h.turn(t, strings.Repeat("a", 100_000))
+	return h
+}
+
+// heldSummary closes started when the summary is requested and answers once
+// gate is closed.
+func heldSummary(started chan<- struct{}, gate <-chan struct{}) ai.FauxResponseStep {
+	return ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+		close(started)
+		<-gate
+		return ai.FauxAssistantMessage(ai.FauxContentString("the summary"), ai.FauxAssistantMessageOptions{}), nil
+	})
+}
+
+func TestCompactCommandCompactsAnIdleSession(t *testing.T) {
+	h := openCompactableHarness(t, Config{})
+	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("the summary")})
+	starts := subscribeTo[event.TurnStart](h.c)
+	notices := subscribeTo[event.Notice](h.c)
+	ends := turnEnds(h.c)
+
+	w, err := h.c.Submit(t.Context(), Main, "/compact")
+	require.NoError(t, err)
+	assert.Nil(t, w)
+
+	start := receiveEvent(t, starts)
+	assert.Empty(t, start.Prompt)
+	assert.Equal(t, event.Notice{Text: "Compacting context (manual)"}, receiveEvent(t, notices))
+	assert.Equal(t, event.Notice{Text: "Compaction done"}, receiveEvent(t, notices))
+	end := receiveEnd(t, ends)
+	assert.Equal(t, start.WorkID, end.WorkID)
+	assert.Equal(t, event.Outcome{Status: event.Completed}, end.Outcome)
+	assert.Equal(t, 3, h.faux.CallCount(), "two replies and the summary")
+}
+
+func TestCompactCommandRefusedWhileATurnRuns(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	h, _ := openHarness(t, Config{Tools: []tool.Tool{releaseTool(started, release)}})
+	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.ToolCalls(call("Hold", "call-1")), pigruntimetest.Text("done")})
+	w, err := h.c.Submit(t.Context(), Main, "hold")
+	require.NoError(t, err)
+	wait(t, started)
+
+	_, err = h.c.Submit(t.Context(), Main, "/compact")
+
+	assert.ErrorIs(t, err, ErrWorkStillRunning)
+	close(release)
+	wait(t, w.Done())
+}
+
+func TestCompactCommandRefusedWhileASilentRecordIsInFlight(t *testing.T) {
+	h, _ := openHarness(t, Config{})
+	works := h.c.FollowWork()
+	defer works.Close()
+
+	// Hold the state of a silent record that has not read its command yet.
+	handed := &entry{cmd: &userCommand{text: "echo hi", state: event.CommandStopped}, handed: true}
+	h.c.queue.Lock()
+	h.c.main.recording = true
+	h.c.main.queued = []*entry{handed}
+	h.c.queue.Unlock()
+
+	w, err := h.c.Submit(t.Context(), Main, "/compact")
+
+	assert.ErrorIs(t, err, ErrBusy)
+	assert.Nil(t, w)
+	if registered, _, _ := works.Next(); registered != nil {
+		t.Errorf("unexpected work registered: %s", registered.ID())
+	}
+	h.c.queue.Lock()
+	defer h.c.queue.Unlock()
+	require.Len(t, h.c.main.queued, 1)
+	assert.Same(t, handed, h.c.main.queued[0])
+	assert.True(t, handed.handed, "the silent record still owns the command")
+}
+
+func TestInterruptStopsACompaction(t *testing.T) {
+	h := openCompactableHarness(t, Config{})
+	started, gate := make(chan struct{}), make(chan struct{})
+	h.faux.SetResponses([]ai.FauxResponseStep{heldSummary(started, gate)})
+	notices := subscribeTo[event.Notice](h.c)
+	ends := turnEnds(h.c)
+
+	_, err := h.c.Submit(t.Context(), Main, "/compact")
+	require.NoError(t, err)
+	wait(t, started)
+	assert.True(t, h.c.Interrupt(Main))
+	close(gate)
+
+	assert.Equal(t, event.Outcome{Status: event.Interrupted}, receiveEnd(t, ends).Outcome)
+	assert.Equal(t, event.Notice{Text: "Compacting context (manual)"}, receiveEvent(t, notices))
+	assert.Equal(t, event.Notice{Text: "Compaction aborted"}, receiveEvent(t, notices))
+}
+
+func TestPromptDuringACompactionIsSentAfterIt(t *testing.T) {
+	h := openCompactableHarness(t, Config{})
+	started, gate := make(chan struct{}), make(chan struct{})
+	requests := make(chan pigruntimetest.Request, 1)
+	h.faux.SetResponses([]ai.FauxResponseStep{heldSummary(started, gate), pigruntimetest.Capture(t, requests, "answer")})
+	starts := subscribeTo[event.TurnStart](h.c)
+	ends := turnEnds(h.c)
+
+	_, err := h.c.Submit(t.Context(), Main, "/compact keep the file names")
+	require.NoError(t, err)
+	wait(t, started)
+	w, err := h.c.Submit(t.Context(), Main, "next")
+	require.NoError(t, err)
+	assert.Nil(t, w)
+	close(gate)
+
+	texts := receive(t, requests).UserTexts
+	assert.Contains(t, texts[0], "the summary")
+	assert.Equal(t, "next", texts[len(texts)-1])
+	first := receiveEnd(t, ends)
+	assert.Equal(t, first.WorkID, receiveEnd(t, ends).WorkID)
+	assert.Empty(t, receiveEvent(t, starts).Prompt)
+	assert.Equal(t, event.TurnStart{WorkID: first.WorkID, Prompt: "next"}, receiveEvent(t, starts))
+}
+
 // assertModelChangeDone waits for the model change that emitted its events to release the controller.
 func assertModelChangeDone(t *testing.T, h *harness) {
 	t.Helper()

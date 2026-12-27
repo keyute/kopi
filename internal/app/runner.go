@@ -366,6 +366,18 @@ func (r *runner) newWork(ctx context.Context) *Work {
 // than anything queued; with no parts it is a wake or a turn of the ready
 // input. It returns the error of role.begin, with nothing registered.
 func (r *runner) startTurn(ctx context.Context, parts []pigruntime.Prompt) (*Work, error) {
+	w, err := r.registerLocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r.start(w, parts)
+	return w, nil
+}
+
+// registerLocked makes a new Work r.work and admits it. It must be called with
+// queue and mu held; it releases mu. It returns the error of role.begin, with
+// nothing registered.
+func (r *runner) registerLocked(ctx context.Context) (*Work, error) {
 	c := r.c
 	w := r.newWork(ctx)
 	r.work = w
@@ -377,8 +389,44 @@ func (r *runner) startTurn(ctx context.Context, parts []pigruntime.Prompt) (*Wor
 		w.cancel()
 		return nil, err
 	}
-	r.start(w, parts)
 	return w, nil
+}
+
+// startCompact starts a turn whose first send compacts the session. It takes
+// nothing from the queue; that goes with the sends that follow.
+func (r *runner) startCompact(ctx context.Context, instructions string) error {
+	c := r.c
+	c.queue.Lock()
+	defer c.queue.Unlock()
+	c.mu.Lock()
+	var err error
+	switch {
+	case c.closed:
+		err = ErrNoSession
+	case c.login != nil:
+		err = ErrLoggingIn
+	case r.sess == nil:
+		err = ErrNoSession
+	case c.switching != nil || r.changingModel() || r.recording:
+		err = ErrBusy
+	case r.work != nil:
+		err = fmt.Errorf("failed to compact: %w", ErrWorkStillRunning)
+	}
+	if err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	sess, emit := r.sess, r.emit
+	w, err := r.registerLocked(ctx)
+	if err != nil {
+		return err
+	}
+	w.compact = &instructions
+	c.signalLocked()
+	emit(event.TurnStart{WorkID: w.id})
+	sendCtx := w.sendCtx
+	c.wg.Go(func() { r.runTurn(sendCtx, sess, emit, w, nil, nil) })
+	return nil
 }
 
 // start sends the turn r.plan makes of parts on w, which is r.work and has been
@@ -565,12 +613,13 @@ func (r *runner) anyHanded() bool {
 	return slices.ContainsFunc(r.queued, func(e *entry) bool { return e.handed })
 }
 
-// runTurn sends parts and notices, then keeps sending while settle finds input
-// to continue with or the ready input asks for a reply. The decision, the final
-// TurnEnd and what follows it are one queue section, so no input, notice or
-// interrupt lands after the Work found nothing left but before it is
-// deregistered. Only a switch-held terminal TurnEnd may be deferred past
-// deregistration; the switch resolves it before advancing the relay epoch.
+// runTurn sends parts and notices, or compacts when w.compact is set, then keeps
+// sending while settle finds input to continue with or the ready input asks for
+// a reply. The decision, the final TurnEnd and what follows it are one queue
+// section, so no input, notice or interrupt lands after the Work found nothing
+// left but before it is deregistered. Only a switch-held terminal TurnEnd may be
+// deferred past deregistration; the switch resolves it before advancing the
+// relay epoch.
 func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit func(event.Event), w *Work, parts []pigruntime.Prompt, notices []pigruntime.Notice) {
 	c := r.c
 	// carry keeps a send-now's raise subject to the session's effort revision;
@@ -591,7 +640,12 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 				res.UndeliveredNotices = notices
 			}
 		}
-		if err == nil {
+		switch compact := w.compact; {
+		case compact != nil:
+			w.compact = nil
+			res.Outcome, err = sess.Compact(ctx, *compact)
+			res.Sent = res.Outcome.Status == event.Completed
+		case err == nil:
 			p := joined(parts)
 			p.Read = r.promptRead(parts)
 			p.Continuation = carry

@@ -38,7 +38,7 @@ Declare a model Kopi does not know in `runtime/models.json`. It takes the API, b
 
 `runtime/models.json` is trusted configuration: its `apiKey` can run a shell command.
 
-Kopi compacts the conversation on its own once it passes `contextWindow` less 16384 tokens, or after a reply whose input exceeded `contextWindow`; the value is not checked against what the provider accepts. There is no `/compact`. Compaction changes only what the model reads (a summary, then the latest messages); the transcript keeps the earlier conversation.
+Kopi compacts the conversation on its own once it passes `contextWindow` less 16384 tokens, or after a reply whose input exceeded `contextWindow`; the value is not checked against what the provider accepts. [`/compact`](usage.md#compact) does it on request. Compaction changes only what the model reads (a summary, then the latest messages); the transcript keeps the earlier conversation.
 
 ## Identity
 
