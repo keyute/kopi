@@ -262,7 +262,7 @@ func TestRecallCountsItsModeLineAsTold(t *testing.T) {
 	h.c.ToggleMode()
 	text, read := h.c.recall()
 	assert.Equal(t, "The session is in execute mode.", text)
-	assert.Equal(t, h.planLine(), h.c.main.told, "not read yet")
+	assert.Empty(t, h.c.main.told, "not read yet")
 	read()
 	h.c.ToggleMode()
 	assert.Equal(t, [][]string{{"two", h.planLine()}}, h.userTexts(t, "two"), "the recall left the model in execute mode")
@@ -285,6 +285,19 @@ func TestRecallReadAfterAPromptsModeLineOffersTheCurrentLineAgain(t *testing.T) 
 	read()
 
 	assert.Equal(t, [][]string{{"three", execLine}}, h.userTexts(t, "three"), "the recalled plan line is the last the model read")
+}
+
+func TestAPromptHandedOverBeforeTheRecallIsReadCarriesTheModeLine(t *testing.T) {
+	h := modeHarness(t)
+	h.userTexts(t, "one")
+
+	h.c.ToggleMode()
+	_, read := h.c.recall()
+	h.c.ToggleMode()
+	assert.Equal(t, [][]string{{"two", h.planLine()}}, h.userTexts(t, "two"))
+	read()
+
+	assert.Equal(t, [][]string{{"three", h.planLine()}}, h.userTexts(t, "three"), "the recalled execute line is the last the model read")
 }
 
 func TestRecallListsTheRunningTasksBeforeTheDirectories(t *testing.T) {

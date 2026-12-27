@@ -90,8 +90,9 @@ func modeLine(mode policy.Mode, planPath string, approval bool) string {
 // recall is what the main session's model is told again after a compaction,
 // which may have summarised it away: the mode line, in execute mode the plan
 // file when it has content, the tasks still running, and the directories it has
-// read. read records the mode line as told, and is for when the model has read
-// text.
+// read. The call clears the mode line told, so the next prompt handed over
+// carries the current line. read records the recall's line as told, and is for
+// when the model has read text.
 func (c *Controller) recall() (text string, read func()) {
 	mode, path := c.mode(), c.cfg.Plans.Path()
 	line := modeLine(mode, path, c.planApproval())
@@ -113,6 +114,7 @@ func (c *Controller) recall() (text string, read func()) {
 	// directory changes not yet read arrive with the next prompt.
 	c.queue.Lock()
 	told := c.main.dirsTold
+	c.main.told = ""
 	c.queue.Unlock()
 	if mode == policy.Execute && path != "" {
 		if plan, err := c.cfg.Plans.Read(); err == nil && strings.TrimSpace(plan) != "" {
