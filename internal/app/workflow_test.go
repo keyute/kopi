@@ -1366,6 +1366,63 @@ func TestWorkflowAgentIsToldAllTheAddedDirectoriesWithItsPrompt(t *testing.T) {
 	assert.Contains(t, req.raw, inJSON(t, told(sb.Workspace, first, second)))
 }
 
+func TestCompactionRecallsAWorkflowAgentsAddedDirectories(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		instructions bool
+		add          bool
+	}{{"with their files", true, true}, {"without instruction files", false, true}, {"no added directory", true, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			sb := pigruntimetest.NewSandbox(t)
+			cfg, _, _ := dirConfig(t, sb, Config{})
+			def := agentDef("explorer")
+			def.Instructions = tc.instructions
+			a := newWorkflowHarness(t, sb, cfg, def)
+			dir := otherDir(t)
+			decide(t, a.c, dir, trust.Trusted)
+			if tc.add {
+				require.NoError(t, a.c.addDir(dir))
+			}
+			// The reply alone is more than PiG keeps verbatim, so the prompt, and
+			// the directories told with it, are summarised inside the run. The
+			// recall joins at the end of the turn after the compaction.
+			steps := []ai.FauxResponseStep{
+				ai.FauxAssistantMessage(
+					ai.FauxContentBlocks{ai.FauxText(strings.Repeat("b", 240_000)), ai.FauxToolCall("Missing", map[string]any{}, &ai.FauxToolCallOptions{ID: "m1"})},
+					ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+				),
+				pigruntimetest.Text("the summary"),
+			}
+			if tc.add {
+				// PiG summarises the directories' message apart from the prompt.
+				steps = append(steps, pigruntimetest.Text("the rest of the summary"))
+			}
+			requests := make(chan childRequest, 1)
+			a.child.SetResponses(append(steps,
+				pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "Missing", ID: "m2"}),
+				captureChild(requests, nil, "done"),
+			))
+			a.rootAcks(1)
+
+			id := a.startWorkflow(t, "audit", `return await agent("a".repeat(240000), {agentType: "explorer"})`)
+			req := receiveChild(t, requests)
+			a.untilStatus(t, id, tool.TaskCompleted)
+
+			assert.Contains(t, req.raw, "the summary")
+			if !tc.add {
+				assert.NotContains(t, req.raw, "The workspace")
+				return
+			}
+			want := told(sb.Workspace, dir)
+			if !tc.instructions {
+				want, _, _ = strings.Cut(want, "\n")
+				assert.NotContains(t, req.raw, "use tabs")
+			}
+			assert.Equal(t, 1, strings.Count(req.raw, inJSON(t, want)), "recalled once")
+		})
+	}
+}
+
 func TestWorkflowAgentWithoutInstructionsIsToldTheAddedDirectoryButNotItsFiles(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	cfg, _, _ := dirConfig(t, sb, Config{})

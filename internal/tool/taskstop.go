@@ -51,7 +51,7 @@ func NewTaskStop(tasks *Tasks) Tool {
 			if !stopped {
 				status = "already " + info.StatusText()
 			}
-			return Result{Text: fmt.Sprintf("Task %s %s.%s\n%s", info.ID, status, namedTaskResult, taskName(info))}, nil
+			return Result{Text: fmt.Sprintf("Task %s %s.%s\n%s", info.ID, status, namedTaskResult, TaskName(info))}, nil
 		},
 		Display: Display{
 			Phrase: func(raw json.RawMessage) Phrase {
@@ -113,10 +113,10 @@ const (
 	nameWorkflow = "Workflow"
 )
 
-// taskName is the line that names a task by what it is: "Agent: explore › look",
+// TaskName is the line that names a task by what it is: "Agent: explore › look",
 // "Command: make test" or "Workflow: audit", each on one line. Only a command is
 // cut like a Bash title; a description keeps its first line.
-func taskName(info TaskInfo) string {
+func TaskName(info TaskInfo) string {
 	if info.Agent == "" {
 		return nameCommand + ": " + titleLine(info.Command)
 	}

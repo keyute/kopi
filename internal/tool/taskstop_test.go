@@ -175,7 +175,7 @@ func TestTaskNameLine(t *testing.T) {
 		{"long agent", TaskInfo{Agent: "explore", Command: long}, "Agent: explore › " + long, "Agent", "explore › " + long},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.line, taskName(tc.info))
+			assert.Equal(t, tc.line, TaskName(tc.info))
 
 			kind, name, ok := readTaskName("Task t1 completed. [named task]\n" + tc.line + "\nout")
 			assert.True(t, ok)

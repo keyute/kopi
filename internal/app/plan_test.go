@@ -249,6 +249,43 @@ func TestCompactionRecallsTheModeLine(t *testing.T) {
 	}
 }
 
+func TestRecallCountsItsModeLineAsTold(t *testing.T) {
+	h := modeHarness(t)
+	h.userTexts(t, "one")
+
+	h.c.ToggleMode()
+	assert.Equal(t, "The session is in execute mode.", h.c.recall())
+	h.c.ToggleMode()
+	assert.Equal(t, [][]string{{"two", h.planLine()}}, h.userTexts(t, "two"), "the recall left the model in execute mode")
+
+	writePlan(t, h, "# Plan\n")
+	h.c.ToggleMode()
+	h.c.recall()
+	assert.Equal(t, [][]string{{"three"}}, h.userTexts(t, "three"), "the recalled line is not sent again")
+}
+
+func TestRecallListsTheRunningTasksBeforeTheDirectories(t *testing.T) {
+	d := newDirHarness(t, Config{}, true)
+	dir := otherDir(t)
+	d.addTrusted(t, dir)
+	d.userTexts(t, "one")
+	d.tasks.infos = []tool.TaskInfo{
+		{ID: "t1", Command: "npm run dev", Status: tool.TaskRunning, OutputFile: "/out/t1.txt"},
+		{ID: "t2", Command: "find the callers", Agent: "explorer", Status: tool.TaskRunning},
+		{ID: "t3", Command: "audit the routes", Agent: tool.WorkflowAgent, Status: tool.TaskRunning},
+		{ID: "t4", Command: "make", Status: tool.TaskCompleted},
+	}
+
+	assert.Equal(t, d.planLine()+"\nRunning when the context was compacted:\n"+
+		"t1 Command: npm run dev [output: /out/t1.txt]\n"+
+		"t2 Agent: explorer › find the callers\n"+
+		"t3 Workflow: audit the routes\n"+
+		told(d.sb.Workspace, dir), d.c.recall())
+
+	d.tasks.infos = []tool.TaskInfo{{ID: "t1", Command: "make", Status: tool.TaskCompleted}}
+	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), d.c.recall(), "nothing runs")
+}
+
 func TestExitPlanModeToolIsAttendedOnlyAndNeverForAgents(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	plans := tool.NewPlans(sb.Home + "/plans")
@@ -572,6 +609,7 @@ func TestRecallLeavesOutDirectoriesNotRead(t *testing.T) {
 	c := &Controller{authority: policy.NewAuthority()}
 	c.cfg.Workspace = "/ws"
 	c.main = &runner{c: c}
+	c.cfg.Tasks = &fakeTasks{}
 	c.dirs = []addedDir{{dir: tool.Dir{Real: "/one"}}}
 	handed := c.main.tell([]pigruntime.Prompt{{Text: "a"}})
 	line := modeLine(policy.Plan, "", false)

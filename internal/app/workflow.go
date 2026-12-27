@@ -326,8 +326,13 @@ func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Eve
 	c.mu.Unlock()
 	emit(event.TurnStart{Prompt: prompt})
 	start := time.Now()
-	dirs := c.dirsText(0, c.dirCount(), !run.noFiles)
-	res, err := run.sess.Send(sendCtx, pigruntime.Prompt{Text: prompt, FromAgent: true, Mode: dirs, Read: run.promptRead([]pigruntime.Prompt{{Text: prompt, FromAgent: true}})}, nil, nil)
+	n := c.dirCount()
+	dirsRead := func() {
+		c.queue.Lock()
+		defer c.queue.Unlock()
+		run.dirsTold = n
+	}
+	res, err := run.sess.Send(sendCtx, pigruntime.Prompt{Text: prompt, FromAgent: true, Mode: c.dirsText(0, n, !run.noFiles), ModeRead: dirsRead, Read: run.promptRead([]pigruntime.Prompt{{Text: prompt, FromAgent: true}})}, nil, nil)
 	if err != nil {
 		res.Outcome = event.Outcome{Status: event.Failed, Message: err.Error()}
 	}
