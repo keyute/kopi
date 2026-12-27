@@ -649,6 +649,32 @@ func TestCompactCommandRefusedWhileATurnRuns(t *testing.T) {
 	wait(t, w.Done())
 }
 
+func TestCompactCommandRefusedWhileASilentRecordIsInFlight(t *testing.T) {
+	h, _ := openHarness(t, Config{})
+	works := h.c.FollowWork()
+	defer works.Close()
+
+	// Hold the state of a silent record that has not read its command yet.
+	handed := &entry{cmd: &userCommand{text: "echo hi", state: event.CommandStopped}, handed: true}
+	h.c.queue.Lock()
+	h.c.main.recording = true
+	h.c.main.queued = []*entry{handed}
+	h.c.queue.Unlock()
+
+	w, err := h.c.Submit(t.Context(), Main, "/compact")
+
+	assert.ErrorIs(t, err, ErrBusy)
+	assert.Nil(t, w)
+	if registered, _, _ := works.Next(); registered != nil {
+		t.Errorf("unexpected work registered: %s", registered.ID())
+	}
+	h.c.queue.Lock()
+	defer h.c.queue.Unlock()
+	require.Len(t, h.c.main.queued, 1)
+	assert.Same(t, handed, h.c.main.queued[0])
+	assert.True(t, handed.handed, "the silent record still owns the command")
+}
+
 func TestInterruptStopsACompaction(t *testing.T) {
 	h := openCompactableHarness(t, Config{})
 	started, gate := make(chan struct{}), make(chan struct{})

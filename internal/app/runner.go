@@ -407,7 +407,7 @@ func (r *runner) startCompact(ctx context.Context, instructions string) error {
 		err = ErrLoggingIn
 	case r.sess == nil:
 		err = ErrNoSession
-	case c.switching != nil || r.changingModel():
+	case c.switching != nil || r.changingModel() || r.recording:
 		err = ErrBusy
 	case r.work != nil:
 		err = fmt.Errorf("failed to compact: %w", ErrWorkStillRunning)
