@@ -254,11 +254,11 @@ func (c *Controller) openChild(ctx context.Context, spec agentSpec, tools []tool
 		Review:       c.reviewer(run.rec),
 		Waiting:      c.waiting(run),
 		Nested:       nested,
-		Recall: func() string {
+		Recall: func() (string, func()) {
 			c.queue.Lock()
 			told := run.dirsTold
 			c.queue.Unlock()
-			return c.dirsText(0, told, !run.noFiles)
+			return c.dirsText(0, told, !run.noFiles), nil
 		},
 	})
 	if err != nil {

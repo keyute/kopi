@@ -80,8 +80,7 @@ type runner struct {
 	// pending. A read of an earlier run's notice, still queued when the subagent
 	// ran again, does not clear it.
 	unread event.TaskEnded
-	// told is the last mode line the session's model has read or was sent after
-	// a compaction; "" when none has.
+	// told is the last mode line the session's model has read; "" when none has.
 	// Only the main session's is used.
 	told string
 	// dirsTold is how many entries of the directory log the session's model has read.

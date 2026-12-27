@@ -187,20 +187,26 @@ func TestModeLineSteersToThePlanOnlyWhereItCanBeApproved(t *testing.T) {
 	assert.Equal(t, "The session is in execute mode.", modeLine(policy.Execute, "/plans/s.md", true))
 }
 
+// recallText is the text recall returns, left unread.
+func recallText(c *Controller) string {
+	text, _ := c.recall()
+	return text
+}
+
 func TestRecallNamesThePlanFileInExecuteModeOnceItHasContent(t *testing.T) {
 	h := modeHarness(t)
-	assert.Equal(t, h.planLine(), h.c.recall())
+	assert.Equal(t, h.planLine(), recallText(h.c))
 
 	h.c.enterExecute()
-	assert.Equal(t, "The session is in execute mode.", h.c.recall(), "no plan was written")
+	assert.Equal(t, "The session is in execute mode.", recallText(h.c), "no plan was written")
 	writePlan(t, h, " \n")
-	assert.Equal(t, "The session is in execute mode.", h.c.recall(), "the plan is blank")
+	assert.Equal(t, "The session is in execute mode.", recallText(h.c), "the plan is blank")
 	writePlan(t, h, "# Plan\n")
-	assert.Equal(t, "The session is in execute mode. Its plan file is "+h.c.PlanFile()+".", h.c.recall())
+	assert.Equal(t, "The session is in execute mode. Its plan file is "+h.c.PlanFile()+".", recallText(h.c))
 
 	h, _ = openHarness(t, Config{})
 	h.c.enterExecute()
-	assert.Equal(t, "The session is in execute mode.", h.c.recall(), "the session has no plan file")
+	assert.Equal(t, "The session is in execute mode.", recallText(h.c), "the session has no plan file")
 }
 
 func TestCompactionRecallsTheModeLine(t *testing.T) {
@@ -254,14 +260,31 @@ func TestRecallCountsItsModeLineAsTold(t *testing.T) {
 	h.userTexts(t, "one")
 
 	h.c.ToggleMode()
-	assert.Equal(t, "The session is in execute mode.", h.c.recall())
+	text, read := h.c.recall()
+	assert.Equal(t, "The session is in execute mode.", text)
+	assert.Equal(t, h.planLine(), h.c.main.told, "not read yet")
+	read()
 	h.c.ToggleMode()
 	assert.Equal(t, [][]string{{"two", h.planLine()}}, h.userTexts(t, "two"), "the recall left the model in execute mode")
 
 	writePlan(t, h, "# Plan\n")
 	h.c.ToggleMode()
-	h.c.recall()
+	_, read = h.c.recall()
+	read()
 	assert.Equal(t, [][]string{{"three"}}, h.userTexts(t, "three"), "the recalled line is not sent again")
+}
+
+func TestRecallReadAfterAPromptsModeLineOffersTheCurrentLineAgain(t *testing.T) {
+	const execLine = "The session is in execute mode."
+	h := modeHarness(t)
+	h.userTexts(t, "one")
+
+	_, read := h.c.recall()
+	h.c.ToggleMode()
+	assert.Equal(t, [][]string{{"two", execLine}}, h.userTexts(t, "two"))
+	read()
+
+	assert.Equal(t, [][]string{{"three", execLine}}, h.userTexts(t, "three"), "the recalled plan line is the last the model read")
 }
 
 func TestRecallListsTheRunningTasksBeforeTheDirectories(t *testing.T) {
@@ -280,10 +303,10 @@ func TestRecallListsTheRunningTasksBeforeTheDirectories(t *testing.T) {
 		"t1 Command: npm run dev [output: /out/t1.txt]\n"+
 		"t2 Agent: explorer › find the callers\n"+
 		"t3 Workflow: audit the routes\n"+
-		told(d.sb.Workspace, dir), d.c.recall())
+		told(d.sb.Workspace, dir), recallText(d.c))
 
 	d.tasks.infos = []tool.TaskInfo{{ID: "t1", Command: "make", Status: tool.TaskCompleted}}
-	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), d.c.recall(), "nothing runs")
+	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), recallText(d.c), "nothing runs")
 }
 
 func TestExitPlanModeToolIsAttendedOnlyAndNeverForAgents(t *testing.T) {
@@ -456,11 +479,11 @@ func TestRecallAfterARemovalNeitherPanicsNorListsTheDirectory(t *testing.T) {
 	d.addTrusted(t, dir)
 	d.userTexts(t, "one")
 	require.NoError(t, d.c.removeDir(dir))
-	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), d.c.recall(), "the session has not read the removal")
+	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), recallText(d.c), "the session has not read the removal")
 
 	d.userTexts(t, "two")
 
-	assert.Equal(t, d.planLine(), d.c.recall())
+	assert.Equal(t, d.planLine(), recallText(d.c))
 }
 
 func TestResumedSessionToldBeforeARemovalIsToldOfIt(t *testing.T) {
@@ -613,10 +636,10 @@ func TestRecallLeavesOutDirectoriesNotRead(t *testing.T) {
 	c.dirs = []addedDir{{dir: tool.Dir{Real: "/one"}}}
 	handed := c.main.tell([]pigruntime.Prompt{{Text: "a"}})
 	line := modeLine(policy.Plan, "", false)
-	assert.Equal(t, line, c.recall(), "handed over, not read")
+	assert.Equal(t, line, recallText(c), "handed over, not read")
 
 	handed[0].ModeRead()
-	assert.Equal(t, line+"\n"+c.dirsText(0, 1, true), c.recall())
+	assert.Equal(t, line+"\n"+c.dirsText(0, 1, true), recallText(c))
 }
 
 func TestSubagentRunnerIsToldTheDirectoriesButNotTheMode(t *testing.T) {
@@ -638,10 +661,10 @@ func TestRecallCarriesTheAddedDirectories(t *testing.T) {
 	dir := otherDir(t)
 	decide(t, d.c, dir, trust.Trusted)
 	require.NoError(t, d.c.addDir(dir))
-	assert.Equal(t, d.planLine(), d.c.recall(), "a directory the session has not been told arrives with the next prompt")
+	assert.Equal(t, d.planLine(), recallText(d.c), "a directory the session has not been told arrives with the next prompt")
 
 	d.userTexts(t, "hi")
-	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), d.c.recall())
+	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), recallText(d.c))
 }
 
 func TestCompactionRecallsTheAddedDirectories(t *testing.T) {

@@ -144,26 +144,39 @@ func recallMessage(text string) extension.CustomMessageRef {
 	return extension.CustomMessageRef{CustomType: recallType, Content: text, Display: false}
 }
 
-// recallAfterCompaction sends text() as a recall message after every compaction that
-// succeeded, for the session's lifetime.
+// recallAfterCompaction sends recall's text as a recall message after every
+// compaction that succeeded, for the session's lifetime, and calls its read once
+// such a message is in the session.
 //
 // The message does not trigger a turn: PiG appends such a message at the end of
 // the turn in progress, before an overflow retry, or at once when no run is
 // active. A steered one would count as queued input after a final reply and
 // make PiG request the model again.
-func (s *Session) recallAfterCompaction(text func() string) {
+func (s *Session) recallAfterCompaction(recall func() (string, func())) {
 	passive := false
+	// read is the latest recall's: of two pending messages the later one is what
+	// stands, so either arriving reports it.
+	var read func()
 	s.inner.Subscribe(func(ev agent.AgentEvent) {
-		end, ok := ev.(agent.CompactionEndEvent)
-		if !ok || end.Aborted || end.ErrorMessage != "" {
-			return
-		}
-		line := text()
-		if line == "" {
-			return
-		}
-		if err := s.inner.SendCustomMessage(context.Background(), recallMessage(line), &extension.SendMessageOptions{TriggerTurn: &passive}); err != nil {
-			slog.Warn("failed to recall after compaction", "error", err)
+		switch ev := ev.(type) {
+		case agent.MessageStartEvent:
+			if isRecall(ev.Message) && read != nil {
+				read()
+			}
+		case agent.CompactionEndEvent:
+			if ev.Aborted || ev.ErrorMessage != "" {
+				return
+			}
+			text, textRead := recall()
+			if text == "" {
+				return
+			}
+			// Set first: with no run active the message starts before the send
+			// returns.
+			read = textRead
+			if err := s.inner.SendCustomMessage(context.Background(), recallMessage(text), &extension.SendMessageOptions{TriggerTurn: &passive}); err != nil {
+				slog.Warn("failed to recall after compaction", "error", err)
+			}
 		}
 	})
 }
@@ -262,6 +275,11 @@ func isNotice(m agent.AgentMessage) bool {
 func isMode(m agent.AgentMessage) bool {
 	t, _ := m.Custom["customType"].(string)
 	return t == modeType
+}
+
+func isRecall(m agent.AgentMessage) bool {
+	t, _ := m.Custom["customType"].(string)
+	return t == recallType
 }
 
 func toAI(images []Image) []ai.ImageContent {

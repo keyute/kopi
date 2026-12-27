@@ -88,21 +88,35 @@ func modeLine(mode policy.Mode, planPath string, approval bool) string {
 }
 
 // recall is what the main session's model is told again after a compaction,
-// which may have summarised it away: the mode line, which counts as told, in
-// execute mode the plan file when it has content, the tasks still running, and
-// the directories it has read.
-func (c *Controller) recall() string {
+// which may have summarised it away: the mode line, in execute mode the plan
+// file when it has content, the tasks still running, and the directories it has
+// read. read records the mode line as told, and is for when the model has read
+// text.
+func (c *Controller) recall() (text string, read func()) {
 	mode, path := c.mode(), c.cfg.Plans.Path()
 	line := modeLine(mode, path, c.planApproval())
+	text = line
+	c.mu.Lock()
+	sess := c.main.sess
+	c.mu.Unlock()
+	read = func() {
+		c.queue.Lock()
+		defer c.queue.Unlock()
+		c.mu.Lock()
+		current := c.main.sess == sess
+		c.mu.Unlock()
+		if current {
+			c.main.told = line
+		}
+	}
 	// The runtime calls recall during a compaction, with queue free; the
 	// directory changes not yet read arrive with the next prompt.
 	c.queue.Lock()
-	c.main.told = line
 	told := c.main.dirsTold
 	c.queue.Unlock()
 	if mode == policy.Execute && path != "" {
 		if plan, err := c.cfg.Plans.Read(); err == nil && strings.TrimSpace(plan) != "" {
-			line += " Its plan file is " + path + "."
+			text += " Its plan file is " + path + "."
 		}
 	}
 	// No session is called for the roster: PiG may hold its lock here.
@@ -118,12 +132,12 @@ func (c *Controller) recall() string {
 		running = append(running, task)
 	}
 	if len(running) > 0 {
-		line += "\nRunning when the context was compacted:\n" + strings.Join(running, "\n")
+		text += "\nRunning when the context was compacted:\n" + strings.Join(running, "\n")
 	}
-	if text := c.dirsText(0, told, true); text != "" {
-		line += "\n" + text
+	if dirs := c.dirsText(0, told, true); dirs != "" {
+		text += "\n" + dirs
 	}
-	return line
+	return text, read
 }
 
 // planApproval reports whether the session offers ExitPlanMode.
