@@ -105,6 +105,9 @@ type Record struct {
 	// requests and of its tool runs; a message logged without one adds nothing.
 	ModelTime, ToolTime time.Duration
 	Compactions         int
+	// CompactedFrom is the context before the last compaction and Summary the
+	// estimated tokens of its summary; zero with no compaction.
+	CompactedFrom, Summary int
 }
 
 // usageMessage keeps accounting metadata without decoding message content.
@@ -143,6 +146,13 @@ func (s *Session) Record() Record {
 	for _, entry := range entries {
 		if entry.Base().Type == "compaction" {
 			rec.Compactions++
+			var compaction struct {
+				Summary      string `json:"summary"`
+				TokensBefore int    `json:"tokensBefore"`
+			}
+			if err := json.Unmarshal(entry.Raw(), &compaction); err == nil {
+				rec.CompactedFrom, rec.Summary = compaction.TokensBefore, ai.EstimateTextTokens(compaction.Summary)
+			}
 		}
 		if cacheable && entry.Base().Type == "context_edit" {
 			var edit struct {
