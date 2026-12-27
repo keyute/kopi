@@ -82,6 +82,11 @@ func TestTranslate(t *testing.T) {
 			want: event.Notice{Text: "Compaction failed: too big"},
 		},
 		{
+			name: "Compaction failed already prefixed",
+			in:   agent.CompactionEndEvent{ErrorMessage: "Compaction failed: Already compacted"},
+			want: event.Notice{Text: "Compaction failed: Already compacted"},
+		},
+		{
 			name: "Compaction failed names kopi",
 			in:   agent.CompactionEndEvent{ErrorMessage: "not logged in (run `pig login github-copilot`)"},
 			want: event.Notice{Text: "Compaction failed: not logged in (run `kopi login github-copilot`)"},

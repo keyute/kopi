@@ -78,6 +78,7 @@ In print mode tools, rules, the sandbox, subagents, workflows and MCP servers ar
 | `/logout <provider>` | Remove a provider's stored credential |
 | `/tasks` | List, inspect and stop background tasks, [subagents](subagents.md) and [workflows](workflows.md); open a subagent's view or a workflow's [progress dialog](workflows.md#progress-dialog) |
 | `/btw <question>` | Ask about the session so far, see [below](#btw) |
+| `/compact [instructions]` | Summarise the conversation to free context, see [below](#compact) |
 | `/usage` | Show context, [plan limits](providers.md#plan-limits), tokens and cost |
 | `/copy` | Copy the last reply or one of its code blocks |
 | `/skill:<name>` | Load a skill with the prompt ([skills](skills.md)) |
@@ -97,6 +98,10 @@ The whole word `ultrathink`, in any case, in a prompt to the main agent raises i
 ### /btw
 
 `/btw <question>` answers a question about the session in a dialog, without interrupting the turn or joining the conversation. No tool runs. It sends the whole context once more, so it costs a request.
+
+### /compact
+
+`/compact [instructions]` replaces all but the latest messages with a summary, as [compaction](providers.md#models) does on its own; instructions steer the summary. It costs at least one request, and Esc stops it. It fails when the conversation is too short to summarise, as it is right after a compaction, and is refused while a turn runs. Prompts typed during it are sent once it is done, and come back to the input when it fails or is stopped.
 
 ### /usage
 

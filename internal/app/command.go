@@ -65,6 +65,7 @@ func commandTable() []command {
 		{Command: Command{Name: "login", Summary: "log in to a model provider"}, run: (*Controller).loginCommand, args: (*Controller).loginCandidates},
 		{Command: Command{Name: "logout", Summary: "remove a model provider's stored credential"}, run: (*Controller).logoutCommand, args: (*Controller).logoutCandidates},
 		{Command: Command{Name: "btw", Summary: "ask about the session so far without adding to it", Text: true}, run: (*Controller).btwCommand},
+		{Command: Command{Name: "compact", Summary: "summarise the conversation to free context"}, run: (*Controller).compactCommand},
 		{Command: Command{Name: "tasks", Summary: "list and stop background tasks"}, run: func(*Controller, context.Context, string) error {
 			return ErrShowTasks
 		}},
@@ -289,6 +290,11 @@ func (c *Controller) endModelChange() {
 	c.mu.Lock()
 	c.changingModel = false
 	c.main.advanceLocked(true)
+}
+
+// compactCommand compacts the main session in a turn of its own.
+func (c *Controller) compactCommand(ctx context.Context, instructions string) error {
+	return c.main.startCompact(ctx, instructions)
 }
 
 // Arguments returns the candidates for command name's argument, given the text

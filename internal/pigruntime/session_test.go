@@ -1999,6 +1999,87 @@ func TestRecallBeforeTheSendsOwnPromptDoesNotReadItsModeLine(t *testing.T) {
 	assert.Equal(t, []string{recallType, modeType, "read"}, seen)
 }
 
+func TestCompact(t *testing.T) {
+	r, faux := newTestRuntime(t, newSandbox(t))
+	requests := make(chan []ai.Message, 2)
+	faux.SetResponses([]ai.FauxResponseStep{reply("first"), reply("second"), captureRequest(requests, "the summary"), captureRequest(requests, "third")})
+	sess := openTestSession(t, r)
+	notices := recordNotices(t, sess)
+	for _, prompt := range []string{"old prompt", keptPrompt} {
+		_, err := sess.Send(t.Context(), Prompt{Text: prompt}, nil, nil)
+		require.NoError(t, err)
+	}
+	require.Empty(t, drain(notices))
+
+	outcome, err := sess.Compact(t.Context(), "keep the file names")
+	require.NoError(t, err)
+
+	assert.Equal(t, event.Outcome{Status: event.Completed}, outcome)
+	assert.Equal(t, []event.Event{event.Notice{Text: "Compacting context (manual)"}, event.Notice{Text: "Compaction done"}}, drain(notices))
+	assert.Contains(t, strings.Join(userTexts(<-requests), "\n"), "keep the file names")
+	_, err = sess.Send(t.Context(), Prompt{Text: "next"}, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"kept prompt", "next"}, afterSummary(t, <-requests, "the summary"))
+}
+
+func TestCompactCancelled(t *testing.T) {
+	r, faux := newTestRuntime(t, newSandbox(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	faux.SetResponses([]ai.FauxResponseStep{
+		reply("first"), reply("second"),
+		ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+			cancel()
+			return ai.FauxAssistantMessage(ai.FauxContentString("the summary"), ai.FauxAssistantMessageOptions{}), nil
+		}),
+	})
+	sess := openTestSession(t, r)
+	notices := recordNotices(t, sess)
+	for _, prompt := range []string{"old prompt", keptPrompt} {
+		_, err := sess.Send(t.Context(), Prompt{Text: prompt}, nil, nil)
+		require.NoError(t, err)
+	}
+
+	outcome, err := sess.Compact(ctx, "")
+	require.NoError(t, err)
+
+	assert.Equal(t, event.Outcome{Status: event.Interrupted}, outcome)
+	assert.Equal(t, []event.Event{event.Notice{Text: "Compacting context (manual)"}, event.Notice{Text: "Compaction aborted"}}, drain(notices))
+
+	outcome, err = sess.Compact(ctx, "")
+	require.NoError(t, err)
+	assert.Equal(t, event.Outcome{Status: event.Interrupted}, outcome)
+	assert.Empty(t, drain(notices), "a done context starts no compaction")
+}
+
+func TestCompactWithNothingToSummarise(t *testing.T) {
+	r, faux := newTestRuntime(t, newSandbox(t))
+	sess := openTestSession(t, r)
+	notices := recordNotices(t, sess)
+
+	outcome, err := sess.Compact(t.Context(), "")
+	require.NoError(t, err)
+
+	assert.Equal(t, event.Outcome{Status: event.Failed}, outcome)
+	assert.Equal(t, []event.Event{event.Notice{Text: "Compacting context (manual)"}, event.Notice{Text: "Compaction failed: Nothing to compact (session too small)"}}, drain(notices))
+	assert.Zero(t, faux.CallCount())
+}
+
+func TestCompactRefusedDuringSend(t *testing.T) {
+	r, faux := newTestRuntime(t, newSandbox(t))
+	faux.SetResponses([]ai.FauxResponseStep{callProbe(), reply("done")})
+	started, release := make(chan struct{}), make(chan struct{})
+	sess := openTestSession(t, r, heldProbe(started, release))
+
+	done := sendAsync(t, sess, "first")
+	<-started
+	_, err := sess.Compact(t.Context(), "")
+	close(release)
+	require.NoError(t, <-done)
+
+	require.ErrorIs(t, err, ErrSendInProgress)
+}
+
 func TestSessionDeliversNestedInstructionsAndRestoresTheirRows(t *testing.T) {
 	r, faux := newTestRuntime(t, newSandbox(t))
 	requests := make(chan []ai.Message, 1)
