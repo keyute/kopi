@@ -729,7 +729,8 @@ func (c *Controller) Sessions() ([]pigruntime.SessionInfo, error) {
 // ErrShowTasks for /tasks, ErrShowUsage for /usage, ErrCopy for /copy, ErrMissingArgument for /resume, /model, /login or /logout
 // without an argument, or ErrUnknownCommand. /new, /resume with an id, /model and
 // /login with a provider return at once and report their result through
-// events; while a login runs, /new and /resume return ErrLoggingIn.
+// events; while a login runs, /new and /resume return ErrLoggingIn. /compact
+// starts a turn of the main session and still returns (nil, nil).
 // Anything else is a prompt: it starts a turn of session or, while one runs, is
 // queued for that turn and returns (nil, nil); while a login runs it returns
 // ErrLoggingIn. After Close every input but a

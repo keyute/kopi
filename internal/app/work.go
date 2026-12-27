@@ -40,6 +40,9 @@ type Work struct {
 	// record is done before the next send; the send that starts the Work or
 	// continues it sets it, and runTurn clears it.
 	record *recordStep
+	// compact holds the instructions of a compaction the Work starts with;
+	// runTurn clears it.
+	compact *string
 	// byHuman is set when the human stopped the Work: by Interrupt, StopTask or
 	// rejecting an ask without a reason.
 	byHuman bool

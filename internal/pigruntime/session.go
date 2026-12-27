@@ -803,6 +803,27 @@ func (s *Session) RecordNotices(notices []Notice) error {
 	return nil
 }
 
+// Compact summarises the conversation now, steered by instructions when not
+// empty. Its start and end reach the listeners as notices; a failure they
+// reported is a Failed outcome with no message. It excludes Send.
+func (s *Session) Compact(ctx context.Context, instructions string) (event.Outcome, error) {
+	if ctx.Err() != nil {
+		return event.Outcome{Status: event.Interrupted}, nil
+	}
+	if !s.sendInProgress.CompareAndSwap(false, true) {
+		return event.Outcome{}, fmt.Errorf("failed to compact: %w", ErrSendInProgress)
+	}
+	defer s.sendInProgress.Store(false)
+	_, err := s.inner.Compact(ctx, instructions)
+	switch {
+	case err == nil:
+		return event.Outcome{Status: event.Completed}, nil
+	case ctx.Err() != nil:
+		return event.Outcome{Status: event.Interrupted}, nil
+	}
+	return event.Outcome{Status: event.Failed}, nil
+}
+
 // deliver runs p with notices queued as next-turn context after it, or, when p
 // is empty, a run started by the first notice with the rest after it. Either
 // call blocks until the run settles. It appends p's ModeRead to modes when it
