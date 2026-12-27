@@ -333,6 +333,9 @@ func usageFacts(u app.Usage, th theme, now time.Time) []usageFact {
 	if u.Compactions > 0 {
 		compaction = append(compaction, fmt.Sprintf("%d done", u.Compactions))
 	}
+	if u.Summary > 0 {
+		compaction = append(compaction, "last "+compactCount(u.CompactedFrom)+" → "+compactCount(u.Summary))
+	}
 	if u.CompactAt > 0 {
 		compaction = append(compaction, "next at "+compactCount(u.CompactAt))
 	}
