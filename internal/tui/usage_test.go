@@ -26,7 +26,7 @@ func usageFixture() app.Usage {
 		SessionID: "0195c2d4", Messages: 42, ToolCalls: 128, Model: "openai-codex/gpt-5-codex",
 		ContextTokens: 84_200, ContextWindow: 1_000_000,
 		Context:   app.Context{SystemPrompt: 1_900, Tools: 8_100, Instructions: 6_200, Skills: 1_800, Agents: 1_300, MCP: 3_000, Messages: 61_900},
-		CompactAt: 983_616, Compactions: 2, ModelTime: 12*time.Minute + 40*time.Second, ToolTime: 3*time.Minute + 5*time.Second,
+		CompactAt: 983_616, Compactions: 2, CompactedFrom: 152_000, Summary: 3_100, ModelTime: 12*time.Minute + 40*time.Second, ToolTime: 3*time.Minute + 5*time.Second,
 		Limits: quota.Limits{Provider: "openai-codex", At: now, Windows: []quota.Window{
 			{Label: "5h", UsedPercent: 23, ResetsAt: now.Add(3*time.Hour + 40*time.Minute)},
 			{Label: "wk", UsedPercent: 52, ResetsAt: now.Add(4*24*time.Hour + 21*time.Hour)},
@@ -129,7 +129,7 @@ func TestUsageShowsEveryRow(t *testing.T) {
 			"",
 			"  Tokens      502.0k in · 58.0k out · 940.0k read · 12.0k write",
 			"  Cache       91% hit · warm until " + warm + " · 2 misses $0.42",
-			"  Compaction  2 done · next at 983.6k",
+			"  Compaction  2 done · last 152.0k → 3.1k · next at 983.6k",
 			"  Time        12m 40s model · 3m 5s tools",
 			"  Session     0195c2d4 · 42 messages · 128 tool calls",
 			"",
@@ -157,8 +157,8 @@ func TestUsageLeavesOutWhatItHasNothingFor(t *testing.T) {
 		"zero counts":                {func(u *app.Usage) { u.Messages, u.ToolCalls = 0, 0 }, []string{"messages", "tool calls"}},
 		"no context tokens":          {func(u *app.Usage) { u.ContextTokens, u.Context = 0, app.Context{} }, []string{"System prompt", "Messages"}},
 		"an empty category":          {func(u *app.Usage) { u.Context.MCP = 0 }, []string{"MCP"}},
-		"no compaction parts":        {func(u *app.Usage) { u.CompactAt, u.Compactions = 0, 0 }, []string{"Compaction"}},
-		"no compaction yet":          {func(u *app.Usage) { u.Compactions = 0 }, []string{"done"}},
+		"no compaction parts":        {func(u *app.Usage) { u.CompactAt, u.Compactions, u.CompactedFrom, u.Summary = 0, 0, 0, 0 }, []string{"Compaction"}},
+		"no compaction yet":          {func(u *app.Usage) { u.Compactions, u.CompactedFrom, u.Summary = 0, 0, 0 }, []string{"done", "last"}},
 		"no time":                    {func(u *app.Usage) { u.ModelTime, u.ToolTime = 0, 0 }, []string{"Time"}},
 		"no tool time":               {func(u *app.Usage) { u.ToolTime = 999 * time.Millisecond }, []string{" tools"}},
 	} {
@@ -195,6 +195,7 @@ func TestUsageWithoutLimitsOrCacheLifetime(t *testing.T) {
 		u.Models = []app.ModelUsage{{Model: "mock/model-1", Tokens: 1_500, Cost: 0.0049}, {Model: "", Tokens: 20, Cost: 0}}
 		u.Split = app.Split{}
 		u.Context, u.CompactAt, u.Compactions, u.ModelTime, u.ToolTime = app.Context{Messages: 84_200}, 0, 0, 0, 0
+		u.CompactedFrom, u.Summary = 0, 0
 		m, _ := usageModel(t, 60, &u)
 
 		rule := strings.Repeat("─", 60)

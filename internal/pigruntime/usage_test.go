@@ -422,13 +422,18 @@ func TestRecordSumsDurationsAndCountsCompactions(t *testing.T) {
 	appendHistoryMessage(t, manager, timed(assistantRecord("p1", "m1", "", 5, usageJSON(200, 20, 0, 0, 0.5, "")), 2000))
 	_, err := manager.AppendCompaction("summary", kept, 1000, nil, false, nil)
 	require.NoError(t, err)
+	const latest = "a later and longer summary of the session"
+	_, err = manager.AppendCompaction(latest, kept, 2000, nil, false, nil)
+	require.NoError(t, err)
 
 	check := func(t *testing.T, sess *Session) {
 		t.Helper()
 		got := sess.Record()
 		assert.Equal(t, 3500*time.Millisecond, got.ModelTime)
 		assert.Equal(t, 250*time.Millisecond, got.ToolTime, "a call that did not run adds nothing")
-		assert.Equal(t, 1, got.Compactions)
+		assert.Equal(t, 2, got.Compactions)
+		assert.Equal(t, 2000, got.CompactedFrom, "the last compaction's")
+		assert.Equal(t, ai.EstimateTextTokens(latest), got.Summary, "the last compaction's")
 	}
 	check(t, sess)
 
