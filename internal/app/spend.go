@@ -52,6 +52,7 @@ func (c *Controller) Usage() Usage {
 		u.CompactAt, _ = sess.CompactAt()
 		rec := sess.Record()
 		u.Cache, u.Compactions, u.ModelTime, u.ToolTime = rec.Cache, rec.Compactions, rec.ModelTime, rec.ToolTime
+		u.CompactedFrom, u.Summary = rec.CompactedFrom, rec.Summary
 		used := sess.UsageByModel()
 		u.Tokens, u.Models, u.Split = used.Tokens, used.Models, used.Split
 	}

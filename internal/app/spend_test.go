@@ -167,6 +167,8 @@ func TestUsageReadsTheMainSession(t *testing.T) {
 	assert.Equal(t, rec.ModelTime, got.ModelTime)
 	assert.Equal(t, rec.ToolTime, got.ToolTime)
 	assert.Zero(t, got.Compactions)
+	assert.Zero(t, got.CompactedFrom)
+	assert.Zero(t, got.Summary)
 	at, ok := h.c.main.sess.CompactAt()
 	require.True(t, ok)
 	assert.Equal(t, at, got.CompactAt)

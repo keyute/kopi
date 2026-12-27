@@ -61,7 +61,10 @@ type Usage struct {
 	Context Context
 	// CompactAt is the context size above which the main session compacts, zero
 	// while its window is unknown; Compactions is how many its log holds.
+	// CompactedFrom is the context before the last one and Summary the estimated
+	// tokens of its summary; zero with no compaction.
 	CompactAt, Compactions int
+	CompactedFrom, Summary int
 	Limits                 quota.Limits
 	Tokens                 Tokens
 	// Models are by cost descending, then model; their costs sum to
