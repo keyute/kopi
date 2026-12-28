@@ -43,6 +43,7 @@ type item struct {
 	call    Call
 	outcome event.Outcome
 	elapsed time.Duration
+	ended   time.Time
 	task    event.TaskEnded
 	command event.UserCommand
 	retry   event.Retry
@@ -161,7 +162,7 @@ func (t *Transcript) Apply(ev event.Event) {
 		t.items = append(t.items, item{kind: errorItem, text: ev.Err.Error()})
 	case event.TurnEnd:
 		t.settleUnfinished()
-		t.items = append(t.items, item{kind: turnItem, outcome: ev.Outcome, elapsed: ev.Elapsed})
+		t.items = append(t.items, item{kind: turnItem, outcome: ev.Outcome, elapsed: ev.Elapsed, ended: ev.Ended})
 	case event.TaskEnded:
 		t.items = append(t.items, item{kind: taskItem, task: ev})
 	case event.UserCommand:

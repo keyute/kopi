@@ -652,10 +652,12 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 			p.Continuation = carry
 			res, err = sess.Send(ctx, p, notices, r.pull(ctx, emit))
 		}
-		elapsed := time.Since(start)
+		ended := time.Now()
 		if err != nil {
 			res.Outcome = event.Outcome{Status: event.Failed, Message: err.Error()}
 		}
+
+		end := event.TurnEnd{WorkID: w.id, Outcome: res.Outcome, Elapsed: ended.Sub(start), Ended: ended}
 
 		c.queue.Lock()
 		cancelled := ctx.Err() != nil
@@ -708,7 +710,7 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 				t.text = joined(next[len(parts):]).Text
 			}
 			parts, notices, w.record = t.parts, t.notices, t.record
-			emit(event.TurnEnd{WorkID: w.id, Outcome: res.Outcome, Elapsed: elapsed})
+			emit(end)
 			emit(event.TurnStart{WorkID: w.id, Prompt: t.text})
 			c.queue.Unlock()
 			continue
@@ -721,7 +723,7 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 		w.outcome = res.Outcome
 		w.reply = res.Reply
 		r.role.end(w, unread)
-		end := event.TurnEnd{WorkID: w.id, Outcome: res.Outcome, Elapsed: elapsed, Unsent: c.inputs(unsent)}
+		end.Unsent = c.inputs(unsent)
 		if w.switchHold {
 			w.terminal = &end
 		} else {

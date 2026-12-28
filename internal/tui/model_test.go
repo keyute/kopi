@@ -417,24 +417,28 @@ func TestRowStates(t *testing.T) {
 }
 
 func TestTurnLine(t *testing.T) {
+	local := time.Date(2026, 11, 23, 14, 32, 59, 0, time.Local)
+	_, offset := local.Zone()
+	ended := local.In(time.FixedZone("other", offset+3600))
 	for _, tc := range []struct {
 		status  event.Status
 		elapsed time.Duration
+		ended   time.Time
 		want    []string
 	}{
-		{event.Completed, 41 * time.Second, []string{"", "κ Worked for 41s"}},
-		{event.Completed, 0, nil},
-		{event.Completed, 900 * time.Millisecond, nil},
-		{event.Interrupted, 12 * time.Second, []string{"", "κ Interrupted after 12s"}},
-		{event.Interrupted, 0, []string{"", "κ Interrupted"}},
-		{event.Interrupted, 900 * time.Millisecond, []string{"", "κ Interrupted"}},
-		{event.Failed, 12 * time.Second, []string{"", "κ Failed after 12s"}},
-		{event.Failed, 0, []string{"", "κ Failed"}},
-		{event.Failed, 900 * time.Millisecond, []string{"", "κ Failed"}},
+		{event.Completed, 41 * time.Second, ended, []string{"", "κ Worked for 41s · 14:32"}},
+		{event.Completed, 0, time.Time{}, nil},
+		{event.Completed, 999 * time.Millisecond, ended, nil},
+		{event.Interrupted, 12 * time.Second, ended, []string{"", "κ Interrupted after 12s · 14:32"}},
+		{event.Interrupted, 0, time.Time{}, []string{"", "κ Interrupted"}},
+		{event.Interrupted, 999 * time.Millisecond, ended, []string{"", "κ Interrupted"}},
+		{event.Failed, time.Second, ended, []string{"", "κ Failed after 1s · 14:32"}},
+		{event.Failed, 0, time.Time{}, []string{"", "κ Failed"}},
+		{event.Failed, 999 * time.Millisecond, ended, []string{"", "κ Failed"}},
 	} {
 		t.Run(fmt.Sprintf("%s %s", tc.status, tc.elapsed), func(t *testing.T) {
 			m, _ := newTestModel(t, 40, 30)
-			send(m, event.TurnEnd{Outcome: event.Outcome{Status: tc.status}, Elapsed: tc.elapsed})
+			send(m, event.TurnStart{}, event.TurnEnd{Outcome: event.Outcome{Status: tc.status}, Elapsed: tc.elapsed, Ended: tc.ended})
 			assert.Equal(t, tc.want, body(m))
 		})
 	}
@@ -2143,6 +2147,11 @@ func TestScreenProperties(t *testing.T) {
 		build func(*testing.T) *model
 	}{
 		{"idle empty", func(t *testing.T) *model { return configured(t, func(*model, *fakeController) {}) }},
+		{"idle with a timed turn", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "go"}, event.TurnEnd{Elapsed: 2 * time.Second, Ended: time.Date(2026, 11, 23, 14, 32, 0, 0, time.Local)})
+			})
+		}},
 		{"idle with a long transcript", func(t *testing.T) *model { return configured(t, func(m *model, _ *fakeController) { history(m) }) }},
 		{"running turn", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) { history(m); send(m, event.TurnStart{Prompt: "again"}) })
