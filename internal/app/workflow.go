@@ -376,10 +376,11 @@ func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Eve
 		run.dirsTold = n
 	}
 	res, err := run.sess.Send(sendCtx, pigruntime.Prompt{Text: prompt, FromAgent: true, Mode: c.dirsText(0, n, !run.noFiles), ModeRead: dirsRead, Read: run.promptRead([]pigruntime.Prompt{{Text: prompt, FromAgent: true}})}, nil, nil)
+	ended := time.Now()
 	if err != nil {
 		res.Outcome = event.Outcome{Status: event.Failed, Message: err.Error()}
 	}
-	emit(event.TurnEnd{Outcome: res.Outcome, Elapsed: time.Since(start)})
+	emit(event.TurnEnd{Outcome: res.Outcome, Elapsed: ended.Sub(start), Ended: ended})
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("failed to run agent: %w", err)

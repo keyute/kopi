@@ -274,6 +274,8 @@ type TurnEnd struct {
 	Outcome Outcome
 	// Elapsed is the turn's wall time.
 	Elapsed time.Duration
+	// Ended is when the turn finished, before delivery. It is zero in saved history.
+	Ended time.Time
 	// Unsent is the queued input handed back when the turn ends without
 	// continuing.
 	Unsent []Input

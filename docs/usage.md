@@ -147,6 +147,8 @@ A call that did not succeed says why on its `↳` line: `rejected` (you answered
 
 A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command outside the [sandbox](sandbox.md#outside-the-sandbox) is marked in its row, `Ran (unsandboxed) npm i`.
 
+When a turn shows its duration, it also shows the local finish time, as in `Worked for 41s · 14:32`. The finish time is not saved in session history.
+
 A `sequenceDiagram` or `erDiagram` in a closed `mermaid` fence renders if it fits. Other diagram types, including flowcharts, show as code. Footnotes are not supported.
 
 ## Menus and highlighting

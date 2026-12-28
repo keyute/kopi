@@ -71,12 +71,11 @@ func ofType[T event.Event](evs []event.Event) []T {
 	return out
 }
 
-// untimed zeroes each TurnEnd's Elapsed, which is wall time, so expectations
-// can compare whole events.
+// untimed zeroes each TurnEnd's timing so expectations can compare whole events.
 func untimed(evs []event.Event) []event.Event {
 	for i, ev := range evs {
 		if end, ok := ev.(event.TurnEnd); ok {
-			end.Elapsed = 0
+			end.Elapsed, end.Ended = 0, time.Time{}
 			evs[i] = end
 		}
 	}
@@ -272,6 +271,7 @@ func TestTurnStartOpensTurnAndTurnEndIsTimed(t *testing.T) {
 	require.Len(t, ends, 1)
 	assert.Equal(t, w.ID(), ends[0].WorkID)
 	assert.Positive(t, ends[0].Elapsed)
+	assert.False(t, ends[0].Ended.IsZero())
 }
 
 func TestDeniedCallIsClassified(t *testing.T) {
@@ -852,7 +852,7 @@ func turnEnds(c *Controller) <-chan event.TurnEnd {
 	ends := make(chan event.TurnEnd, 8)
 	c.Subscribe(func(ev event.Event) {
 		if end, ok := ev.(event.TurnEnd); ok {
-			end.Elapsed = 0
+			end.Elapsed, end.Ended = 0, time.Time{}
 			ends <- end
 		}
 	})
@@ -963,17 +963,20 @@ func TestAsyncResumeCapturesInputBeforeWaitingForLife(t *testing.T) {
 	h.c.queue.Lock()
 	assert.Empty(t, h.c.main.queued)
 	assert.True(t, w.switchHold)
-	assert.NotNil(t, w.terminal)
+	terminal := w.terminal
 	h.c.queue.Unlock()
 	assert.Empty(t, ofType[event.TurnEnd](h.rec.all()))
 	h.c.life.Unlock()
 
 	require.ErrorIs(t, receiveEvent(t, errs).Err, pigruntime.ErrSessionNotFound)
 	assertSwitchDone(t, h)
+	require.NotNil(t, terminal)
+	assert.False(t, terminal.Ended.IsZero())
 	assert.Equal(t, []event.TurnEnd{{
 		WorkID: w.ID(), Outcome: event.Outcome{Status: event.Interrupted},
+		Elapsed: terminal.Elapsed, Ended: terminal.Ended,
 		Unsent: []event.Input{{Text: "after interrupt [image #1]", Images: []string{img}}},
-	}}, ofType[event.TurnEnd](untimed(h.rec.all())))
+	}}, ofType[event.TurnEnd](h.rec.all()))
 	assert.Equal(t, event.Completed, h.turn(t, "after").Outcome().Status)
 }
 
@@ -1169,7 +1172,11 @@ func TestSendNowContinuesTurnWithQueuedAndDraft(t *testing.T) {
 
 	assert.Equal(t, []string{"block", "q\n\nd"}, receive(t, requests).UserTexts)
 	assert.Equal(t, event.Outcome{Status: event.Completed}, w.Outcome())
-	evs := untimed(h.rec.all())
+	evs := h.rec.all()
+	for _, end := range ofType[event.TurnEnd](evs) {
+		assert.False(t, end.Ended.IsZero(), "%s turn has a finish time", end.Outcome.Status)
+	}
+	untimed(evs)
 	// One Work throughout, and nothing between the interrupted send's end and
 	// the joined send's start, so the controller never went idle.
 	assert.Equal(t, []event.Event{

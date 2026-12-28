@@ -1401,6 +1401,7 @@ func TestWorkflowAgentEventsArriveWrappedThenSessionClosed(t *testing.T) {
 	end, ok := own[len(own)-1].(event.TurnEnd)
 	require.True(t, ok)
 	assert.Equal(t, event.Completed, end.Outcome.Status)
+	assert.False(t, end.Ended.IsZero())
 	var closed []int
 	for i, ev := range got {
 		switch e := ev.(type) {

@@ -558,23 +558,24 @@ func bodyText(body string) string {
 func renderTurn(t transcript.Turn, v verb, width int, th theme) []line {
 	var text string
 	var c lipgloss.Style
+	sep := " after "
 	switch t.Outcome.Status {
 	case event.Completed:
-		took := elapsedText(" for ", t.Elapsed)
-		if took == "" {
-			return nil
-		}
-		text, c = v.ed+took, fg(th.dim)
+		text, c, sep = v.ed, fg(th.dim), " for "
 	case event.Interrupted:
 		text, c = "Interrupted", fg(th.warning)
 	case event.Failed:
 		text, c = "Failed", fg(th.error)
 	}
-	if t.Outcome.Status != event.Completed {
-		text += elapsedText(" after ", t.Elapsed)
+	took := elapsedText(sep, t.Elapsed)
+	if took == "" && t.Outcome.Status == event.Completed {
+		return nil
+	}
+	if took != "" && !t.Ended.IsZero() {
+		took += " · " + t.Ended.Local().Format("15:04")
 	}
 	o := &outline{width: width}
-	o.title("κ ", c, text, c, hit{})
+	o.title("κ ", c, text+took, c, hit{})
 	if t.Outcome.Message != "" {
 		o.body(bodyLines(t.Outcome.Message, fg(th.error), o.bodyWidth()))
 	}
