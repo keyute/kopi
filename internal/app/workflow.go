@@ -1,12 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,11 +20,19 @@ import (
 
 // workflowPrefix and workflowSuffix wrap a script's code. The prefix is one
 // line, so the script's line numbers stay its own, and defines agent, parallel,
-// pipeline and phase over the host global.
+// pipeline and phase over the host global. The wrapped script returns a
+// workflowResult.
 const (
-	workflowPrefix = `let __n=0,__p;const agent=(prompt,o)=>host({...o,phase:o&&o.phase!=null?String(o.phase):__p,prompt,n:++__n}),phase=t=>{__p=t==null?t:String(t)},parallel=ts=>Promise.all(ts.map(t=>Promise.resolve().then(()=>typeof t==="function"?t():t).catch(()=>null))),pipeline=(items,...stages)=>parallel(items.map((item,i)=>async()=>{let v=item;for(const s of stages)v=await s(v,item,i);return v}));return(async()=>{`
-	workflowSuffix = "\n})()"
+	workflowPrefix = `let __n=0,__p;const __e=[],agent=(prompt,o)=>host({...o,phase:o&&o.phase!=null?String(o.phase):__p,prompt,n:++__n}),phase=t=>{__p=t==null?t:String(t)},parallel=ts=>Promise.all(ts.map(t=>Promise.resolve().then(()=>typeof t==="function"?t():t).catch(e=>{__e.push(String(e?.message??e));return null}))),pipeline=(items,...stages)=>parallel(items.map((item,i)=>async()=>{let v=item;for(const s of stages)v=await s(v,item,i);return v}));return{v:await(async()=>{`
+	workflowSuffix = "\n})(),e:__e}"
 )
+
+// workflowResult is the script's value, absent when it returned none, and the
+// errors its parallel() and pipeline() calls turned into null.
+type workflowResult struct {
+	Value     json.RawMessage `json:"v"`
+	Swallowed []string        `json:"e"`
+}
 
 // workflowLauncher is the tool.Workflows over the Controller, kept off its exported API.
 type workflowLauncher struct{ c *Controller }
@@ -92,7 +102,14 @@ func (c *Controller) startWorkflow(description, script string) (string, error) {
 }
 
 func (r *workflowRun) run(ctx context.Context, script string) {
-	value, err := pigruntime.RunScript(ctx, workflowPrefix+script+workflowSuffix, r.call)
+	raw, err := pigruntime.RunScript(ctx, workflowPrefix+script+workflowSuffix, r.call)
+	var result workflowResult
+	// A script that calls exit() succeeds with no result at all.
+	if len(raw) > 0 {
+		if decodeErr := json.Unmarshal(raw, &result); decodeErr != nil {
+			err = fmt.Errorf("failed to read the result of the script: %w", decodeErr)
+		}
+	}
 	status, reason := tool.TaskCompleted, ""
 	cause := context.Cause(ctx)
 	switch {
@@ -105,7 +122,7 @@ func (r *workflowRun) run(ctx context.Context, script string) {
 		status, reason = tool.TaskFailed, err.Error()
 	}
 	r.cancel(nil)
-	r.end(status, reason, string(value))
+	r.end(status, reason, string(result.Value), result.Swallowed)
 }
 
 // runningWorkflowsLocked counts the runs that have not ended; queue must be held.
@@ -140,7 +157,7 @@ func (r *workflowRun) taskEnded(info tool.TaskInfo) event.TaskEnded {
 // reports a completed or failed run to the main session, only while that is
 // still the session the run started under: a switch that installed another
 // session meanwhile must not receive it.
-func (r *workflowRun) end(status tool.TaskStatus, reason, value string) {
+func (r *workflowRun) end(status tool.TaskStatus, reason, value string, swallowed []string) {
 	c := r.c
 	c.queue.Lock()
 	info, reported := r.task.End(status, reason, value)
@@ -153,8 +170,23 @@ func (r *workflowRun) end(status tool.TaskStatus, reason, value string) {
 		switch {
 		case !current:
 		case info.Status == tool.TaskCompleted:
+			lines := []string{fmt.Sprintf("Workflow %s completed: %s", info.ID, commandLine(info.Command))}
+			if n := len(swallowed); n > 0 {
+				count := "1 result of parallel() or pipeline() is null:"
+				if n > 1 {
+					count = fmt.Sprintf("%d results of parallel() or pipeline() are null:", n)
+				}
+				lines = append(lines, count)
+				for _, message := range swallowed[:min(n, noticeLines)] {
+					first, _, _ := strings.Cut(message, "\n")
+					lines = append(lines, first)
+				}
+				if n > noticeLines {
+					lines = append(lines, fmt.Sprintf("… and %d more", n-noticeLines))
+				}
+			}
 			c.main.queueNoticeLocked(pigruntime.Notice{
-				Text:  fmt.Sprintf("Workflow %s completed: %s\n%s", info.ID, commandLine(info.Command), info.Result),
+				Text:  strings.Join(append(lines, info.Result), "\n"),
 				Shown: shown,
 			})
 		case info.Status == tool.TaskFailed:
@@ -190,8 +222,13 @@ func (r *workflowRun) call(ctx context.Context, raw json.RawMessage) (result jso
 		Phase     string `json:"phase"`
 		N         int    `json:"n"`
 	}
-	if err := json.Unmarshal(raw, &arg); err != nil {
-		return nil, fmt.Errorf("failed to read the arguments of agent(): %w", err)
+	// A rejected call is still recorded: Decode fills the known fields even when
+	// it fails on an unknown one.
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	argErr := decoder.Decode(&arg)
+	if argErr == nil && strings.TrimSpace(arg.Prompt) == "" {
+		argErr = ErrNoPrompt
 	}
 
 	// callCtx ends with the run's and, alone, when StopWorkflowAgent stops this call.
@@ -239,6 +276,9 @@ func (r *workflowRun) call(ctx context.Context, raw json.RawMessage) (result jso
 		}
 	}()
 
+	if argErr != nil {
+		return nil, fmt.Errorf("failed to read the arguments of agent(): %w", argErr)
+	}
 	select {
 	case r.slots <- struct{}{}:
 		slotted = true
@@ -314,9 +354,10 @@ func callOutcome(ctx context.Context, err error) (tool.TaskStatus, string) {
 }
 
 // send gives run's session its one prompt and returns the agent's result: the
-// last StructuredOutput arguments with a schema, else its final message. A stop
-// of the agent by a blank No on its approval ends only this send. emit receives
-// the turn's start and end, which the session does not report.
+// last StructuredOutput arguments with a schema, even when the turn then failed,
+// else its final message. A stop of the agent by a blank No on its approval ends
+// only this send. emit receives the turn's start and end, which the session does
+// not report.
 func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Event), prompt string, schema bool, recorded *structuredResult) (json.RawMessage, error) {
 	c := r.c
 	sendCtx, cancel := context.WithCancel(ctx)
@@ -337,7 +378,11 @@ func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Eve
 		res.Outcome = event.Outcome{Status: event.Failed, Message: err.Error()}
 	}
 	emit(event.TurnEnd{Outcome: res.Outcome, Elapsed: time.Since(start)})
+	raw := recorded.get() // nil without a schema
 	switch {
+	// A stop cancels sendCtx and may surface as a failure; it must stay a stop.
+	case raw != nil && res.Outcome.Status == event.Failed && sendCtx.Err() == nil:
+		return raw, nil
 	case err != nil:
 		return nil, fmt.Errorf("failed to run agent: %w", err)
 	case res.Outcome.Status == event.Interrupted:
@@ -346,8 +391,7 @@ func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Eve
 		return nil, errors.New(res.Outcome.Message)
 	case !schema:
 		return json.Marshal(res.Reply)
-	}
-	if raw := recorded.get(); raw != nil {
+	case raw != nil:
 		return raw, nil
 	}
 	return nil, ErrNoStructuredOutput

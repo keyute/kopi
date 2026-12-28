@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +72,17 @@ func TestRunScriptThrowReportsLineOfCode(t *testing.T) {
 	require.ErrorIs(t, err, ErrScript)
 	assert.Contains(t, err.Error(), "boom")
 	assert.Contains(t, err.Error(), ":3")
+}
+
+func TestRunScriptThrowSaysTheMessageOnce(t *testing.T) {
+	_, err := RunScript(t.Context(), `throw new Error('boom')`, echoArg)
+	require.ErrorIs(t, err, ErrScript)
+	assert.True(t, strings.HasPrefix(err.Error(), "script failed: Error: boom\n"), "%q", err.Error())
+	assert.Equal(t, 1, strings.Count(err.Error(), "boom"), "%q", err.Error())
+
+	_, err = RunScript(t.Context(), `throw "plain"`, echoArg)
+	require.ErrorIs(t, err, ErrScript)
+	assert.EqualError(t, err, "script failed: plain")
 }
 
 func TestRunScriptCancelDuringBlockedCall(t *testing.T) {

@@ -14,7 +14,7 @@ A workflow is a JavaScript script the main agent writes to start agents and comb
 
 The agent writes the script; its launch row opens to it. A script starts agents with `agent()`, runs them together with `parallel()` or in stages with `pipeline()`, and groups them in the [progress dialog](#progress-dialog) with `phase()`. An agent can be made to return a value of a given shape, through the `StructuredOutput` tool; denying that tool fails those agents.
 
-The script itself has no files, network, timers or imports. It is limited to 128 MiB of memory and 1000 `agent()` calls in all. What it returns reaches the model with no length limit.
+The script itself has no files, network, timers or imports. It is limited to 128 MiB of memory and 1000 `agent()` calls in all, and an `agent()` call with an unknown option or an empty prompt is rejected. What the script returns reaches the model with no length limit. With it come the errors that `parallel()` and `pipeline()` turned into `null`: the first line of each, up to 20, and a count of the rest.
 
 ## Workflow agents
 
