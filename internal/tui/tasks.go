@@ -254,7 +254,12 @@ func (t *taskDialog) load(info tool.TaskInfo) {
 // wrapped is the output as body rows for width and th.
 func (t *taskDialog) wrapped(width int, th theme) []line {
 	if t.out == nil || t.outWidth != width || t.outTheme != th {
-		t.out = hangLines("  ", fg(th.muted), strings.TrimRight(t.info.Output, "\n"), fg(th.muted), width)
+		text := strings.TrimRight(t.info.Output, "\n")
+		if t.info.Agent == "" {
+			t.out = shift(shellOutput(text, false).rows(width-2, th), 2)
+		} else {
+			t.out = hangLines("  ", fg(th.muted), text, fg(th.muted), width)
+		}
 		t.outWidth, t.outTheme = width, th
 	}
 	return t.out

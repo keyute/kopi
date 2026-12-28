@@ -819,6 +819,67 @@ func TestBodyTextStripsEscapeSequencesBeforeCarriageReturns(t *testing.T) {
 	}
 }
 
+func TestCallOutputColourFollowsToolIdentity(t *testing.T) {
+	const output = "\x1b[32mresult"
+	th := mocha()
+	now := t0.Add(3 * time.Second)
+	for _, name := range []string{"Bash", "Read"} {
+		t.Run(name, func(t *testing.T) {
+			title, want := "Bash make", fg(th.muted).Render("result")
+			if name == "Bash" {
+				title, want = "Check build", output+ansi.ResetStyle
+			}
+			var tr transcript.Transcript
+			for _, ev := range []event.Event{
+				event.ToolStart{CallID: "a", Name: name, Title: title},
+				event.ToolBegan{CallID: "a", At: t0},
+				event.ToolOutput{CallID: "a", Text: output},
+			} {
+				tr.Apply(ev)
+			}
+			call := tr.Blocks()[0].(transcript.Row).Call
+			assert.Equal(t, []string{want}, texts(callBody(call, false, now, 54, th)))
+			mutedBody := bodyLines("result", fg(th.muted), 54)
+			for _, state := range []transcript.State{transcript.OK, transcript.Failed, transcript.Unfinished} {
+				call.State, call.Body = state, output
+				if name == "Bash" {
+					assert.Equal(t, []string{want}, texts(callBody(call, true, now, 54, th)))
+				} else {
+					assert.Equal(t, mutedBody, callBody(call, true, now, 54, th))
+				}
+				if state != transcript.OK {
+					assert.Equal(t, []string{want}, texts(callBody(call, false, now, 54, th)))
+				}
+			}
+			call.State = transcript.Rejected
+			assert.Equal(t, mutedBody, callBody(call, false, now, 54, th))
+		})
+	}
+}
+
+func TestShellCommandAndTaskColourOnlyTheirOutput(t *testing.T) {
+	const output = "\x1b[32mresult"
+	th := mocha()
+	for _, state := range []event.CommandState{event.CommandRunning, event.CommandExited} {
+		for _, expanded := range []bool{false, true} {
+			c := event.UserCommand{Command: "echo " + output, State: state, Exit: "exit 0", Output: output}
+			rows := commandRows(c, commandOptions{Lines: liveRows, Expanded: expanded, Frame: spinnerFrame(t0)}, 60, th)
+			assert.NotContains(t, strings.Join(texts(rows[:len(rows)-1]), "\n"), output)
+			assert.Equal(t, "      "+output+ansi.ResetStyle, rows[len(rows)-1].text)
+		}
+	}
+	for _, agent := range []string{"", "explore", "workflow"} {
+		task := transcript.Task{Agent: agent, Command: "make", Status: "completed", Result: output}
+		assert.NotContains(t, strings.Join(texts(renderTask(task, false, 60, th)), "\n"), output)
+		rows := renderTask(task, true, 60, th)
+		want := bodyLines("result", fg(th.muted), 56)[0].text
+		if agent == "" {
+			want = output + ansi.ResetStyle
+		}
+		assert.Equal(t, "    "+want, rows[len(rows)-1].text)
+	}
+}
+
 func TestBashTailDropsTrailingWhitespaceOnlyLines(t *testing.T) {
 	output := "first\n\nlast diagnostic\n" + strings.Repeat(" \t\n", 6)
 	tr, c, f := liveTranscript(goTest("a"), event.ToolBegan{CallID: "a", At: t0}, event.ToolOutput{CallID: "a", Text: output})

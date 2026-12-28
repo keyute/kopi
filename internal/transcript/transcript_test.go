@@ -12,6 +12,21 @@ import (
 	"github.com/keyute/kopi/internal/tool"
 )
 
+func TestCallKeepsBashIdentityFromItsStart(t *testing.T) {
+	var tr Transcript
+	tr.Restore([]event.Event{
+		event.ToolStart{CallID: "shell", Name: "Bash", Title: "Check build", Done: "Checked build"},
+		event.ToolEnd{CallID: "shell", Name: "Read", Body: "result"},
+		event.ToolStart{CallID: "other", Name: "Read", Title: "Run make"},
+		event.ToolEnd{CallID: "other", Name: "Bash", Done: "Ran make"},
+	})
+	calls := tr.Blocks()[0].(Group).Calls
+	assert.Equal(t, "Checked build", calls[0].Title)
+	assert.True(t, calls[0].Bash)
+	assert.Equal(t, "Ran make", calls[1].Title)
+	assert.False(t, calls[1].Bash)
+}
+
 func TestApplyIgnoresEndOfSettledCall(t *testing.T) {
 	var tr Transcript
 	tr.Apply(start("a"))

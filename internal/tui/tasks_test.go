@@ -169,6 +169,27 @@ func TestTasksOpenAgentWithoutASessionShowsItsOutputAndOptions(t *testing.T) {
 	})
 }
 
+func TestTasksOutputKeepsForegroundOnlyForShellTasks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, agent := range []string{"", "explore"} {
+			m, c := tasksModel(t)
+			c.tasks[0].Agent = agent
+			c.outputs["t1"] = "\x1b[32;44mone\ntwo\x1b[39m plain\n"
+			submitText(m, "/tasks")
+			press(m, enter)
+			rows := tasksOf(m).d.body
+			require.Len(t, rows, 2)
+			muted := fg(m.th.muted).Render
+			want := muted("two plain")
+			if agent == "" {
+				want = "\x1b[32mtwo\x1b[m" + muted(" plain")
+			}
+			assert.Equal(t, "  "+want, rows[1].text)
+			assert.Equal(t, [][]string{{"one"}, {"two plain"}}, spanTexts(rows))
+		}
+	})
+}
+
 func TestTasksOpenAgentWithASessionShowsItsView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := tasksModel(t)
