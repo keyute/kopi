@@ -23,7 +23,7 @@ import (
 // pipeline and phase over the host global. The wrapped script returns a
 // workflowResult.
 const (
-	workflowPrefix = `let __n=0,__p;const __e=[],agent=(prompt,o)=>{const a={};let invalidOption;for(const k of Object.keys(o??{})){if(k==="agentType"||k==="schema"||k==="label"||k==="phase")a[k]=o[k];else invalidOption=invalidOption??k}return host({...a,phase:o&&o.phase!=null?String(o.phase):__p,prompt,n:++__n,invalidOption})},phase=t=>{__p=t==null?t:String(t)},parallel=ts=>Promise.all(ts.map(t=>Promise.resolve().then(()=>typeof t==="function"?t():t).catch(e=>{let m;try{m=String(e?.message??e)}catch{m="unprintable rejection"}__e.push(m);return null}))),pipeline=(items,...stages)=>parallel(items.map((item,i)=>async()=>{let v=item;for(const s of stages)v=await s(v,item,i);return v}));return{v:await(async()=>{`
+	workflowPrefix = `let __n=0,__p;const __e=[],agent=(prompt,o)=>{const b=Object(o),ks=Reflect.ownKeys(b).filter(k=>Object.prototype.propertyIsEnumerable.call(b,k));for(const k of ks)if(k!=="agentType"&&k!=="schema"&&k!=="label"&&k!=="phase")return host({n:++__n,invalidOption:String(k)});const a={};for(const k of ks)a[k]=b[k];return host({...a,phase:o&&o.phase!=null?String(o.phase):__p,prompt,n:++__n})},phase=t=>{__p=t==null?t:String(t)},parallel=ts=>Promise.all(ts.map(t=>Promise.resolve().then(()=>typeof t==="function"?t():t).catch(e=>{let m;try{m=String(e?.message??e)}catch{m="unprintable rejection"}__e.push(m);return null}))),pipeline=(items,...stages)=>parallel(items.map((item,i)=>async()=>{let v=item;for(const s of stages)v=await s(v,item,i);return v}));return{v:await(async()=>{`
 	workflowSuffix = "\n})(),e:__e}"
 )
 

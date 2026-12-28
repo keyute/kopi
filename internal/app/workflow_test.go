@@ -157,6 +157,8 @@ func TestWorkflowBadArgumentsRejectAsAFailedCallBeforeASessionOpens(t *testing.T
 	for _, tc := range []struct{ name, call, want string }{
 		{"unknown option", `agent("x", {model: "y"})`, `unknown field "model"`},
 		{"undefined unknown option", `agent("x", {model: undefined})`, `unknown field "model"`},
+		{"undefined symbol option", `agent("x", {[Symbol("model")]: undefined})`, `unknown field "Symbol(model)"`},
+		{"symbol option before reading allowed values", `agent("x", {get label() { throw new Error("unread") }, [Symbol("model")]: undefined})`, `unknown field "Symbol(model)"`},
 		{"first unknown option", `agent("x", {get extra() { throw new Error("unread") }, model: "y"})`, `unknown field "extra"`},
 		{"reserved prompt option", `agent(undefined, {prompt: "x"})`, `unknown field "prompt"`},
 		{"reserved number option", `agent(undefined, {n: 99})`, `unknown field "n"`},
@@ -183,6 +185,19 @@ func TestWorkflowBadArgumentsRejectAsAFailedCallBeforeASessionOpens(t *testing.T
 			assert.Contains(t, agents[0].Reason, tc.want)
 		})
 	}
+}
+
+func TestWorkflowIgnoresNonEnumerableSymbolOptions(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("done")})
+	a.rootAcks(1)
+
+	id := a.startWorkflow(t, "audit", `return await agent("x", Object.defineProperty({}, Symbol("model"), {
+  get() { throw new Error("unread") }
+}))`)
+	a.untilStatus(t, id, tool.TaskCompleted)
+
+	assert.Equal(t, `"done"`, a.info(t, id).Result)
 }
 
 func TestWorkflowModelOrder(t *testing.T) {
