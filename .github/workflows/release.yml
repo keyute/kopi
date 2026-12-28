@@ -3,104 +3,15 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/release.yml
-      - .github/homebrew/**
 permissions: {}
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  verify-release:
+    uses: ./.github/workflows/verify-release.yml
     permissions:
       contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # Published binaries must not come from a restorable cache.
-          cache: false
-      - name: Build archives
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; else version=0.0.0; fi
-          SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
-          # Everything the script writes stays outside the checkout: an untracked file in the tree stamps later builds +dirty.
-          dist="$RUNNER_TEMP/dist"
-          mkdir "$dist"
-          sed -e "s/@VERSION@/$version/g" .github/homebrew/kopi.rb > "$dist/kopi.rb"
-          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
-            os="${target%/*}"
-            arch="${target#*/}"
-            dir="$RUNNER_TEMP/build/${os}_${arch}"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$dir/kopi" .
-            # Apache-2.0 section 4 requires the licence and NOTICE with binary copies of the adapted code.
-            mkdir -p "$dir/third_party/codex" "$dir/third_party/sandbox-runtime"
-            cp LICENSE "$dir/LICENSE"
-            cp internal/sandbox/codex/LICENSE internal/sandbox/codex/NOTICE "$dir/third_party/codex/"
-            cp internal/sandbox/srt/LICENSE "$dir/third_party/sandbox-runtime/"
-            tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner -C "$dir" -cf - . | gzip -n > "$dist/kopi_${version}_${os}_${arch}.tar.gz"
-            sum="$(sha256sum "$dist/kopi_${version}_${os}_${arch}.tar.gz" | cut -d ' ' -f 1)"
-            sed -i "s/@SHA256_${os^^}_${arch^^}@/$sum/" "$dist/kopi.rb"
-          done
-          (cd "$dist" && sha256sum kopi_*.tar.gz > checksums.txt)
-          # Catches a missing version stamp or a +dirty tree.
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            test "$("$RUNNER_TEMP/build/linux_amd64/kopi" version | head -n 1)" = "kopi $GITHUB_REF_NAME"
-          fi
-          if grep -n '@[A-Z0-9_]*@' "$dist/kopi.rb"; then
-            exit 1
-          fi
-      - name: Upload dist
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist
-          path: ${{ runner.temp }}/dist
-          if-no-files-found: error
-          # Long enough to re-run a failed later job.
-          retention-days: 7
-  formula:
-    needs: build
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    permissions: {}
-    steps:
-      - name: Download dist
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: ${{ runner.temp }}/dist
-      - name: Setup Homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
-      - name: Install, test and audit the formula
-        run: |
-          set -euo pipefail
-          tap="$(brew --repository)/Library/Taps/keyute/homebrew-tap"
-          mkdir -p "$tap/Formula"
-          version="$(sed -n 's|.*/releases/download/v\([^/]*\)/.*|\1|p' "$RUNNER_TEMP/dist/kopi.rb" | head -n 1)"
-          # Draft and unpublished assets cannot be downloaded, so the formula reads the artifact; checksums are unchanged.
-          # The path keeps github.com/.../releases/download/v<version>/ because Homebrew reads the version from that
-          # shape and takes "64" from kopi_0.0.0_linux_amd64.tar.gz in any other file URL.
-          releases="$RUNNER_TEMP/github.com/keyute/kopi/releases/download/v$version"
-          mkdir -p "$releases"
-          mv "$RUNNER_TEMP"/dist/kopi_*.tar.gz "$releases/"
-          sed "s|url \"https://|url \"file://$RUNNER_TEMP/|" "$RUNNER_TEMP/dist/kopi.rb" > "$tap/Formula/kopi.rb"
-          brew trust keyute/tap
-          brew install keyute/tap/kopi
-          brew test keyute/tap/kopi
-          brew audit --strict keyute/tap/kopi
   release:
     if: github.ref_type == 'tag'
-    needs: formula
+    needs: verify-release
     runs-on: ubuntu-latest
     permissions:
       contents: write

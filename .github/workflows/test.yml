@@ -8,7 +8,42 @@ concurrency:
   cancel-in-progress: true
 permissions: {}
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      # Only a nonempty diff consisting entirely of Markdown docs skips Go checks.
+      go: >-
+        ${{ steps.filter.outputs.all_count != '' && steps.filter.outputs.docs_count != '' &&
+        ((steps.filter.outputs.all_count == '0' || steps.filter.outputs.all_count != steps.filter.outputs.docs_count) && 'true' || 'false') || '' }}
+      release: ${{ steps.filter.outputs.release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          # Diff the checked-out PR merge commit against its event base without the PR files API cap.
+          token: ''
+          filters: |
+            # [\s\S] matches slashes and newlines; @() allows a leading newline.
+            all: '[\s\S]+'
+            docs:
+              - '@(*).md'
+              # The redundant hyphen prevents picomatch from also matching the class literally.
+              - 'docs/*([\s\S-]).md'
+            release:
+              - '.github/workflows/release.yml'
+              - '.github/workflows/verify-release.yml'
+              - '.github/homebrew/[\s\S]+'
   test:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     name: test (${{ matrix.os }}, ${{ matrix.race && 'race' || 'no race' }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -105,13 +140,42 @@ jobs:
           # The config defaults to a dotfile name; point it at the visible one so
           # .github/linters holds no hidden files.
           YAML_YAMLLINT_CONFIG_FILE: yamllint.yml
+  verify-release:
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    uses: ./.github/workflows/verify-release.yml
+    permissions:
+      contents: read
   ci:
     if: always()
-    needs: [test, lint]
+    needs: [changes, test, lint, verify-release]
     runs-on: ubuntu-latest
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Check required jobs
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUN_GO: ${{ needs.changes.outputs.go }}
+          TEST_RESULT: ${{ needs.test.result }}
+          LINT_RESULT: ${{ needs.lint.result }}
+          EXPECTED_LINT_RESULT: ${{ github.event_name == 'pull_request' && github.triggering_actor != 'dependabot[bot]' && 'success' || 'skipped' }}
+          RUN_RELEASE: ${{ needs.changes.outputs.release }}
+          VERIFY_RELEASE_RESULT: ${{ needs.verify-release.result }}
+        run: |
+          case "$RUN_GO" in
+            true) expected_test=success ;;
+            false) expected_test=skipped ;;
+            *) exit 1 ;;
+          esac
+          case "$RUN_RELEASE" in
+            true) expected_release=success ;;
+            false) expected_release=skipped ;;
+            *) exit 1 ;;
+          esac
+          [[ "$CHANGES_RESULT" == success &&
+             "$TEST_RESULT" == "$expected_test" &&
+             "$LINT_RESULT" == "$EXPECTED_LINT_RESULT" &&
+             "$VERIFY_RELEASE_RESULT" == "$expected_release" ]]
   dependabot-automerge:
     needs: ci
     # !cancelled() plus the explicit result: without a status function the job is skipped
