@@ -2283,6 +2283,12 @@ func TestScreenProperties(t *testing.T) {
 				send(m, event.TurnStart{Prompt: "p"}, goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)}, event.ToolOutput{CallID: "b", Text: strings.Repeat("y", 400)})
 			})
 		}},
+		{"running web call with progress", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, event.TurnStart{Prompt: "p"}, event.ToolStart{CallID: "w", Name: "WebFetch", Title: "Fetch example.com"},
+					event.ToolBegan{CallID: "w", At: time.Now().Add(-8 * time.Second)}, event.ToolProgress{CallID: "w", Text: "answering from page"})
+			})
+		}},
 		{"running group with a spinning member", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {
 				send(m, event.TurnStart{Prompt: "p"}, start("a"), okOut("a", "1 line", "x"), goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)})

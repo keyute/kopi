@@ -45,12 +45,11 @@ type Call struct {
 	Backgroundable bool
 	// Plan is the plan an ExitPlanMode call presented.
 	Plan string
-	// Began, Live, Waiting and ActiveSince are set only while the call runs:
-	// when it was admitted, its newest output, what it waits on, and when it
-	// first waited or began. A wait ending or the call beginning keeps
-	// ActiveSince.
+	// These are set only while a call runs. A wait ending or the call
+	// beginning keeps ActiveSince, when it first waited or began.
 	Began       time.Time
 	Live        string
+	Progress    string
 	Waiting     policy.Wait
 	ActiveSince time.Time
 	// solo is a call that records a human decision and never joins a group;
@@ -66,7 +65,7 @@ func (c Call) Clocked() bool {
 }
 
 func (c *Call) clearLive() {
-	c.Began, c.Live, c.Waiting, c.ActiveSince = time.Time{}, "", policy.NotWaiting, time.Time{}
+	c.Began, c.Live, c.Progress, c.Waiting, c.ActiveSince = time.Time{}, "", "", policy.NotWaiting, time.Time{}
 }
 
 // Block is one drawable unit. Key is unique within the transcript and stable

@@ -27,8 +27,8 @@ func (c *Controller) SideAnswer(ctx context.Context, model string, effort pigrun
 
 // sideSearch has model search the web for query under system, outside any
 // session; its usage counts in the current session's total.
-func (c *Controller) sideSearch(ctx context.Context, model, system, query string) (tool.SearchResult, error) {
-	return c.rt.Search(ctx, c.rootSession(), model, pigruntime.PurposeWeb, system, query)
+func (c *Controller) sideSearch(ctx context.Context, model, system, query string, progress func(string)) (tool.SearchResult, error) {
+	return c.rt.Search(ctx, c.rootSession(), model, pigruntime.PurposeWeb, system, query, progress)
 }
 
 // Usage returns what the current session has used, as Status.TotalCost sums it.

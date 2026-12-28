@@ -78,9 +78,14 @@ func (a agentTool) run(ctx context.Context, toolCallID string, params json.RawMe
 	var res tool.Result
 	var err error
 	if a.tool.Stream != nil {
-		res, err = a.tool.Stream(ctx, params, admit, func(text string) {
-			if onUpdate != nil {
-				onUpdate(agent.AgentToolResult{Content: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}})
+		res, err = a.tool.Stream(ctx, params, admit, func(u tool.Update) {
+			if onUpdate == nil {
+				return
+			}
+			if u.Progress != "" {
+				onUpdate(agent.AgentToolResult{Details: toolProgress(u.Progress)})
+			} else {
+				onUpdate(agent.AgentToolResult{Content: []ai.ToolResultMessageContent{ai.TextContent{Text: u.Output}}})
 			}
 		})
 	} else {

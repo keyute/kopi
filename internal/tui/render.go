@@ -369,8 +369,8 @@ func spinnerFrame(at time.Time) string {
 
 // callLine is what shows under a row's title, or after a member's title, and
 // the click it takes. A running call shows nothing until hintDelay after it
-// first waited or began, then always one of: what it waits on, how long it has
-// run, or queued between its wait and its start. bg is the key that moves a
+// first waited or began, then one of: what it waits on, elapsed time with any
+// stage, or queued between its wait and its start. bg is the key that moves a
 // command to the background, "" when none acts.
 func callLine(c transcript.Call, bg string, now time.Time) (string, hit) {
 	switch c.State {
@@ -384,6 +384,9 @@ func callLine(c transcript.Call, bg string, now time.Time) (string, hit) {
 			return "waiting for approval", hit{}
 		case !c.Began.IsZero():
 			text := formatDuration(now.Sub(c.Began))
+			if c.Progress != "" {
+				text = c.Progress + " · " + text
+			}
 			if c.Backgroundable && bg != "" {
 				text += " · " + bg + " to background"
 			}

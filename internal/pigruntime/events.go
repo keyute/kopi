@@ -56,6 +56,8 @@ func firstText(content []ai.ToolResultMessageContent) (ai.TextContent, bool) {
 	return text, ok
 }
 
+type toolProgress string
+
 func translate(ev agent.AgentEvent) (event.Event, bool) {
 	switch ev := ev.(type) {
 	case agent.MessageUpdateEvent:
@@ -72,8 +74,11 @@ func translate(ev agent.AgentEvent) (event.Event, bool) {
 	case agent.ToolExecutionStartEvent:
 		return event.ToolStart{CallID: ev.ToolCallID, Name: ev.ToolName, Args: compactJSON(ev.Args)}, true
 	case agent.ToolExecutionUpdateEvent:
-		if at, ok := ev.PartialResult.Details.(time.Time); ok {
-			return event.ToolBegan{CallID: ev.ToolCallID, At: at}, true
+		switch details := ev.PartialResult.Details.(type) {
+		case time.Time:
+			return event.ToolBegan{CallID: ev.ToolCallID, At: details}, true
+		case toolProgress:
+			return event.ToolProgress{CallID: ev.ToolCallID, Text: string(details)}, true
 		}
 		return event.ToolOutput{CallID: ev.ToolCallID, Text: ai.ContentText(ev.PartialResult.Content)}, true
 	case agent.ToolExecutionEndEvent:
@@ -155,7 +160,7 @@ func (j *textJoiner) translate(ev agent.AgentEvent) (event.Event, bool) {
 			e = event.TextDelta{Text: "\n\n" + d.Text}
 		}
 		j.newBlock, j.afterText = false, true
-	case event.ThinkingDelta, event.ReplyEnd, event.ToolBegan, event.ToolOutput, nil:
+	case event.ThinkingDelta, event.ReplyEnd, event.ToolBegan, event.ToolOutput, event.ToolProgress, nil:
 	default:
 		j.afterText = false
 	}

@@ -145,7 +145,7 @@ Each tool call is a row that says what it does, `Run go test ./...`, and once it
 
 A call that did not succeed says why on its `↳` line: `rejected` (you answered `No` in the [approval dialog](permissions.md#approval-dialog)), `denied` (a rule, the mode, the classifier or a run that cannot ask refused it), `interrupted` or `failed`.
 
-A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command outside the [sandbox](sandbox.md#outside-the-sandbox) is marked in its row, `Ran (unsandboxed) npm i`.
+A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command outside the [sandbox](sandbox.md#outside-the-sandbox) is marked in its row, `Ran (unsandboxed) npm i`. While `WebFetch` or `WebSearch` runs, its stage can appear beside the elapsed time, as in `↳ answering from page · 8s`. `WebSearch` shows only the stages the provider's stream reveals; otherwise the line shows elapsed time alone.
 
 Output from `Bash`, `!` and shell tasks (including in `/tasks`) is muted unless the command emits an ANSI foreground colour. Backgrounds and other terminal styling are ignored. For example, `!printf '\033[32mgreen\033[0m then muted\n'` shows `green` in your terminal's ANSI green and `then muted` in Kopi's muted colour. Kopi does not force commands to emit colour.
 

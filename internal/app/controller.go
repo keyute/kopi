@@ -370,8 +370,8 @@ func (c *Controller) setup() {
 		tools = append(tools, tool.NewExitPlanMode(c.cfg.Plans, c.reviewPlan))
 	}
 	if !c.cfg.Rules.Removes("WebSearch") {
-		c.search = []tool.Tool{tool.NewWebSearch(func(ctx context.Context, system, query string) (tool.SearchResult, error) {
-			return c.sideSearch(ctx, c.SmallModel(), system, query)
+		c.search = []tool.Tool{tool.NewWebSearch(func(ctx context.Context, system, query string, progress func(string)) (tool.SearchResult, error) {
+			return c.sideSearch(ctx, c.SmallModel(), system, query, progress)
 		})}
 		tools = append(tools, c.search...)
 	}

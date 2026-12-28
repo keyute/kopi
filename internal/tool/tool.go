@@ -47,12 +47,16 @@ type Tool struct {
 	// target before reading content or modifying files, and use that operation.
 	// admit returns the mode the call is admitted under.
 	Run func(ctx context.Context, args json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error)
-	// Stream is Run for a tool with something to show before its result, nil
-	// for one with nothing. output, when not nil, is called with the command's
-	// newest output so far while it runs.
-	Stream  func(ctx context.Context, args json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (Result, error)
+	// Stream runs a tool with something to show before its result. It is nil
+	// for a tool with nothing to show. The update callback is optional;
+	// when Stream is set, Run delegates to it with a nil callback.
+	Stream  func(ctx context.Context, args json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(Update)) (Result, error)
 	Display Display
 }
+
+// Update is either a nonempty Progress label or an Output snapshot, which can
+// be empty. Neither is part of the tool's result.
+type Update struct{ Output, Progress string }
 
 // Result is what a call returns to the model: its text, then any images.
 type Result struct {

@@ -146,6 +146,9 @@ type ToolBegan struct {
 // the last one, not a delta.
 type ToolOutput struct{ CallID, Text string }
 
+// ToolProgress is a running call's current stage, not part of its output.
+type ToolProgress struct{ CallID, Text string }
+
 // ToolWaiting reports that the call waits on the reviewer or the human, since
 // Since; On is policy.NotWaiting when the wait is over.
 type ToolWaiting struct {
@@ -368,6 +371,7 @@ func (ToolStart) isEvent()           {}
 func (ToolEnd) isEvent()             {}
 func (ToolBegan) isEvent()           {}
 func (ToolOutput) isEvent()          {}
+func (ToolProgress) isEvent()        {}
 func (ToolWaiting) isEvent()         {}
 func (ApprovalRequested) isEvent()   {}
 func (ApprovalEnded) isEvent()       {}

@@ -17,9 +17,9 @@ import (
 type searchCall struct{ system, query string }
 
 // recordSearches returns res and err and records each call.
-func recordSearches(res SearchResult, err error) (func(context.Context, string, string) (SearchResult, error), *[]searchCall) {
+func recordSearches(res SearchResult, err error) (func(context.Context, string, string, func(string)) (SearchResult, error), *[]searchCall) {
 	var calls []searchCall
-	return func(_ context.Context, system, query string) (SearchResult, error) {
+	return func(_ context.Context, system, query string, _ func(string)) (SearchResult, error) {
 		calls = append(calls, searchCall{system, query})
 		return res, err
 	}, &calls
@@ -59,10 +59,10 @@ func TestWebSearchSearchesNothingWithoutAdmission(t *testing.T) {
 	tool := NewWebSearch(search)
 	refused := errors.New("refused")
 
-	_, err := tool.Run(t.Context(), json.RawMessage(`{"query":"q"}`), func(target policy.Target) (policy.Mode, error) {
+	_, err := tool.Stream(t.Context(), json.RawMessage(`{"query":"q"}`), func(target policy.Target) (policy.Mode, error) {
 		assert.Equal(t, policy.Target{}, target)
 		return policy.Plan, refused
-	})
+	}, func(u Update) { t.Errorf("unexpected update: %+v", u) })
 
 	require.ErrorIs(t, err, refused)
 	assert.Empty(t, *calls)
@@ -83,6 +83,35 @@ func TestWebSearchReturnsAnswerAndSources(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Go 1.27 is out.\n\nSources:\n- [Go 1.27 notes](https://go.dev/doc/go1.27)\n- https://example.com/news", out.Text)
 	assert.Equal(t, []searchCall{{webSearchSystemPrompt, "latest Go release"}}, *calls)
+}
+
+func TestWebSearchStreamsOnlyProviderStages(t *testing.T) {
+	args := json.RawMessage(`{"query":"q"}`)
+	var updates []Update
+	admitted := false
+	admit := func(policy.Target) (policy.Mode, error) {
+		admitted = true
+		return policy.Plan, nil
+	}
+	web := NewWebSearch(func(_ context.Context, system, query string, progress func(string)) (SearchResult, error) {
+		assert.True(t, admitted)
+		assert.Equal(t, "q", query)
+		assert.Equal(t, webSearchSystemPrompt, system)
+		if progress != nil {
+			progress("searching")
+			progress("writing answer")
+		}
+		return SearchResult{Answer: "answer", Sources: []Source{{URL: "https://example.com/"}}}, nil
+	})
+
+	streamed, err := web.Stream(t.Context(), args, admit, func(u Update) { updates = append(updates, u) })
+	require.NoError(t, err)
+	assert.Equal(t, []Update{{Progress: "searching"}, {Progress: "writing answer"}}, updates)
+
+	plain, err := web.Stream(t.Context(), args, admit, nil)
+	require.NoError(t, err)
+	assert.Equal(t, plain, streamed)
+	assert.Equal(t, "answer\n\nSources:\n- https://example.com/", streamed.Text)
 }
 
 func TestWebSearchCountsOnlyKopisSources(t *testing.T) {

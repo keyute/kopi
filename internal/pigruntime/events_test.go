@@ -196,6 +196,11 @@ func TestTextJoinerSeparatesAdjacentTextBlocks(t *testing.T) {
 			want: []event.Event{event.TextDelta{Text: "one"}, event.ToolOutput{CallID: "c1"}, event.TextDelta{Text: "\n\ntwo"}},
 		},
 		{
+			name: "tool progress between",
+			in:   []agent.AgentEvent{textStart, text("one"), agent.ToolExecutionUpdateEvent{ToolCallID: "c1", PartialResult: agent.AgentToolResult{Details: toolProgress("searching")}}, textStart, text("two")},
+			want: []event.Event{event.TextDelta{Text: "one"}, event.ToolProgress{CallID: "c1", Text: "searching"}, event.TextDelta{Text: "\n\ntwo"}},
+		},
+		{
 			name: "kopi notice between",
 			in:   []agent.AgentEvent{textStart, text("one"), agent.MessageStartEvent{Message: agent.AgentMessage{Custom: map[string]any{"role": agent.RoleCustom, "customType": noticeType}}}, textStart, text("two")},
 			want: []event.Event{event.TextDelta{Text: "one"}, event.TextDelta{Text: "two"}},
