@@ -340,7 +340,7 @@ return await agent("go", {schema: S})`)
 	assert.JSONEq(t, `{"claims":["last"]}`, a.info(t, id).Result)
 }
 
-func TestWorkflowSchemaKeepsTheRecordedObjectWhenTheTurnThenFails(t *testing.T) {
+func TestWorkflowSchemaRejectsWhenTheTurnFailsAfterRecording(t *testing.T) {
 	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
 	a.child.SetResponses([]ai.FauxResponseStep{
 		pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "StructuredOutput", ID: "s1", Args: map[string]any{"claims": []any{"a"}}}),
@@ -351,8 +351,13 @@ func TestWorkflowSchemaKeepsTheRecordedObjectWhenTheTurnThenFails(t *testing.T) 
 	id := a.startWorkflow(t, "audit", `return await agent("go", {schema: {type: "object"}}).catch(e => e.message)`)
 	a.untilStatus(t, id, tool.TaskCompleted)
 
-	assert.JSONEq(t, `{"claims":["a"]}`, a.info(t, id).Result)
-	assert.Equal(t, tool.TaskCompleted, a.workflowAgents(id)[0].State)
+	var message string
+	assert.NoError(t, json.Unmarshal([]byte(a.info(t, id).Result), &message))
+	assert.Contains(t, message, "boom")
+	agents := a.workflowAgents(id)
+	require.Len(t, agents, 1)
+	assert.Equal(t, tool.TaskFailed, agents[0].State)
+	assert.Contains(t, agents[0].Reason, "boom")
 }
 
 func TestWorkflowStoppedSchemaAgentStaysStoppedDespiteItsRecording(t *testing.T) {

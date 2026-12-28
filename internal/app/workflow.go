@@ -354,10 +354,9 @@ func callOutcome(ctx context.Context, err error) (tool.TaskStatus, string) {
 }
 
 // send gives run's session its one prompt and returns the agent's result: the
-// last StructuredOutput arguments with a schema, even when the turn then failed,
-// else its final message. A stop of the agent by a blank No on its approval ends
-// only this send. emit receives the turn's start and end, which the session does
-// not report.
+// last StructuredOutput arguments with a schema, else its final message. A stop
+// of the agent by a blank No on its approval ends only this send. emit receives
+// the turn's start and end, which the session does not report.
 func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Event), prompt string, schema bool, recorded *structuredResult) (json.RawMessage, error) {
 	c := r.c
 	sendCtx, cancel := context.WithCancel(ctx)
@@ -378,11 +377,7 @@ func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Eve
 		res.Outcome = event.Outcome{Status: event.Failed, Message: err.Error()}
 	}
 	emit(event.TurnEnd{Outcome: res.Outcome, Elapsed: time.Since(start)})
-	raw := recorded.get() // nil without a schema
 	switch {
-	// A stop cancels sendCtx and may surface as a failure; it must stay a stop.
-	case raw != nil && res.Outcome.Status == event.Failed && sendCtx.Err() == nil:
-		return raw, nil
 	case err != nil:
 		return nil, fmt.Errorf("failed to run agent: %w", err)
 	case res.Outcome.Status == event.Interrupted:
@@ -391,7 +386,8 @@ func (r *workflowRun) send(ctx context.Context, run *runner, emit func(event.Eve
 		return nil, errors.New(res.Outcome.Message)
 	case !schema:
 		return json.Marshal(res.Reply)
-	case raw != nil:
+	}
+	if raw := recorded.get(); raw != nil {
 		return raw, nil
 	}
 	return nil, ErrNoStructuredOutput
