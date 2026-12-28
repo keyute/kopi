@@ -117,6 +117,30 @@ func TestTasksListCutsLongCommands(t *testing.T) {
 	})
 }
 
+func TestTasksListCopiesTheFullRow(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		width      int
+		status     tool.TaskStatus
+		elapsed    time.Duration
+		show, copy string
+	}{
+		{"wide label", 40, tool.TaskCompleted, 5 * time.Second, listRow(true, "世界 🔍", "5s", 40), "世界 🔍 5s"},
+		{"clipped metadata", minWidth, tool.TaskFailed, 1000 * time.Hour, "❭ • …  failed · 1000", "… failed · 1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, c := newTestModel(t, tc.width, 30)
+			start := time.Now().Add(-tc.elapsed)
+			c.tasks = []tool.TaskInfo{{ID: "t1", Command: "世界 🔍", Status: tc.status, Started: start, Ended: start.Add(tc.elapsed)}}
+			c.submitErr = app.ErrShowTasks
+			submitText(m, "/tasks")
+
+			y := rowOf(t, m, tc.show)
+			assertCopied(t, m, dragRow(m, 0, tc.width, y), tc.copy)
+		})
+	}
+}
+
 func TestTasksListNamesAnAgentTask(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := tasksModel(t)

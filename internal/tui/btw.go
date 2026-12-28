@@ -20,14 +20,13 @@ type btwDialog struct {
 	answer   string
 	err      error
 	ended    bool
-	// body is the rows for bodyWidth and bodyTheme, kept across renders.
-	body      []line
-	bodyWidth int
-	bodyTheme theme
+	// d holds the rows rendered for width and th.
+	width int
+	th    theme
 }
 
 func newBtwDialog(ev event.SideQuestionAsked, km *keyMap) *btwDialog {
-	return &btwDialog{d: &dialog{title: "Side question"}, km: km, id: ev.ID, question: ev.Question}
+	return &btwDialog{d: &dialog{}, km: km, id: ev.ID, question: ev.Question}
 }
 
 // key dismisses: while the answer is pending that also stops the request.
@@ -51,38 +50,48 @@ func (b *btwDialog) seen(_ *model, msg tea.Msg) bool {
 		return false
 	case event.SideQuestionEnded:
 		if ev.ID == b.id && !errors.Is(ev.Err, context.Canceled) {
-			b.answer, b.err, b.ended, b.bodyWidth = ev.Answer, ev.Err, true, 0
+			b.answer, b.err, b.ended, b.width = ev.Answer, ev.Err, true, 0
 		}
 	}
 	return true
 }
 
 func (b *btwDialog) dialog(width int, th theme) *dialog {
-	if b.bodyWidth != width || b.bodyTheme != th {
-		b.body, b.bodyWidth, b.bodyTheme = b.rows(width-2, th), width, th
+	if b.width == width && b.th == th {
+		return b.d
 	}
-	b.d.body = b.body
+	b.width, b.th = width, th
+	b.d.body = b.rows(width-2, th)
+	const title = "Side question"
 	if b.ended {
-		b.d.note, b.d.hints = "", []string{binding(b.km.dismiss, "close")}
+		b.d.head, b.d.title = nil, title
+		b.d.hints = []string{binding(b.km.dismiss, "close")}
 	} else {
-		b.d.note, b.d.hints = "Answering…", []string{binding(b.km.dismiss, "cancel")}
+		left := inset("  "+fg(th.text).Bold(true).Render(title), 2)
+		status := fg(th.dim).Render("Answering…")
+		if combined, ok := flushRight(left, status, width); ok {
+			b.d.head = []line{combined}
+		} else {
+			b.d.head = []line{left, inset("  "+status, 2)}
+		}
+		b.d.title = ""
+		b.d.hints = []string{binding(b.km.dismiss, "cancel")}
 	}
 	return b.d
 }
 
-// rows is the question, a blank row, then the answer or the error once there
-// is one; while it is pending the blank row sets the note off.
+// rows is the question, then the answer or error separated by a blank row.
 func (b *btwDialog) rows(width int, th theme) []line {
 	muted := fg(th.muted)
 	rows := []line{blank()}
 	rows = append(rows, hangLines("", muted, b.question, muted, width)...)
-	rows = append(rows, blank())
-	switch {
-	case !b.ended:
-	case b.err != nil:
-		rows = append(rows, hangLines("", fg(th.error), b.err.Error(), fg(th.error), width)...)
-	default:
-		rows = append(rows, newMarkdown(width, th).rows("", b.answer)...)
+	if !b.ended {
+		return rows
 	}
-	return rows
+	rows = append(rows, blank())
+	if b.err != nil {
+		red := fg(th.error)
+		return append(rows, hangLines("", red, b.err.Error(), red, width)...)
+	}
+	return append(rows, newMarkdown(width, th).rows("", b.answer)...)
 }

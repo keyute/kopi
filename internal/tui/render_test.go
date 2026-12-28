@@ -1645,12 +1645,34 @@ func TestFlushRightUsesDisplayCellsAndKeepsStylesAndSpans(t *testing.T) {
 	}
 }
 
-func TestShiftCopiesSpans(t *testing.T) {
-	rows := []line{{text: "ab", spans: []span{{to: 2, join: joinSpace}}}, {text: "rule"}}
+func TestShiftPlacesTextAndCopiesSpans(t *testing.T) {
+	text := fg(mocha().text).Render("界")
+	s := span{to: 2, join: joinSpace, cell: cell{1, 1}, edge: 3}
+	h := hit{kind: hitOutput, id: "call"}
+	rows := []line{{text: text, hit: h, spans: []span{s}}, {text: "rule"}}
+
 	got := shift(rows, 3)
-	assert.Equal(t, []span{{from: 3, to: 5, join: joinSpace}}, got[0].spans)
-	assert.Nil(t, got[1].spans, "decoration stays decoration")
-	assert.Equal(t, []span{{to: 2, join: joinSpace}}, rows[0].spans, "the rows given are not changed")
+
+	assert.Equal(t, line{text: "   " + text, hit: h, spans: []span{{from: 3, to: 5, join: joinSpace, cell: cell{1, 1}, edge: 6}}}, got[0])
+	assert.Equal(t, line{text: "   rule"}, got[1], "decoration stays decoration")
+	got[0].text, got[0].spans[0] = "changed", span{}
+	assert.Equal(t, line{text: text, hit: h, spans: []span{s}}, rows[0], "the cached row and its spans are independent")
+}
+
+func TestStateRowClipsBeforeRecordingSpans(t *testing.T) {
+	th := mocha()
+	lead := "  " + stateBullet(tool.TaskFailed, "", th) + " "
+	label := fg(th.text).Render("…")
+	meta := fg(th.muted)
+	// Only one cell remains after the visible metadata, not enough for 界.
+	row := stateRow(lead, "世界", "123456789012界末", minWidth, th)
+	assert.Equal(t, lead+label+"  "+meta.Render("123456789012"), row.text)
+	assert.Equal(t, []span{{from: 4, to: 5}, {from: 5, to: 6}, {from: 7, to: 19}}, row.spans)
+
+	lead = strings.Repeat(" ", minWidth-4) + lead
+	row = stateRow(lead, "世界", "a long status", minWidth, th)
+	assert.Equal(t, ansi.Strip(lead), ansi.Strip(row.text), "the lead fills the row")
+	assert.Empty(t, row.spans)
 }
 
 func TestRowSpansHoldOnlyText(t *testing.T) {

@@ -8,7 +8,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/tool"
@@ -217,7 +216,7 @@ func (t *taskDialog) setOptions() {
 			if !running && (i == 0 || t.list[i-1].Status == tool.TaskRunning) {
 				rows = append(rows, inset("  "+fg(t.th.muted).Render("Finished"), 2))
 			}
-			d.options = append(d.options, option{drawn: append(rows, inset(taskRow(info, now, frame, t.width, t.th), 4))})
+			d.options = append(d.options, option{drawn: append(rows, taskRow(info, now, frame, t.width, t.th))})
 		}
 	}
 	d.sel = min(d.sel, len(d.options)-1)
@@ -288,12 +287,10 @@ func taskLine(info tool.TaskInfo, now time.Time) string {
 
 // taskRow is a task's row in the list: its bullet in the colour of its status,
 // what it is, and flush right how it ended, unless it completed, and its time.
-func taskRow(info tool.TaskInfo, now time.Time, frame string, width int, th theme) string {
+func taskRow(info tool.TaskInfo, now time.Time, frame string, width int, th theme) line {
 	meta := taskTime(info, now)
 	if info.Status == tool.TaskFailed || info.Status == tool.TaskStopped {
 		meta = string(info.Status) + " · " + meta
 	}
 	return stateRow("  "+stateBullet(info.Status, frame, th)+" ", taskWhat(info), meta, width, th)
 }
-
-func cut(s string, width int) string { return ansi.Truncate(s, max(1, width), "…") }

@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -274,6 +275,38 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 	})
 }
 
+func TestWorkflowDialogCopiesTheFullAgentRow(t *testing.T) {
+	for _, tc := range []struct {
+		name, phase string
+		width       int
+		state       tool.TaskStatus
+		elapsed     time.Duration
+		tokens      int
+		show, copy  string
+	}{
+		{"wide label", "Review", 40, tool.TaskCompleted, 40 * time.Second, 12_300, "❭   • 審査 › 資料" + strings.Repeat(" ", 12) + "40s · 12.3k", "審査 › 資料 40s · 12.3k"},
+		{"clipped metadata", "Review", minWidth, tool.TaskFailed, 63 * time.Second, 9000, "❭   • …  failed · 1m", "… failed · 1m"},
+		{"no metadata", "", minWidth, tool.TaskCompleted, 0, 0, "❭ • 審査 › 資料", "審査 › 資料"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, c := workflowModel(t, tc.width)
+			setRun(m, c, func(r *fakeRun) {
+				a := agentOf(1, "s1", "審査", "資料", tc.phase, tc.state)
+				if tc.elapsed > 0 {
+					a.Ended = time.Now()
+					a.Started = a.Ended.Add(-tc.elapsed)
+				}
+				a.ContextTokens = tc.tokens
+				r.agents = []app.WorkflowAgent{a}
+			})
+			openFromRow(t, m)
+
+			y := rowOf(t, m, tc.show)
+			assertCopied(t, m, dragRow(m, 0, tc.width, y), tc.copy)
+		})
+	}
+}
+
 func TestWorkflowDialogHeaderCombinesWhenTheDescriptionFloorFits(t *testing.T) {
 	th := mocha()
 	w := workflowDialog{d: &dialog{}, th: th, width: 79, run: app.WorkflowStatus{
@@ -294,6 +327,58 @@ func TestWorkflowDialogHeaderCombinesWhenTheDescriptionFloorFits(t *testing.T) {
 	w.header(elapsed)
 	require.Len(t, w.d.head, 2)
 	assert.Equal(t, []string{"  " + text.Bold(true).Render("Workflow › audit route handlers"), "  " + progress}, texts(w.d.head))
+}
+
+func TestWorkflowDialogStackedHeaderKeepsCountsAndOutcome(t *testing.T) {
+	const counts = "  1/4 · 1 failed"
+	for _, tc := range []struct {
+		width int
+		state tool.TaskStatus
+		want  string
+	}{
+		{20, tool.TaskStopped, counts},
+		{24, tool.TaskFailed, counts},
+		{24, tool.TaskRunning, counts},
+		{32, tool.TaskRunning, counts + " · 2m 10s"},
+		{32, tool.TaskFailed, counts + " · failed"},
+		{32, tool.TaskStopped, counts + " · stopped"},
+	} {
+		t.Run(fmt.Sprintf("%d/%s", tc.width, tc.state), func(t *testing.T) {
+			run, _ := workflowFixture(time.Unix(0, 0))
+			run.State = tc.state
+			if tc.state != tool.TaskRunning {
+				run.Ended = run.Started.Add(130 * time.Second)
+			}
+			w := workflowDialog{d: &dialog{}, th: mocha(), width: tc.width, run: run}
+			w.header(130 * time.Second)
+			require.Len(t, w.d.head, 2)
+			assert.Equal(t, tc.want, ansi.Strip(w.d.head[1].text))
+		})
+	}
+}
+
+func TestWorkflowDialogStackedHeaderBarStaysPutAtClockRollover(t *testing.T) {
+	const bar = "▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  "
+	run, _ := workflowFixture(time.Unix(0, 0))
+	for _, tc := range []struct {
+		width  int
+		prefix string
+	}{{43, ""}, {44, bar}} {
+		w := workflowDialog{d: &dialog{}, th: mocha(), width: tc.width, run: run}
+		w.header(59 * time.Second)
+		require.Len(t, w.d.head, 2)
+		assert.Equal(t, "  "+tc.prefix+"1/4 · 1 failed · 59s", ansi.Strip(w.d.head[1].text))
+		w.header(time.Minute)
+		require.Len(t, w.d.head, 2)
+		assert.Equal(t, "  "+tc.prefix+"1/4 · 1 failed · 1m 0s", ansi.Strip(w.d.head[1].text))
+	}
+}
+
+func TestWorkflowDialogPhaseHeadingKeepsMultiDigitCounts(t *testing.T) {
+	w := workflowDialog{th: mocha(), width: minWidth}
+	row := w.heading(strings.Repeat("監査", 10), 12, 123)
+	assert.Equal(t, "  監査監査… · 12/123", ansi.Strip(row))
+	assert.LessOrEqual(t, lipgloss.Width(row), w.width)
 }
 
 func TestWorkflowDialogHeaderResizesAndKeepsTheAgentVisible(t *testing.T) {

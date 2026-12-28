@@ -90,27 +90,37 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
 	bars := usageBars(u)
 	facts := usageFacts(u, th, now)
-	col := 0
+	col, pctWidth := 0, 0
 	for _, b := range bars {
 		col = max(col, lipgloss.Width(b.label))
+		pctWidth = max(pctWidth, len(percentText(b.pct)))
 	}
 	for _, f := range facts {
 		col = max(col, lipgloss.Width(f.label))
 	}
 	col += 2
-	label := func(s string) string { return fg(th.muted).Render(s) + strings.Repeat(" ", col-lipgloss.Width(s)) }
+	label := func(s string, col int) string {
+		return fg(th.muted).Render(s) + strings.Repeat(" ", col-lipgloss.Width(s))
+	}
 	text := fg(th.text)
 
+	barCol := min(col, max(3, width-pctWidth))
+	withBar := width-barCol >= barCells+1+pctWidth
 	var bar, fact []string
 	for _, b := range bars {
-		row := label(b.label) + percentBar(b.pct, b.warn, th)
-		if b.tail != "" {
+		row := label(cut(b.label, barCol-2), barCol)
+		if withBar {
+			row += percentBar(b.pct, b.warn, th)
+		} else {
+			row += percentStyle(b.warn, th).Render(fmt.Sprintf("%*s", pctWidth, percentText(b.pct)))
+		}
+		if b.tail != "" && lipgloss.Width(row)+2+lipgloss.Width(b.tail) <= width {
 			row += "  " + text.Render(b.tail)
 		}
 		bar = append(bar, row)
 	}
 	for _, f := range facts {
-		fact = append(fact, label(f.label)+f.value)
+		fact = append(fact, label(f.label, col)+f.value)
 	}
 	body := []string{""}
 	for _, group := range [][]string{bar, usageContext(u, width, th), usageModels(u, width, th), usageSplit(u, width, th), fact} {
@@ -160,16 +170,24 @@ func usageBars(u app.Usage) []usageBar {
 	return bars
 }
 
-// percentBar is pct as a bar of barCells cells and the rounded percent in four
-// cells, both in the warning colour when warn; over 100 fills the bar.
+// percentBar is pct as a bar of barCells cells and the rounded percent in at
+// least four cells, both in the warning colour when warn; over 100 fills the bar.
 func percentBar(pct float64, warn bool, th theme) string {
-	c := th.text
-	if warn {
-		c = th.warning
-	}
+	style := percentStyle(warn, th)
 	filled := min(barCells, max(0, int(math.Round(pct*barCells/100))))
-	return fg(c).Render(strings.Repeat("▰", filled)) + fg(th.dim).Render(strings.Repeat("▱", barCells-filled)) +
-		" " + fg(c).Render(fmt.Sprintf("%4s", fmt.Sprintf("%.0f%%", pct)))
+	return style.Render(strings.Repeat("▰", filled)) + fg(th.dim).Render(strings.Repeat("▱", barCells-filled)) +
+		" " + style.Render(percentText(pct))
+}
+
+func percentText(pct float64) string {
+	return fmt.Sprintf("%4s", fmt.Sprintf("%.0f%%", pct))
+}
+
+func percentStyle(warn bool, th theme) lipgloss.Style {
+	if warn {
+		return fg(th.warning)
+	}
+	return fg(th.text)
 }
 
 // usageContext is a row for each category that holds some of the context, with
