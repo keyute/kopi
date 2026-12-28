@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -317,6 +318,66 @@ func TestUsageDrawsAWarningWindowInTheWarningColour(t *testing.T) {
 			}
 		}
 		assert.Contains(t, wk, fg(m.th.warning).Render(" 91%"))
+	})
+}
+
+func TestUsageShowsAlignedPercentagesOnNarrowTerminals(t *testing.T) {
+	for _, width := range []int{20, 24, 32} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			usageBubble(t, func(t *testing.T) {
+				u := usageFixture()
+				u.Limits.Windows[0].UsedPercent, u.Limits.Windows[1].UsedPercent = 89.5, 100
+				m, _ := usageModel(t, width, &u)
+
+				rows := openUsage(t, m)
+
+				want := []string{"  Context       8%", "  5h           90%", "  wk          100%"}
+				if width == 32 {
+					want[0] += "  84.2k / 1.0m"
+					want[1] += "  resets 15:40"
+				}
+				assert.Equal(t, want, rows[3:6])
+				for _, row := range rows {
+					assert.LessOrEqual(t, lipgloss.Width(row), width, row)
+				}
+				barRows := usageOpen(t, m).body[1:4]
+				assert.Contains(t, barRows[0].text, fg(m.th.text).Render("  8%"))
+				assert.Contains(t, barRows[1].text, fg(m.th.warning).Render(" 90%"))
+				assert.Contains(t, barRows[2].text, fg(m.th.warning).Render("100%"))
+			})
+		})
+	}
+}
+
+func TestUsageShowsBarsAtTheExactThreshold(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		m, _ := usageModel(t, 34, nil)
+		assert.Equal(t, "  Context       8%  84.2k / 1.0m", openUsage(t, m)[3])
+
+		for _, width := range []int{35, 38} {
+			m.Update(tea.WindowSizeMsg{Width: width, Height: usageRows})
+
+			assert.Equal(t, []string{
+				"  Context     ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱   8%",
+				"  5h          ▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱  23%",
+				"  wk          ▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱  52%",
+			}, dialogRows(t, m)[3:6], "width %d leaves no room for the tails", width)
+		}
+	})
+}
+
+func TestUsageCutsLongBarLabelsBeforePercentages(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		u := usageFixture()
+		u.Limits.Windows[0].Label = strings.Repeat("週", 20)
+		u.Limits.Windows[0].UsedPercent = 100
+		m, _ := usageModel(t, 20, &u)
+
+		rows := openUsage(t, m)
+
+		assert.Equal(t, "  "+strings.Repeat("週", 5)+"…   100%", rows[4])
+		assert.Equal(t, "  Context         8%", rows[3])
+		assert.Equal(t, "  wk             52%", rows[5])
 	})
 }
 

@@ -44,8 +44,8 @@ type option struct {
 // rules; its bottom rule is the last row of its screen, so a session's status
 // line is hidden while it is open.
 type dialog struct {
-	// head is rows under the top rule that outlast the title: the question tabs.
-	head  []string
+	// head is rendered rows for the dialog's width under the top rule.
+	head  []line
 	title string
 	body  []line // rendered at width-2; lines indents them
 	// note is text, never key hints.
@@ -131,10 +131,7 @@ func (d *dialog) lines(width, maxRows, limit int, th theme) []line {
 		return slices.Repeat([]line{rule}, maxRows)
 	}
 	none := lipgloss.NewStyle()
-	s := &shape{width: width, col: width, rule: rule}
-	for _, h := range d.head {
-		s.head = append(s.head, inset(h, 2))
-	}
+	s := &shape{width: width, col: width, rule: rule, head: d.head}
 	if d.pane != nil && d.pane.list > 0 {
 		s.col = d.pane.list
 	}
@@ -222,10 +219,7 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 		if !beside {
 			or.rows = hangLines(prefix, fg(th.accent), label, st, col)
 		}
-		for _, r := range shift(o.detail, 2) {
-			r.text = "  " + r.text
-			or.rows = append(or.rows, r)
-		}
+		or.rows = append(or.rows, shift(o.detail, 2)...)
 		switch {
 		case o.field == nil || beside:
 		case o.fieldPrefix != "":
@@ -284,9 +278,6 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 			d.scroll.off = len(d.body)
 		}
 		body = shift(d.scroll.window(d.body, min(limit, rest), s.width-2, th), 2)
-		for i := range body {
-			body[i].text = "  " + body[i].text
-		}
 		cut, windowed = d.scroll.cut(), true
 	}
 	first := above + len(body)
@@ -392,10 +383,7 @@ func hintRows(text string, hints []string, notice string, width int, th theme) [
 	var out []line
 	for _, r := range rows {
 		wrapped := spanned(ansi.Strip(r), strings.Split(lipgloss.Wrap(r, w, ""), "\n"))
-		for _, l := range shift(wrapped, 2) {
-			l.text = "  " + l.text
-			out = append(out, l)
-		}
+		out = append(out, shift(wrapped, 2)...)
 	}
 	return out
 }
@@ -753,16 +741,6 @@ func (s *scroller) window(lines []line, room, width int, th theme) []line {
 		rows = append(rows, plain([]string{ansi.Truncate(fg(th.dim).Render(elided(s.below, "more")), width, "")})...)
 	}
 	return rows[:min(len(rows), room)]
-}
-
-// inset is s with its text from col on, to the end of the row; a col past the
-// end gives an empty one there. An empty s is blank.
-func inset(s string, col int) line {
-	w := lipgloss.Width(s)
-	if w == 0 {
-		return blank()
-	}
-	return line{text: s, spans: []span{{from: min(col, w), to: w}}}
 }
 
 // startsLine is r as a row that starts a line; r is left as it was, being

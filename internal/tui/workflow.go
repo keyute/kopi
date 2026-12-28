@@ -22,8 +22,8 @@ import (
 const (
 	// barCells is the width of a workflow's progress bar.
 	barCells = 16
-	// descriptionFloor is the columns of a workflow's description its footer row
-	// keeps before another entry goes.
+	// descriptionFloor is the width reserved for a long workflow description
+	// before the footer drops an entry or the dialog stacks the header.
 	descriptionFloor = 12
 )
 
@@ -112,8 +112,8 @@ func (m *model) workflowRow(w app.WorkflowStatus) string {
 		return whole.fit(m.width)
 	}
 	floored := draw(descriptionFloor)
-	n := floored.count(m.width)
-	if floored.used(n) > m.width {
+	_, n := floored.fitLeft(m.width)
+	if n == 0 && floored.used(n) > m.width {
 		return floored.fit(m.width)
 	}
 	// A cut ends in "…" unless it is the whole description. Nothing before "…"
@@ -164,7 +164,7 @@ type workflowDialog struct {
 	order         []int
 	rows          []line
 	running       []runningAgentRow
-	head          [2]string
+	head          [2]line
 	headerElapsed time.Duration
 	cache         map[int]drawnAgent
 	width         int
@@ -206,7 +206,6 @@ func (m *model) openWorkflow(id string) bool {
 		m: m, d: &dialog{}, id: id, run: run, agents: agents,
 		cache: map[int]drawnAgent{}, hint: &dialog{},
 	}
-	w.d.head = w.head[:]
 	m.open(promptWorkflow, w)
 	return true
 }
@@ -388,24 +387,60 @@ func (w *workflowDialog) build(now time.Time) {
 	w.header(elapsed)
 }
 
-// header draws the two head rows: the title, then the bar, counts, how the run
-// ended if it failed or was stopped, and the elapsed time.
+// header draws the title with the bar, counts, outcome and elapsed time beside
+// it when they fit, or below it otherwise.
 func (w *workflowDialog) header(elapsed time.Duration) {
+	const title, sep, commonClock = "Workflow › ", " · ", "59m 59s"
 	w.headerElapsed = elapsed
 	run := w.run
+	desc, clock := oneLine(run.Description), formatDuration(elapsed)
 	text := fg(w.th.text)
-	w.head[0] = "  " + text.Bold(true).Render(cut("Workflow › "+oneLine(run.Description), w.width-2))
-	parts := []string{text.Render(workflowCounts(run))}
+	counts, separator := text.Render(workflowCounts(run)), text.Render(sep)
+	summary := counts
 	if run.State == tool.TaskFailed || run.State == tool.TaskStopped {
 		_, word := taskTone(run.State).styles(w.th)
-		parts = append(parts, word.Render(string(run.State)))
+		summary += separator + word.Render(string(run.State))
 	}
-	parts = append(parts, text.Render(formatDuration(elapsed)))
-	w.head[1] = ansi.Truncate("  "+progressBar(run, w.th)+"  "+strings.Join(parts, text.Render(" · ")), w.width, "")
+	clockPart := separator + text.Render(clock)
+	progress := progressBar(run, w.th) + "  " + summary + clockPart
+
+	// Leave room for counts to change within this total, the longest outcome,
+	// and common clock formats, so the header does not jump on ordinary ticks.
+	total := workflowCalls(run)
+	reserved := barCells + 2 + 2*len(strconv.Itoa(total)) + 1 + ansi.StringWidth(failedSuffix(total)) +
+		2*ansi.StringWidth(sep) + max(len(tool.TaskFailed), len(tool.TaskStopped)) + max(len(commonClock), len(clock))
+	room := w.width - 2 - ansi.StringWidth(title) - minFlushGap
+	if room-reserved >= min(ansi.StringWidth(desc), descriptionFloor) {
+		left := inset("  "+text.Bold(true).Render(title+cut(desc, room-ansi.StringWidth(progress))), 2)
+		if row, ok := flushRight(left, progress, w.width); ok {
+			w.head[0], w.d.head = row, w.head[:1]
+			return
+		}
+	}
+	clockWidth := len(clock)
+	if run.Ended.IsZero() {
+		clockWidth = max(clockWidth, len(commonClock))
+	}
+	summaryWidth := 2 + ansi.StringWidth(summary)
+	fullWidth := summaryWidth + ansi.StringWidth(sep) + clockWidth
+	stacked := counts
+	switch {
+	case fullWidth+barCells+2 <= w.width:
+		stacked = progress
+	case fullWidth <= w.width:
+		stacked = summary + clockPart
+	case summaryWidth <= w.width:
+		stacked = summary
+	}
+	w.head[0] = inset("  "+text.Bold(true).Render(cut(title+desc, w.width-2)), 2)
+	w.head[1] = inset(ansi.Truncate("  "+stacked, w.width, ""), 2)
+	w.d.head = w.head[:]
 }
 
 func (w *workflowDialog) heading(phase string, done, total int) string {
-	row := "  " + fg(w.th.text).Bold(true).Render(oneLine(phase)) + fg(w.th.muted).Render(fmt.Sprintf(" · %d/%d", done, total))
+	suffix := fmt.Sprintf(" · %d/%d", done, total)
+	name := cut(oneLine(phase), w.width-2-ansi.StringWidth(suffix))
+	row := "  " + fg(w.th.text).Bold(true).Render(name) + fg(w.th.muted).Render(suffix)
 	return ansi.Truncate(row, w.width, "…")
 }
 
@@ -424,19 +459,6 @@ func stateBullet(state tool.TaskStatus, frame string, th theme) string {
 	t := taskTone(state)
 	bullet, _ := t.styles(th)
 	return bullet.Render(t.marker("•", frame))
-}
-
-// stateRow is a list row of width cells: lead, what the row is, cut to leave
-// meta whole, and meta flush right in the muted colour.
-func stateRow(lead, what, meta string, width int, th theme) string {
-	text := fg(th.text)
-	if meta == "" {
-		return lead + text.Render(cut(what, width-lipgloss.Width(lead)))
-	}
-	room := width - lipgloss.Width(lead) - lipgloss.Width(meta)
-	what = cut(what, room-2)
-	gap := max(2, room-lipgloss.Width(what))
-	return ansi.Truncate(lead+text.Render(what)+strings.Repeat(" ", gap)+fg(th.muted).Render(meta), width, "")
 }
 
 // drawAgent is agent a's row: its bullet in the colour of its state, what it
@@ -458,7 +480,7 @@ func (w *workflowDialog) drawAgent(a app.WorkflowAgent, elapsed time.Duration) l
 		meta = append(meta, compactCount(a.ContextTokens))
 	}
 	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.frame, w.th) + " "
-	return inset(stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th), indent+2)
+	return stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th)
 }
 
 // selected is the selected agent, false without agents.

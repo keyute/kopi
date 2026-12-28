@@ -221,11 +221,7 @@ func (o *outline) bodyWidth() int { return o.width - o.col - step }
 
 // body appends rows drawn flush left, step past the text above.
 func (o *outline) body(rows []line) {
-	pad := strings.Repeat(" ", o.width-o.bodyWidth())
-	for _, r := range shift(rows, len(pad)) {
-		r.text = pad + r.text
-		o.rows = append(o.rows, r)
-	}
+	o.rows = append(o.rows, shift(rows, o.col+step)...)
 }
 
 // tone is how a row's outcome reads in colour: a neutral, or a signal.
@@ -811,6 +807,13 @@ func wrapLines(text string, width int) []line {
 	return out
 }
 
+func cut(s string, width int) string { return ansi.Truncate(s, max(1, width), "…") }
+
+// oneLine is s with control characters removed and line breaks as spaces.
+func oneLine(s string) string {
+	return strings.Join(wrap(s, beyond), " ")
+}
+
 // clean strips escape sequences and control characters from text and turns
 // tabs into spaces.
 func clean(text string) string {
@@ -869,11 +872,120 @@ func texts(rows []line) []string {
 	return out
 }
 
-// shift is rows n cells to the right. It copies the spans: the rows of a
-// block are cached and shared.
+// row holds rendered entries before they are fitted to a width.
+type row struct {
+	head  string
+	left  []string
+	sep   string
+	right string
+}
+
+// leftOf is the head and the first n left entries.
+func (r row) leftOf(n int) string { return r.head + strings.Join(r.left[:n], r.sep) }
+
+// rightCost is the width of the right side and its minimum gap.
+func (r row) rightCost() int {
+	if r.right == "" {
+		return 0
+	}
+	return lipgloss.Width(r.right) + 1
+}
+
+// used is the width of the row with its first n left entries.
+func (r row) used(n int) int { return lipgloss.Width(r.leftOf(n)) + r.rightCost() }
+
+// fitLeft returns the longest prefix that fits beside the right side and its
+// entry count. The head remains even when no entry fits.
+func (r row) fitLeft(width int) (string, int) {
+	width -= r.rightCost()
+	for n := len(r.left); n > 0; n-- {
+		// Graphemes can join across entry boundaries.
+		left := r.leftOf(n)
+		if lipgloss.Width(left) <= width {
+			return left, n
+		}
+	}
+	return r.head, 0
+}
+
+// fit drops left entries that do not fit, then truncates the row to width.
+func (r row) fit(width int) string {
+	left, _ := r.fitLeft(width)
+	gap := 0
+	if r.right != "" {
+		gap = max(1, width-lipgloss.Width(left)-lipgloss.Width(r.right))
+	}
+	return ansi.Truncate(left+strings.Repeat(" ", gap)+r.right, width, "")
+}
+
+// inset is s with its text from col on, to the end of the row; a col past the
+// end gives an empty one there. An empty s is blank.
+func inset(s string, col int) line {
+	w := lipgloss.Width(s)
+	if w == 0 {
+		return blank()
+	}
+	return line{text: s, spans: []span{{from: min(col, w), to: w}}}
+}
+
+const minFlushGap = 2
+
+// stateRow leaves lead out of selection and shortens what to leave room for
+// the muted metadata at the right edge.
+func stateRow(lead, what, meta string, width int, th theme) line {
+	start := ansi.StringWidth(lead)
+	if start >= width {
+		return line{text: ansi.Truncate(lead, width, "")}
+	}
+	right := fg(th.muted).Render(meta)
+	rightWidth := ansi.StringWidth(right)
+	room := width - start
+	if meta != "" {
+		room -= rightWidth + minFlushGap
+	}
+	left := inset(lead+fg(th.text).Render(cut(what, room)), start)
+	end := ansi.StringWidth(left.text)
+	if end == start {
+		left.spans = nil
+	}
+	if meta == "" {
+		return left
+	}
+	space := width - end - minFlushGap
+	if rightWidth > space {
+		right = ansi.Truncate(right, space, "")
+		// Keep the gap fixed if the next wide glyph did not fit.
+		width -= space - ansi.StringWidth(right)
+	}
+	row, _ := flushRight(left, right, width)
+	return row
+}
+
+// flushRight places right at the end of left's row without cutting either.
+// One cell of the gap separates selectable text on both sides when copied.
+func flushRight(left line, right string, width int) (line, bool) {
+	end, start := ansi.StringWidth(left.text), width-ansi.StringWidth(right)
+	if start-end < minFlushGap {
+		return line{}, false
+	}
+	left.text += strings.Repeat(" ", start-end) + right
+	if start < width {
+		tail := []span{{from: end, to: end + 1}, {from: start, to: width}}
+		if !slices.ContainsFunc(left.spans, func(s span) bool { return s.from < s.to }) {
+			tail = tail[1:]
+		}
+		left.spans = slices.Concat(left.spans, tail)
+	}
+	return left, true
+}
+
+// shift places rows n cells to the right without changing the cached rows
+// or their spans.
 func shift(rows []line, n int) []line {
+	pad := strings.Repeat(" ", n)
 	out := make([]line, len(rows))
 	for i, r := range rows {
+		r.text = pad + r.text
 		out[i] = shiftLine(r, n)
 	}
 	return out

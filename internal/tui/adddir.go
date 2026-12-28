@@ -74,10 +74,7 @@ func (a *dirDialog) lines(width int, th theme) []line {
 		pw := len(prefix)
 		rows := styled(wrapLines(oneLine(text), width-2-pw), muted)
 		rows = prefixed(muted, prefix, strings.Repeat(" ", pw), rows, true)
-		for _, r := range shift(rows, 2) {
-			r.text = "  " + r.text
-			out = append(out, r)
-		}
+		out = append(out, shift(rows, 2)...)
 	}
 	for _, sv := range a.req.Servers {
 		entry("MCP server ", sv)

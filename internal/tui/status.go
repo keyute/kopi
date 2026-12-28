@@ -410,23 +410,17 @@ func statusLine(in statusInput, layout statusLayout, width int, th theme) string
 	sep := fg(th.dim).Render(layout.separator)
 	right := strings.Join(layout.render(layout.right, in, th), sep) + "  "
 
-	parts := layout.render(layout.left, in, th)
-	var left string
-	for n := len(parts); n >= 0; n-- {
+	r := row{head: "  ", left: layout.render(layout.left, in, th), sep: sep, right: right}
+	left, n := r.fitLeft(width)
+	if n == 0 {
 		left = ""
-		if n > 0 {
-			left = "  " + strings.Join(parts[:n], sep)
-		}
-		if lipgloss.Width(left)+1+lipgloss.Width(right) <= width {
-			break
-		}
 	}
 	configuredMode := layout.mode != nil
 	var mode string
 	if configuredMode {
 		mode = strings.Join(layout.render([]config.Format{layout.mode}, in, th), "")
 	}
-	if lipgloss.Width(right)+1 > width || (configuredMode && !strings.Contains(left+right, mode)) {
+	if r.rightCost() > width || (configuredMode && !strings.Contains(left+right, mode)) {
 		left = ""
 		right = ansi.Truncate(strings.TrimRight(right, " "), width, "")
 		if configuredMode && lipgloss.Width(mode) <= width {

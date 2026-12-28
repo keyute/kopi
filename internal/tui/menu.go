@@ -290,11 +290,6 @@ func (m *model) menuRows() []string {
 	return rows
 }
 
-// oneLine is s with control characters removed and line breaks as spaces.
-func oneLine(s string) string {
-	return strings.Join(wrap(s, beyond), " ")
-}
-
 // navKey reports whether k picks a row of the menu.
 func (m *model) navKey(k tea.KeyPressMsg) bool {
 	km := &m.keys

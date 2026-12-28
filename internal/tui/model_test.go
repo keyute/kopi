@@ -2228,6 +2228,9 @@ func TestScreenProperties(t *testing.T) {
 				send(m, event.LoginRequested{Token: 1, Message: "Sign in", Options: []event.LoginOption{{ID: "a", Label: "Browser", Description: "opens a browser"}, {ID: "b", Label: "Key"}}})
 			})
 		}},
+		{"btw pending", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) { asked(m, 1, long) })
+		}},
 		{"btw", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {
 				asked(m, 1, "why?")

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -24,13 +25,12 @@ func TestBtwOpensOnAskedAndAnswersInPlace(t *testing.T) {
 
 	asked(m, 1, "what was the name of that config file again?")
 
+	const title, status = "  Side question", "Answering…"
 	assert.Equal(t, []string{
 		rule,
-		"  Side question",
+		title + strings.Repeat(" ", 72-lipgloss.Width(title+status)) + status,
 		"",
 		"  what was the name of that config file again?",
-		"",
-		"  Answering…",
 		"",
 		"  esc to cancel",
 		rule,
@@ -49,18 +49,76 @@ func TestBtwOpensOnAskedAndAnswersInPlace(t *testing.T) {
 		"  esc to close",
 		rule,
 	}, dialogRows(t, m))
+	assert.Empty(t, btwOf(m).d.head)
+}
+
+func TestBtwPendingHeaderResizesAtTheFitThreshold(t *testing.T) {
+	const exact = 27 // 15 cells for the indented title, 2 for the gap and 10 for the status.
+	m, _ := newTestModel(t, exact, 30)
+	asked(m, 1, "why?")
+	rule := strings.Repeat("─", exact)
+	wide := []string{rule, "  Side question  Answering…", "", "  why?", "", "  esc to cancel", rule}
+	assert.Equal(t, wide, dialogRows(t, m))
+
+	m.Update(tea.WindowSizeMsg{Width: exact - 1, Height: 30})
+	rule = strings.Repeat("─", exact-1)
+	assert.Equal(t, []string{rule, "  Side question", "  Answering…", "", "  why?", "", "  esc to cancel", rule}, dialogRows(t, m))
+
+	m.Update(tea.WindowSizeMsg{Width: exact, Height: 30})
+	assert.Equal(t, wide, dialogRows(t, m))
+}
+
+func TestBtwPendingHeaderKeepsTheTitleWhenSqueezed(t *testing.T) {
+	m, _ := newTestModel(t, minWidth, 30)
+	asked(m, 1, "why?")
+	rule := strings.Repeat("─", minWidth)
+
+	m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 4})
+	assert.Equal(t, []string{rule, "  Side question", "  Answering…", rule}, dialogRows(t, m))
+	m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 3})
+	assert.Equal(t, []string{rule, "  Side question", rule}, dialogRows(t, m))
+}
+
+func TestBtwPendingHeaderCopyOmitsPadding(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+		want  string
+	}{
+		{"combined", 72, "Side question Answering…"},
+		{"stacked", minWidth, "Side question\nAnswering…"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := newTestModel(t, tc.width, 30)
+			asked(m, 1, "why?")
+			first := rowWith(t, m, "Side question")
+			last := rowWith(t, m, "Answering…")
+
+			assertCopied(t, m, dragBetween(m, 0, first, 0, last+1), tc.want)
+		})
+	}
 }
 
 func TestBtwShowsAnError(t *testing.T) {
-	m, _ := newTestModel(t, 72, 30)
+	m, _ := newTestModel(t, 26, 30)
 	asked(m, 1, "why?")
+	require.Len(t, btwOf(m).d.head, 2)
 
 	send(m, event.SideQuestionEnded{ID: 1, Err: errors.New("failed to answer: boom")})
 
-	rows := dialogRows(t, m)
-	assert.Contains(t, rows, "  failed to answer: boom")
-	assert.Contains(t, rows, "  esc to close")
-	assert.NotContains(t, strings.Join(rows, "\n"), "Answering")
+	rule := strings.Repeat("─", 26)
+	assert.Equal(t, []string{
+		rule,
+		"  Side question",
+		"",
+		"  why?",
+		"",
+		"  failed to answer: boom",
+		"",
+		"  esc to close",
+		rule,
+	}, dialogRows(t, m))
+	assert.Empty(t, btwOf(m).d.head)
 }
 
 func TestBtwIgnoresAnotherIDsEnd(t *testing.T) {
@@ -173,17 +231,39 @@ func TestBtwScrollsALongAnswer(t *testing.T) {
 	assert.NotEqual(t, before, strings.Join(dialogRows(t, m), "\n"))
 }
 
-func TestBtwKeepsItsRowsAtTheSameWidth(t *testing.T) {
+func TestBtwCachesItsRowsByWidthAndTheme(t *testing.T) {
 	m, _ := newTestModel(t, 60, 30)
 	asked(m, 1, "why?")
-	send(m, event.SideQuestionEnded{ID: 1, Answer: "because"})
 	b := btwOf(m)
-	m.frontDialog()
-	first := b.body
+	d := m.frontDialog()
+	firstHead, firstBody := d.head, d.body
+	require.Len(t, firstHead, 1)
+	require.Len(t, firstBody, 2)
+	assert.Empty(t, d.title)
+	assert.Empty(t, d.note)
 
 	m.frontDialog()
+	assert.Same(t, &firstHead[0], &d.head[0])
+	assert.Same(t, &firstBody[0], &d.body[0])
 
-	assert.Same(t, &first[0], &b.body[0])
+	const narrow = 26
+	b.dialog(narrow, m.th)
+	require.Len(t, d.head, 2)
+	assert.NotSame(t, &firstHead[0], &d.head[0])
+	assert.NotSame(t, &firstBody[0], &d.body[0])
+	firstHead, firstBody = d.head, d.body
+
+	th := latte()
+	b.dialog(narrow, th)
+	assert.NotSame(t, &firstHead[0], &d.head[0])
+	assert.NotSame(t, &firstBody[0], &d.body[0])
+	assert.Equal(t, []string{"  " + fg(th.text).Bold(true).Render("Side question"), "  " + fg(th.dim).Render("Answering…")}, texts(d.head))
+	assert.Contains(t, d.body[1].text, fg(th.muted).Render("why?"))
+
+	send(m, event.SideQuestionEnded{ID: 1, Answer: "because"})
+	answered := d.body
+	m.frontDialog()
+	assert.Same(t, &answered[0], &d.body[0])
 }
 
 func TestStatusRefreshesOnASideAnswer(t *testing.T) {

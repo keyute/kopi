@@ -87,9 +87,11 @@ func TestQuestionRowsMarkAnsweredTabs(t *testing.T) {
 
 	th := mocha()
 	q.tab = len(qs)
-	strip := q.dialog(60, th).rows(60, 100, 6, th)[1]
-	assert.Contains(t, strip, fg(th.muted).Render(" One"), "an unanswered name is muted")
-	assert.Contains(t, strip, fg(th.muted).Render(" Two")+fg(th.success).Render(" ✔"), "only the mark is success-coloured")
+	rows := q.dialog(60, th).lines(60, 100, 6, th)
+	strip := rows[1]
+	assert.Contains(t, strip.text, fg(th.muted).Render(" One"), "an unanswered name is muted")
+	assert.Contains(t, strip.text, fg(th.muted).Render(" Two")+fg(th.success).Render(" ✔"), "only the mark is success-coloured")
+	assert.Equal(t, [][]string{{"One   Two ✔   Submit "}, {""}}, spanTexts(rows[1:3]), "the tab text excludes its inset and the next row is blank")
 }
 
 func TestQuestionRowsReviewShowAnswersAndGaps(t *testing.T) {

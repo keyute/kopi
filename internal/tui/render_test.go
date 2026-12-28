@@ -1585,12 +1585,94 @@ func TestWrapLinesRecordHowRowsJoin(t *testing.T) {
 	assert.Equal(t, joinLine, spanned("abc", []string{"xyz"})[0].spans[0].join, "a row not in the text starts a line")
 }
 
-func TestShiftCopiesSpans(t *testing.T) {
-	rows := []line{{text: "ab", spans: []span{{to: 2, join: joinSpace}}}, {text: "rule"}}
+func TestRowFitsJoinedStyledUnicode(t *testing.T) {
+	th := mocha()
+	first := fg(th.text).Render("世界 café tools") + "👩"
+	second := "💻" + fg(th.text).Render("!")
+	r := row{head: "  ○ ", left: []string{first, second}, sep: "\u200d", right: fg(th.success).Render("完了") + "  "}
+	whole := r.head + first + r.sep + second
+	const exact = 29 // 22 cells for left, 1 for the gap and 6 for right.
+
+	left, n := r.fitLeft(exact)
+	assert.Equal(t, whole, left)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, exact, r.used(n))
+	assert.Equal(t, whole+" "+r.right, r.fit(exact))
+
+	left, n = r.fitLeft(exact - 1)
+	assert.Equal(t, r.head+first, left)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, r.head+first+" "+r.right, r.fit(exact-1))
+
+	left, n = r.fitLeft(exact - 2)
+	assert.Equal(t, r.head, left)
+	assert.Zero(t, n)
+
+	r.right = ""
+	left, n = r.fitLeft(22)
+	assert.Equal(t, whole, left)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, 22, r.used(n))
+	assert.Equal(t, whole, r.fit(exact), "an empty right side adds no padding")
+}
+
+func TestFlushRightUsesDisplayCellsAndKeepsStylesAndSpans(t *testing.T) {
+	th := mocha()
+	left := line{
+		text:  "  " + fg(th.text).Bold(true).Render("世界·café!!"),
+		hit:   hit{kind: hitOutput, id: "left"},
+		spans: make([]span, 2, 4),
+	}
+	left.spans[0] = span{from: 2, to: 6, join: joinSpace}
+	left.spans[1] = span{from: 7, to: 13}
+	right := fg(th.success).Render("🎉 完了")
+	const exact = 22 // 13 cells for left, 2 for the gap and 7 for right.
+
+	_, ok := flushRight(left, right, exact-1)
+	assert.False(t, ok, "a one-cell gap does not fit")
+	for _, width := range []int{exact, 30} {
+		row, ok := flushRight(left, right, width)
+		require.True(t, ok)
+		assert.Equal(t, left.text+strings.Repeat(" ", width-20)+right, row.text)
+		assert.Equal(t, width, ansi.StringWidth(row.text))
+		assert.Equal(t, left.hit, row.hit)
+		assert.Equal(t, left.spans, row.spans[:2])
+		s := selection{anchor: point{0, 0}, head: point{0, width}}
+		assert.Equal(t, "世界café!! 🎉 完了", s.text([]line{row}), "only one cell of the gap is copied")
+		row.spans[0] = span{}
+		assert.Equal(t, span{from: 2, to: 6, join: joinSpace}, left.spans[0])
+		assert.Zero(t, left.spans[:cap(left.spans)][2], "appending does not write into the input backing array")
+	}
+}
+
+func TestShiftPlacesTextAndCopiesSpans(t *testing.T) {
+	text := fg(mocha().text).Render("界")
+	s := span{to: 2, join: joinSpace, cell: cell{1, 1}, edge: 3}
+	h := hit{kind: hitOutput, id: "call"}
+	rows := []line{{text: text, hit: h, spans: []span{s}}, {text: "rule"}}
+
 	got := shift(rows, 3)
-	assert.Equal(t, []span{{from: 3, to: 5, join: joinSpace}}, got[0].spans)
-	assert.Nil(t, got[1].spans, "decoration stays decoration")
-	assert.Equal(t, []span{{to: 2, join: joinSpace}}, rows[0].spans, "the rows given are not changed")
+
+	assert.Equal(t, line{text: "   " + text, hit: h, spans: []span{{from: 3, to: 5, join: joinSpace, cell: cell{1, 1}, edge: 6}}}, got[0])
+	assert.Equal(t, line{text: "   rule"}, got[1], "decoration stays decoration")
+	got[0].text, got[0].spans[0] = "changed", span{}
+	assert.Equal(t, line{text: text, hit: h, spans: []span{s}}, rows[0], "the cached row and its spans are independent")
+}
+
+func TestStateRowClipsBeforeRecordingSpans(t *testing.T) {
+	th := mocha()
+	lead := "  " + stateBullet(tool.TaskFailed, "", th) + " "
+	label := fg(th.text).Render("…")
+	meta := fg(th.muted)
+	// Only one cell remains after the visible metadata, not enough for 界.
+	row := stateRow(lead, "世界", "123456789012界末", minWidth, th)
+	assert.Equal(t, lead+label+"  "+meta.Render("123456789012"), row.text)
+	assert.Equal(t, []span{{from: 4, to: 5}, {from: 5, to: 6}, {from: 7, to: 19}}, row.spans)
+
+	lead = strings.Repeat(" ", minWidth-4) + lead
+	row = stateRow(lead, "世界", "a long status", minWidth, th)
+	assert.Equal(t, ansi.Strip(lead), ansi.Strip(row.text), "the lead fills the row")
+	assert.Empty(t, row.spans)
 }
 
 func TestRowSpansHoldOnlyText(t *testing.T) {
