@@ -1176,6 +1176,41 @@ func TestRunningRowShowsItsClockOnlyAfterHintDelay(t *testing.T) {
 	assert.Equal(t, fg(th.muted).Render("  ↳ ")+fg(th.muted).Render("1m 0s"), rows[1].text, "running is muted")
 }
 
+func TestRunningWebRowShowsProgressInline(t *testing.T) {
+	const title = "Fetch example.com"
+	start := event.ToolStart{CallID: "w", Name: "WebFetch", Title: title}
+	progress := event.ToolProgress{CallID: "w", Text: "downloading"}
+	tr, c, f := liveTranscript(start, event.ToolBegan{CallID: "w", At: t0}, progress)
+	early, later := t0.Add(hintDelay-time.Millisecond), t0.Add(8*time.Second)
+	assert.Equal(t, []string{spinnerFrame(early) + " " + title}, shown(tr, c, f, early))
+	assert.Equal(t, []string{spinnerFrame(later) + " " + title, "  ↳ downloading · 8s"}, shown(tr, c, f, later))
+
+	progress.Text = "answering from page"
+	tr.Apply(progress)
+	assert.Equal(t, []string{spinnerFrame(later) + " " + title, "  ↳ answering from page · 8s"}, shown(tr, c, f, later))
+	assert.Empty(t, c.entries)
+
+	tr.Apply(event.ToolEnd{CallID: "w", Summary: "3 lines"})
+	assert.Equal(t, []string{"• " + title, "  ↳ 3 lines"}, shown(tr, c, f, later))
+}
+
+func TestRunningWebGroupMemberShowsWaitBeforeProgress(t *testing.T) {
+	tr, c, f := liveTranscript(start("a"), okOut("a", "1 line", "x"),
+		event.ToolStart{CallID: "w", Name: "WebSearch", Title: "Search the web"},
+		event.ToolWaiting{CallID: "w", On: policy.WaitApproval, Since: t0},
+		event.ToolProgress{CallID: "w", Text: "searching"})
+	now := t0.Add(8 * time.Second)
+	assert.Contains(t, strings.Join(shown(tr, c, f, now), "\n"), "Search the web · waiting for approval")
+
+	tr.Apply(event.ToolWaiting{CallID: "w", On: policy.NotWaiting})
+	assert.Contains(t, strings.Join(shown(tr, c, f, now), "\n"), "Search the web · queued")
+
+	tr.Apply(event.ToolBegan{CallID: "w", At: now})
+	got := shown(tr, c, f, now)
+	assert.Len(t, got, 3, "progress adds no body row")
+	assert.Contains(t, got[2], "Search the web · searching · 0s")
+}
+
 func TestRunningBashRowShowsTheEndOfItsOutput(t *testing.T) {
 	tr, c, f := liveTranscript(goTest("a"), event.ToolBegan{CallID: "a", At: t0}, event.ToolOutput{CallID: "a", Text: numbered(42) + "\n"})
 

@@ -30,9 +30,29 @@ type SearchResult struct {
 	Sources []Source
 }
 
-// NewWebSearch returns the tool that has search answer query from the web
-// under system.
-func NewWebSearch(search func(ctx context.Context, system, query string) (SearchResult, error)) Tool {
+// NewWebSearch returns the tool that has search answer query from the web.
+func NewWebSearch(search func(ctx context.Context, system, query string, progress func(string)) (SearchResult, error)) Tool {
+	stream := func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(Update)) (Result, error) {
+		args, err := decodeArgs[webSearchArgs](raw)
+		if err != nil {
+			return Result{}, err
+		}
+		if strings.TrimSpace(args.Query) == "" {
+			return Result{}, fmt.Errorf("%w: query is required", ErrInvalidArgs)
+		}
+		if _, err := admit(policy.Target{}); err != nil {
+			return Result{}, err
+		}
+		var progress func(string)
+		if update != nil {
+			progress = func(label string) { update(Update{Progress: label}) }
+		}
+		res, err := search(ctx, webSearchSystemPrompt, args.Query, progress)
+		if err != nil {
+			return Result{}, fmt.Errorf("failed to search the web: %w", err)
+		}
+		return Result{Text: searchOutput(res)}, nil
+	}
 	return Tool{
 		Name:  "WebSearch",
 		Label: "WebSearch",
@@ -52,22 +72,9 @@ func NewWebSearch(search func(ctx context.Context, system, query string) (Search
 		Capability: policy.Read,
 		Deferred:   true,
 		Ask:        true,
+		Stream:     stream,
 		Run: func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
-			args, err := decodeArgs[webSearchArgs](raw)
-			if err != nil {
-				return Result{}, err
-			}
-			if strings.TrimSpace(args.Query) == "" {
-				return Result{}, fmt.Errorf("%w: query is required", ErrInvalidArgs)
-			}
-			if _, err := admit(policy.Target{}); err != nil {
-				return Result{}, err
-			}
-			res, err := search(ctx, webSearchSystemPrompt, args.Query)
-			if err != nil {
-				return Result{}, fmt.Errorf("failed to search the web: %w", err)
-			}
-			return Result{Text: searchOutput(res)}, nil
+			return stream(ctx, raw, admit, nil)
 		},
 		Display: Display{
 			Phrase: queryPhrase(Verb{"Search the web", "Searched the web"}),

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
@@ -572,6 +573,32 @@ func TestToolOutputReplacesLive(t *testing.T) {
 	assert.Equal(t, "two", runningCallOf(t, &tr).Live)
 }
 
+func TestToolProgressReplacesOnlyItsCallsStage(t *testing.T) {
+	var tr Transcript
+	tr.Apply(start("a"))
+	tr.Apply(began("a"))
+	tr.Apply(start("b"))
+	tr.Apply(event.ToolOutput{CallID: "a", Text: "x"})
+	tr.Apply(event.ToolProgress{CallID: "a", Text: "downloading"})
+	tr.Apply(event.ToolProgress{CallID: "b", Text: "searching"})
+	tr.Apply(event.ToolProgress{CallID: "a", Text: "extracting page text"})
+
+	blocks := tr.Blocks()
+	require.Len(t, blocks, 2)
+	a, b := blocks[0].(Row).Call, blocks[1].(Row).Call
+	assert.Equal(t, "extracting page text", a.Progress)
+	assert.Equal(t, "x", a.Live)
+	assert.Equal(t, t0, a.ActiveSince)
+	assert.Equal(t, "searching", b.Progress)
+	assert.Empty(t, b.Live)
+	assert.Zero(t, b.ActiveSince)
+
+	tr.Apply(event.ToolOutput{CallID: "a", Text: ""})
+	a = tr.Blocks()[0].(Row).Call
+	assert.Empty(t, a.Live)
+	assert.Equal(t, "extracting page text", a.Progress)
+}
+
 func TestToolEndAndTurnEndClearWhatOnlyARunningCallHas(t *testing.T) {
 	for name, finish := range map[string]event.Event{"end": end("a"), "turn end": event.TurnEnd{}} {
 		t.Run(name, func(t *testing.T) {
@@ -579,11 +606,15 @@ func TestToolEndAndTurnEndClearWhatOnlyARunningCallHas(t *testing.T) {
 			tr.Apply(start("a"))
 			tr.Apply(began("a"))
 			tr.Apply(event.ToolOutput{CallID: "a", Text: "x"})
+			tr.Apply(event.ToolProgress{CallID: "a", Text: "searching"})
 			tr.Apply(waiting("a", policy.WaitApproval))
 			tr.Apply(finish)
+			assert.Empty(t, runningCallOf(t, &tr).Progress)
+			tr.Apply(event.ToolProgress{CallID: "a", Text: "writing answer"})
 			c := runningCallOf(t, &tr)
 			assert.Zero(t, c.Began)
 			assert.Zero(t, c.Live)
+			assert.Zero(t, c.Progress)
 			assert.Zero(t, c.Waiting)
 			assert.Zero(t, c.ActiveSince)
 		})

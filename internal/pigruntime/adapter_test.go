@@ -706,12 +706,13 @@ func TestExecuteStreamsOutputAfterTheMark(t *testing.T) {
 	authority := policy.NewAuthority()
 	authority.EnterExecute()
 	gate := policy.NewGate(authority, map[string]policy.ToolSpec{"Exec": {Capability: policy.Exec}}, nil, allowAll, nil)
-	streaming := tool.Tool{Name: "Exec", Capability: policy.Exec, Stream: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (tool.Result, error) {
+	streaming := tool.Tool{Name: "Exec", Capability: policy.Exec, Stream: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(tool.Update)) (tool.Result, error) {
 		if _, err := admit(policy.Target{}); err != nil {
 			return tool.Result{}, err
 		}
-		output("one")
-		output("one\ntwo")
+		update(tool.Update{Output: "one"})
+		update(tool.Update{Output: "one\ntwo"})
+		update(tool.Update{Output: ""})
 		return tool.Result{Text: "done"}, nil
 	}}
 	require.NoError(t, gate.Before(t.Context(), "call-1", "Exec", json.RawMessage(`{}`)))
@@ -719,10 +720,12 @@ func TestExecuteStreamsOutputAfterTheMark(t *testing.T) {
 	res, err := agentTool{tool: streaming, gate: gate}.Execute(t.Context(), "call-1", json.RawMessage(`{}`), u.send)
 	require.NoError(t, err)
 	assert.Equal(t, "done", ai.ContentText(res.Content))
-	require.Len(t, u.got, 3)
+	require.Len(t, u.got, 4)
 	assert.IsType(t, time.Time{}, u.got[0].Details)
 	assert.Equal(t, "one", ai.ContentText(u.got[1].Content))
 	assert.Equal(t, "one\ntwo", ai.ContentText(u.got[2].Content))
+	assert.Equal(t, []ai.ToolResultMessageContent{ai.TextContent{Text: ""}}, u.got[3].Content)
+	assert.Nil(t, u.got[3].Details)
 }
 
 func TestExecuteNilUpdate(t *testing.T) {
@@ -732,12 +735,12 @@ func TestExecuteNilUpdate(t *testing.T) {
 				var ran atomic.Int32
 				probe := execTool(&ran)
 				if streaming {
-					probe.Stream = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (tool.Result, error) {
+					probe.Stream = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(tool.Update)) (tool.Result, error) {
 						if _, err := admit(policy.Target{}); err != nil {
 							return tool.Result{}, err
 						}
 						ran.Add(1)
-						output("partial")
+						update(tool.Update{Output: "partial"})
 						return tool.Result{Text: execOutput}, nil
 					}
 				}
@@ -776,11 +779,13 @@ func TestSessionReportsBeganAfterApprovalAndBeforeOutput(t *testing.T) {
 	faux.SetResponses([]ai.FauxResponseStep{callTool("Exec", "call-1"), reply("done")})
 	streaming := tool.Tool{
 		Name: "Exec", Label: "Exec", Description: "Test-only.", Parameters: map[string]any{"type": "object", "properties": map[string]any{}}, Capability: policy.Exec,
-		Stream: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (tool.Result, error) {
+		Stream: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(tool.Update)) (tool.Result, error) {
 			if _, err := admit(policy.Target{}); err != nil {
 				return tool.Result{}, err
 			}
-			output("partial")
+			update(tool.Update{Progress: "working"})
+			update(tool.Update{Output: "partial"})
+			update(tool.Update{Output: "partial\nmore"})
 			return tool.Result{Text: "full"}, nil
 		},
 	}
@@ -800,7 +805,7 @@ func TestSessionReportsBeganAfterApprovalAndBeforeOutput(t *testing.T) {
 	seen := make(chan event.Event, 16)
 	t.Cleanup(sess.Subscribe(func(ev event.Event) {
 		switch ev.(type) {
-		case event.ToolStart, event.ToolBegan, event.ToolOutput, event.ToolEnd:
+		case event.ToolStart, event.ToolBegan, event.ToolProgress, event.ToolOutput, event.ToolEnd:
 			seen <- ev
 		}
 	}))
@@ -821,10 +826,20 @@ func TestSessionReportsBeganAfterApprovalAndBeforeOutput(t *testing.T) {
 	for ev := range seen {
 		got = append(got, ev)
 	}
-	require.Len(t, got, 3)
+	require.Len(t, got, 5)
 	assert.IsType(t, event.ToolBegan{}, got[0])
-	assert.Equal(t, event.ToolOutput{CallID: "call-1", Text: "partial"}, got[1])
-	assert.IsType(t, event.ToolEnd{}, got[2])
+	assert.Equal(t, event.ToolProgress{CallID: "call-1", Text: "working"}, got[1])
+	assert.Equal(t, event.ToolOutput{CallID: "call-1", Text: "partial"}, got[2])
+	assert.Equal(t, event.ToolOutput{CallID: "call-1", Text: "partial\nmore"}, got[3])
+	assert.Equal(t, event.ToolEnd{CallID: "call-1", Name: "Exec", Args: "{}", Output: "full"}, got[4])
+	require.NoError(t, sess.Close(t.Context()))
+	replayed := resume(t, r, sess.ID(), streaming).History()
+	assert.Contains(t, replayed, got[4])
+	for _, ev := range replayed {
+		assert.IsNotType(t, event.ToolProgress{}, ev)
+		assert.IsNotType(t, event.ToolOutput{}, ev)
+		assert.IsNotType(t, event.ToolBegan{}, ev)
+	}
 }
 
 func TestOpenReportsWaitsToTheObserver(t *testing.T) {

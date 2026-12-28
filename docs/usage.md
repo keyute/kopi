@@ -145,7 +145,7 @@ Each tool call is a row that says what it does, `Run go test ./...`, and once it
 
 A call that did not succeed says why on its `↳` line: `rejected` (you answered `No` in the [approval dialog](permissions.md#approval-dialog)), `denied` (a rule, the mode, the classifier or a run that cannot ask refused it), `interrupted` or `failed`.
 
-A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command outside the [sandbox](sandbox.md#outside-the-sandbox) is marked in its row, `Ran (unsandboxed) npm i`.
+A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command outside the [sandbox](sandbox.md#outside-the-sandbox) is marked in its row, `Ran (unsandboxed) npm i`. While `WebFetch` or `WebSearch` runs, its stage can appear beside the elapsed time, as in `↳ answering from page · 8s`. `WebSearch` shows only the stages the provider's stream reveals; otherwise the line shows elapsed time alone.
 
 When a turn shows its duration, it also shows the local finish time, as in `Worked for 41s · 14:32`. The finish time is not saved in session history.
 

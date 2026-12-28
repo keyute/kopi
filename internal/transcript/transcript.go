@@ -106,6 +106,10 @@ func (t *Transcript) Apply(ev event.Event) {
 		if c := t.running(ev.CallID); c != nil {
 			c.Live = ev.Text
 		}
+	case event.ToolProgress:
+		if c := t.running(ev.CallID); c != nil {
+			c.Progress = ev.Text
+		}
 	case event.ToolWaiting:
 		c := t.running(ev.CallID)
 		switch {

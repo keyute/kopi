@@ -161,7 +161,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		}
 	}
 	planSandboxed := plan.Sandboxed()
-	stream := func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error), output func(string)) (Result, error) {
+	stream := func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(Update)) (Result, error) {
 		args, err := decodeBashArgs(raw)
 		if err != nil {
 			return Result{}, err
@@ -200,6 +200,10 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			timeout = *args.Timeout
 		}
 		d := time.Duration(timeout) * time.Millisecond
+		var output func(string)
+		if update != nil {
+			output = func(text string) { update(Update{Output: text}) }
+		}
 		if tasks == nil {
 			out, err := runForeground(ctx, run, args.Command, d, output)
 			return Result{Text: out}, err

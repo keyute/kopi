@@ -116,9 +116,11 @@ func TestSearchResponsesAddsHostedToolAndReturnsCitedSources(t *testing.T) {
 		}})
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system text", "latest Go release")
+	var stages []string
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system text", "latest Go release", func(stage string) { stages = append(stages, stage) })
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"writing answer"}, stages, "a completed search item is not a live search")
 	assert.Equal(t, tool.SearchResult{Answer: "Go 1.27 is out.", Sources: []tool.Source{
 		{Title: "Go 1.27", URL: "https://go.dev/doc/go1.27"},
 		{Title: "News", URL: "https://example.com/news"},
@@ -131,13 +133,33 @@ func TestSearchResponsesAddsHostedToolAndReturnsCitedSources(t *testing.T) {
 	assert.Contains(t, fmt.Sprint(req.body["input"]), "system text")
 }
 
+func TestSearchResponsesReportsRepeatedSearchesAndAnswerText(t *testing.T) {
+	r, _ := newSearchRuntime(t, "openai-responses", "synthetic-key", func(w http.ResponseWriter) {
+		responsesStream(w, "Answer.", nil,
+			map[string]any{"type": "response.output_item.added", "output_index": 2, "item": map[string]any{"type": "web_search_call", "id": "ws_1", "status": "in_progress"}},
+			map[string]any{"type": "response.web_search_call.searching", "output_index": 2, "item_id": "ws_1"},
+			map[string]any{"type": "response.output_item.added", "output_index": 0, "item": map[string]any{"type": "message", "id": "msg_0", "role": "assistant", "status": "in_progress", "content": []any{}}},
+			map[string]any{"type": "response.output_text.delta", "output_index": 0, "item_id": "msg_0", "content_index": 0, "delta": "A "},
+			map[string]any{"type": "response.output_text.delta", "output_index": 0, "item_id": "msg_0", "content_index": 0, "delta": "preamble."},
+			map[string]any{"type": "response.web_search_call.in_progress", "output_index": 3, "item_id": "ws_2"},
+			map[string]any{"type": "response.web_search_call.searching", "output_index": 3, "item_id": "ws_2"},
+		)
+	})
+	var stages []string
+	res, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", func(stage string) { stages = append(stages, stage) })
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"searching", "writing answer", "searching", "writing answer"}, stages)
+	assert.Equal(t, tool.SearchResult{Answer: "A preamble.\nAnswer."}, res)
+}
+
 func TestSearchRecordsTheRequestsUsage(t *testing.T) {
 	r, _ := newSearchRuntime(t, "openai-responses", "synthetic-key", func(w http.ResponseWriter) {
 		responsesStream(w, "An answer.", nil)
 	})
 	sess := openSearchSession(t, r)
 
-	_, err := r.Search(t.Context(), sess, searchModel, PurposeWeb, "system", "q")
+	_, err := r.Search(t.Context(), sess, searchModel, PurposeWeb, "system", "q", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, Usage{Tokens: Tokens{Input: 1, Output: 1}, Models: []ModelUsage{{Model: searchModel, Tokens: 2, Cost: 4}}, Split: Split{Web: 4}}, sess.UsageByModel())
@@ -155,7 +177,7 @@ func TestSearchFallsBackToConsultedSources(t *testing.T) {
 		}})
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []tool.Source{{URL: "https://one.example/"}, {URL: "https://two.example/"}}, got.Sources)
@@ -205,7 +227,7 @@ func TestSearchAnthropicJoinsSplitTextAndReadsCitations(t *testing.T) {
 		)
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "latest Go release")
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "latest Go release", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, tool.SearchResult{Answer: "Go 1.27 is out. Really.", Sources: []tool.Source{
@@ -226,13 +248,17 @@ func TestSearchAnthropicBreaksTheAnswerAfterASearch(t *testing.T) {
 			map[string]any{"start": map[string]any{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": []any{}}, "deltas": []any{}},
 			citedText("Go 1.27", "https://go.dev/doc/go1.27", "Go 1.27"),
 			citedText(" is out.", "https://go.dev/doc/go1.27", "Go 1.27"),
+			map[string]any{"start": map[string]any{"type": "server_tool_use", "id": "srvtoolu_2", "name": "web_search", "input": map[string]any{}}, "deltas": []any{}},
+			citedText("Confirmed.", "https://go.dev/doc/go1.27", "Go 1.27"),
 		)
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q")
+	var stages []string
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", func(stage string) { stages = append(stages, stage) })
 
 	require.NoError(t, err)
-	assert.Equal(t, "preamble\n\nGo 1.27 is out.", got.Answer)
+	assert.Equal(t, "preamble\n\nGo 1.27 is out.\n\nConfirmed.", got.Answer)
+	assert.Equal(t, []string{"writing answer", "searching", "writing answer", "searching", "writing answer"}, stages)
 }
 
 func TestSearchResponsesJoinsMessagesWithNewline(t *testing.T) {
@@ -257,9 +283,11 @@ func TestSearchResponsesJoinsMessagesWithNewline(t *testing.T) {
 		)
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q")
+	var stages []string
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", func(stage string) { stages = append(stages, stage) })
 
 	require.NoError(t, err)
+	assert.Empty(t, stages, "final message items are not live answer text")
 	assert.Equal(t, "I'll search.\nAnswer.", got.Answer)
 }
 
@@ -278,9 +306,11 @@ func TestSearchAnthropicReadsConsultedSourcesAndSkipsErrorResults(t *testing.T) 
 		)
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q")
+	var stages []string
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", func(stage string) { stages = append(stages, stage) })
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"writing answer"}, stages, "search results are not search activity")
 	assert.Equal(t, tool.SearchResult{Answer: "Answer.", Sources: []tool.Source{{Title: "One", URL: "https://one.example/"}}}, got)
 }
 
@@ -312,9 +342,11 @@ func TestSearchGoogleEnablesGroundingAndTheLastMetadataWins(t *testing.T) {
 		}
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q")
+	var stages []string
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", func(stage string) { stages = append(stages, stage) })
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"writing answer"}, stages, "grounding metadata cannot time a search")
 	assert.Equal(t, tool.SearchResult{Answer: "Go 1.27 is out.", Sources: []tool.Source{
 		{Title: "A", URL: "https://vertexaisearch.example/a"},
 		{Title: "B", URL: "https://vertexaisearch.example/b"},
@@ -333,7 +365,7 @@ data: {"candidates":[{"finishReason":"STOP"}]}
 `)
 	})
 
-	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q")
+	got, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, tool.SearchResult{Answer: "Answer.", Sources: []tool.Source{{Title: "B", URL: "https://b.example/"}}}, got)
@@ -406,11 +438,26 @@ func TestSearchEmptyAnswerFails(t *testing.T) {
 
 	sess := openSearchSession(t, r)
 
-	_, err := r.Search(t.Context(), sess, searchModel, PurposeWeb, "system", "q")
+	_, err := r.Search(t.Context(), sess, searchModel, PurposeWeb, "system", "q", nil)
 
 	require.ErrorIs(t, err, ErrNoAnswer)
 	assert.Contains(t, err.Error(), searchModel)
 	assert.Equal(t, 4.0, sess.UsageByModel().Cost(), "a failed request is recorded too")
+}
+
+func TestSearchGoogleDoesNotReportThoughtsOrGroundingAsAStage(t *testing.T) {
+	r, _ := newSearchRuntime(t, "google-generative-ai", "synthetic-key", func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"Thinking"}]}}]}
+
+data: {"candidates":[{"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["q"],"groundingChunks":[{"web":{"uri":"https://example.com/"}}]}}]}
+
+`)
+	})
+
+	_, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", func(stage string) { t.Errorf("unexpected stage: %s", stage) })
+
+	require.ErrorIs(t, err, ErrNoAnswer)
 }
 
 func TestSearchReportsProviderError(t *testing.T) {
@@ -420,7 +467,7 @@ func TestSearchReportsProviderError(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":{"message":"web_search is not supported","type":"invalid_request_error"}}`)
 	})
 
-	_, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q")
+	_, err := r.Search(t.Context(), nil, searchModel, PurposeWeb, "system", "q", nil)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "web_search is not supported")
@@ -431,7 +478,7 @@ func TestSearchRefusesModelWithoutHostedSearch(t *testing.T) {
 
 	assert.False(t, r.CanSearch(fauxModel))
 	assert.False(t, r.CanSearch(fauxProvider+"/missing"))
-	_, err := r.Search(t.Context(), nil, fauxModel, PurposeWeb, "system", "q")
+	_, err := r.Search(t.Context(), nil, fauxModel, PurposeWeb, "system", "q", nil)
 	require.ErrorIs(t, err, ErrNoSearch)
 }
 

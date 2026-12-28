@@ -2032,6 +2032,45 @@ func TestWebSearchChargesTheTotal(t *testing.T) {
 	assert.Equal(t, pigruntimetest.PricedModelCost, h.c.Status().TotalCost)
 }
 
+func TestWebSearchReportsTheSmallModelsStagesOnItsCall(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, `data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}
+
+data: {"type":"response.web_search_call.searching","item_id":"ws_1","output_index":0}
+
+data: {"type":"response.output_item.added","output_index":1,"item":{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[]}}
+
+data: {"type":"response.output_text.delta","item_id":"msg_1","output_index":1,"content_index":0,"delta":"Answer."}
+
+data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}
+
+`)
+	}))
+	t.Cleanup(server.Close)
+	sb := pigruntimetest.NewSandbox(t)
+	cfg := fmt.Sprintf(`{"providers":{"kopi-search":{"baseUrl":%q,"api":"openai-responses","apiKey":"synthetic-key","models":[{"id":"search-1"}]}}}`, server.URL)
+	require.NoError(t, os.WriteFile(filepath.Join(sb.RuntimeDir, "models.json"), []byte(cfg), 0o600))
+	rules, err := policy.NewRules(sb.Workspace, sb.Home, tool.Specs([]tool.Tool{tool.NewWebSearch(nil)}), policy.Source{Name: "test", Allow: []string{"WebSearch"}})
+	require.NoError(t, err)
+	h := newHarness(t, sb, Config{SmallModel: "kopi-search/search-1", Rules: rules})
+	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+	h.faux.SetResponses([]ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "WebSearch", ID: "web", Args: map[string]any{"query": "q"}}),
+		pigruntimetest.Text("done"),
+	})
+
+	h.turn(t, "look it up")
+
+	evs := h.rec.all()
+	assert.Equal(t, []event.ToolProgress{{CallID: "web", Text: "searching"}, {CallID: "web", Text: "writing answer"}}, ofType[event.ToolProgress](evs))
+	assert.Empty(t, ofType[event.ToolOutput](evs))
+	ends := ofType[event.ToolEnd](evs)
+	require.Len(t, ends, 1)
+	assert.Equal(t, "Answer.\n\nSources: none", ends[0].Output)
+	assert.False(t, ends[0].IsError)
+}
+
 func TestWebSearchFollowsModelCommandWhenSmallModelIsUnset(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	models := make(chan string, 1)

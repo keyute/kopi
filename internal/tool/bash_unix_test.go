@@ -319,16 +319,17 @@ func TestBashCancelKeepsOutputThatReadsAsTheNoOutputNotice(t *testing.T) {
 
 // streamed delivers what a Stream call reports to output, and fails the test
 // if output is called once the call has returned.
-func streamed(t *testing.T) (output func(string), texts <-chan string, returned func()) {
+func streamed(t *testing.T) (output func(Update), texts <-chan string, returned func()) {
 	t.Helper()
 	ch := make(chan string, 64)
 	var done atomic.Bool
-	return func(s string) {
+	return func(u Update) {
 			if done.Load() {
-				t.Errorf("output called after Stream returned: %q", s)
+				t.Errorf("update called after Stream returned: %+v", u)
 				return
 			}
-			ch <- s
+			assert.Empty(t, u.Progress)
+			ch <- u.Output
 		}, ch, func() {
 			done.Store(true)
 		}

@@ -34,6 +34,55 @@ func NewWebFetch(userAgent string, answer func(ctx context.Context, system, prom
 }
 
 func newWebFetch(f *fetcher, answer func(ctx context.Context, system, prompt string) (string, error)) Tool {
+	stream := func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(Update)) (Result, error) {
+		args, err := decodeWebFetchArgs(raw)
+		if err != nil {
+			return Result{}, err
+		}
+		u, err := checkURL(args.URL)
+		if err != nil {
+			return Result{}, err
+		}
+		if _, err := admit(policy.Target{}); err != nil {
+			return Result{}, err
+		}
+		if update != nil {
+			update(Update{Progress: "downloading"})
+		}
+		page, err := f.fetch(ctx, u)
+		if err != nil {
+			return Result{}, err
+		}
+		if page.redirect != nil {
+			target := page.redirect.String()
+			return Result{Text: fmt.Sprintf("%s redirects (HTTP %d) to %s, which was not followed. To read it, call WebFetch again with url %q.",
+				page.url, page.status, target, target)}, nil
+		}
+		if update != nil {
+			update(Update{Progress: "extracting page text"})
+		}
+		text, err := pageText(page.contentType, page.body, page.url)
+		if err != nil {
+			return Result{}, err
+		}
+		chars := []rune(text)
+		if args.Offset > 0 && args.Offset >= len(chars) {
+			return Result{Text: fmt.Sprintf("(offset %d is past the end of the page, which has %d characters)", args.Offset, len(chars)) + webFetchSource + page.url.String()}, nil
+		}
+		end := min(args.Offset+maxPageChars, len(chars))
+		prompt := answerPrompt(page.url.String(), string(chars[args.Offset:end]), args.Offset, end-args.Offset, len(chars), args.Prompt)
+		if update != nil {
+			update(Update{Progress: "answering from page"})
+		}
+		reply, err := answer(ctx, webFetchSystemPrompt, prompt)
+		if err != nil {
+			return Result{}, fmt.Errorf("failed to answer from the page: %w", err)
+		}
+		if end < len(chars) {
+			reply += fmt.Sprintf("\n\n[Read characters %d to %d of %d; use offset=%d to continue.]", args.Offset, end, len(chars), end)
+		}
+		return Result{Text: reply + webFetchSource + page.url.String()}, nil
+	}
 	return Tool{
 		Name:  "WebFetch",
 		Label: "WebFetch",
@@ -63,44 +112,9 @@ func newWebFetch(f *fetcher, answer func(ctx context.Context, system, prompt str
 		},
 		Capability: policy.Read,
 		Ask:        true,
+		Stream:     stream,
 		Run: func(ctx context.Context, raw json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
-			args, err := decodeWebFetchArgs(raw)
-			if err != nil {
-				return Result{}, err
-			}
-			u, err := checkURL(args.URL)
-			if err != nil {
-				return Result{}, err
-			}
-			if _, err := admit(policy.Target{}); err != nil {
-				return Result{}, err
-			}
-			page, err := f.fetch(ctx, u)
-			if err != nil {
-				return Result{}, err
-			}
-			if page.redirect != nil {
-				target := page.redirect.String()
-				return Result{Text: fmt.Sprintf("%s redirects (HTTP %d) to %s, which was not followed. To read it, call WebFetch again with url %q.",
-					page.url, page.status, target, target)}, nil
-			}
-			text, err := pageText(page.contentType, page.body, page.url)
-			if err != nil {
-				return Result{}, err
-			}
-			chars := []rune(text)
-			if args.Offset > 0 && args.Offset >= len(chars) {
-				return Result{Text: fmt.Sprintf("(offset %d is past the end of the page, which has %d characters)", args.Offset, len(chars)) + webFetchSource + page.url.String()}, nil
-			}
-			end := min(args.Offset+maxPageChars, len(chars))
-			reply, err := answer(ctx, webFetchSystemPrompt, answerPrompt(page.url.String(), string(chars[args.Offset:end]), args.Offset, end-args.Offset, len(chars), args.Prompt))
-			if err != nil {
-				return Result{}, fmt.Errorf("failed to answer from the page: %w", err)
-			}
-			if end < len(chars) {
-				reply += fmt.Sprintf("\n\n[Read characters %d to %d of %d; use offset=%d to continue.]", args.Offset, end, len(chars), end)
-			}
-			return Result{Text: reply + webFetchSource + page.url.String()}, nil
+			return stream(ctx, raw, admit, nil)
 		},
 		Display: Display{
 			Phrase: func(raw json.RawMessage) Phrase {

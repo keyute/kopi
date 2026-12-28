@@ -14,10 +14,11 @@ import (
 )
 
 // searchProtocol adds a provider's hosted search to a request and reads the
-// pages it reports from the stream events.
+// stages and pages it reports from the stream events.
 type searchProtocol struct {
-	enable func(payload map[string]any)
-	read   func(event map[string]any, f *found)
+	enable   func(payload map[string]any)
+	read     func(event map[string]any, f *found)
+	progress func(event map[string]any) string
 	// sep joins the answer's text blocks. Anthropic splits one sentence across
 	// citation blocks, so it joins with none.
 	sep string
@@ -26,21 +27,23 @@ type searchProtocol struct {
 // searchProtocols is keyed by the wire protocol, never by provider: an
 // endpoint that speaks one of these is offered search.
 var searchProtocols = map[ai.API]searchProtocol{
-	ai.APIOpenAIResponses:      {enable: enableResponsesSearch, read: readResponsesSources, sep: "\n"},
-	ai.APIAzureOpenAIResponses: {enable: enableResponsesSearch, read: readResponsesSources, sep: "\n"},
+	ai.APIOpenAIResponses:      {enable: enableResponsesSearch, read: readResponsesSources, progress: responsesProgress, sep: "\n"},
+	ai.APIAzureOpenAIResponses: {enable: enableResponsesSearch, read: readResponsesSources, progress: responsesProgress, sep: "\n"},
 	ai.APIOpenAICodexResponses: {
 		enable: func(payload map[string]any) {
 			enableResponsesSearch(payload)
 			payload["tool_choice"] = "required"
 		},
-		read: readResponsesSources,
-		sep:  "\n",
+		read:     readResponsesSources,
+		progress: responsesProgress,
+		sep:      "\n",
 	},
 	ai.APIAnthropicMessages: {
 		enable: func(payload map[string]any) {
 			payload["tools"] = append(asSlice(payload["tools"]), map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": 5})
 		},
-		read: readAnthropicSources,
+		read:     readAnthropicSources,
+		progress: anthropicProgress,
 	},
 	ai.APIGoogleGenerativeAI: {
 		enable: func(payload map[string]any) {
@@ -51,8 +54,9 @@ var searchProtocols = map[ai.API]searchProtocol{
 			}
 			config["tools"] = []any{map[string]any{"google_search": map[string]any{}}}
 		},
-		read: readGoogleSources,
-		sep:  "\n",
+		read:     readGoogleSources,
+		progress: googleProgress,
+		sep:      "\n",
 	},
 }
 
@@ -124,8 +128,8 @@ func (r *Runtime) CanSearch(model string) bool {
 // Search has model ("provider/id") answer query under system with its
 // provider's hosted web search, outside any session. What the request used is
 // recorded in the log of total's session, whose usage it belongs to, as made
-// for purpose; nil records nothing.
-func (r *Runtime) Search(ctx context.Context, total *Session, model, purpose, system, query string) (tool.SearchResult, error) {
+// for purpose; nil records nothing. progress, when set, reports observed stages.
+func (r *Runtime) Search(ctx context.Context, total *Session, model, purpose, system, query string, progress func(string)) (tool.SearchResult, error) {
 	m, err := r.usableModel(ctx, model)
 	if err != nil {
 		return tool.SearchResult{}, fmt.Errorf("failed to search with model %q: %w", model, err)
@@ -135,6 +139,7 @@ func (r *Runtime) Search(ctx context.Context, total *Session, model, purpose, sy
 		return tool.SearchResult{}, fmt.Errorf("failed to search with model %q: %w", model, ErrNoSearch)
 	}
 	var f found
+	var lastStage string
 	text, err := r.complete(ctx, total, m, plainContext(system, query), purpose, func(content []ai.AssistantContentBlock) string {
 		return f.join(content, proto.sep)
 	}, ai.StreamOptions{
@@ -144,6 +149,12 @@ func (r *Runtime) Search(ctx context.Context, total *Session, model, purpose, sy
 		OnProviderStreamEvent: func(_ context.Context, data any, _ *ai.Model) error {
 			if event, ok := data.(map[string]any); ok {
 				proto.read(event, &f)
+				if progress != nil {
+					if stage := proto.progress(event); stage != "" && stage != lastStage {
+						lastStage = stage
+						progress(stage)
+					}
+				}
 			}
 			return nil
 		},
@@ -192,6 +203,66 @@ func asMap(v any) map[string]any {
 func str(m map[string]any, key string) string {
 	s, _ := m[key].(string)
 	return s
+}
+
+const (
+	searching     = "searching"
+	writingAnswer = "writing answer"
+)
+
+func responsesProgress(event map[string]any) string {
+	switch str(event, "type") {
+	case "response.web_search_call.in_progress", "response.web_search_call.searching":
+		return searching
+	case "response.output_item.added":
+		if str(asMap(event["item"]), "type") == "web_search_call" {
+			return searching
+		}
+	case "response.output_text.delta":
+		if strings.TrimSpace(str(event, "delta")) != "" {
+			return writingAnswer
+		}
+	}
+	return ""
+}
+
+func anthropicProgress(event map[string]any) string {
+	switch str(event, "type") {
+	case "content_block_start":
+		block := asMap(event["content_block"])
+		switch str(block, "type") {
+		case "server_tool_use":
+			if str(block, "name") == "web_search" {
+				return searching
+			}
+		case "text":
+			if strings.TrimSpace(str(block, "text")) != "" {
+				return writingAnswer
+			}
+		}
+	case "content_block_delta":
+		delta := asMap(event["delta"])
+		if str(delta, "type") == "text_delta" && strings.TrimSpace(str(delta, "text")) != "" {
+			return writingAnswer
+		}
+	}
+	return ""
+}
+
+func googleProgress(event map[string]any) string {
+	// Grounding metadata reports sources after a search, not a search in progress.
+	candidates := asSlice(event["candidates"])
+	if len(candidates) != 0 {
+		content := asMap(asMap(candidates[0])["content"])
+		for _, part := range asSlice(content["parts"]) {
+			p := asMap(part)
+			thought, _ := p["thought"].(bool)
+			if !thought && strings.TrimSpace(str(p, "text")) != "" {
+				return writingAnswer
+			}
+		}
+	}
+	return ""
 }
 
 // readResponsesSources reads the OpenAI Responses stream: url_citation
