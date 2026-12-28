@@ -23,7 +23,7 @@ import (
 // pipeline and phase over the host global. The wrapped script returns a
 // workflowResult.
 const (
-	workflowPrefix = `let __n=0,__p;const __e=[],agent=(prompt,o)=>host({...o,phase:o&&o.phase!=null?String(o.phase):__p,prompt,n:++__n}),phase=t=>{__p=t==null?t:String(t)},parallel=ts=>Promise.all(ts.map(t=>Promise.resolve().then(()=>typeof t==="function"?t():t).catch(e=>{__e.push(String(e?.message??e));return null}))),pipeline=(items,...stages)=>parallel(items.map((item,i)=>async()=>{let v=item;for(const s of stages)v=await s(v,item,i);return v}));return{v:await(async()=>{`
+	workflowPrefix = `let __n=0,__p;const __e=[],agent=(prompt,o)=>{const a={};let invalidOption;for(const k of Object.keys(o??{})){if(k==="agentType"||k==="schema"||k==="label"||k==="phase")a[k]=o[k];else invalidOption=invalidOption??k}return host({...a,phase:o&&o.phase!=null?String(o.phase):__p,prompt,n:++__n,invalidOption})},phase=t=>{__p=t==null?t:String(t)},parallel=ts=>Promise.all(ts.map(t=>Promise.resolve().then(()=>typeof t==="function"?t():t).catch(e=>{let m;try{m=String(e?.message??e)}catch{m="unprintable rejection"}__e.push(m);return null}))),pipeline=(items,...stages)=>parallel(items.map((item,i)=>async()=>{let v=item;for(const s of stages)v=await s(v,item,i);return v}));return{v:await(async()=>{`
 	workflowSuffix = "\n})(),e:__e}"
 )
 
@@ -215,19 +215,22 @@ func (r *workflowRun) call(ctx context.Context, raw json.RawMessage) (result jso
 		return nil, ErrTooManyWorkflowCalls
 	}
 	var arg struct {
-		Prompt    string `json:"prompt"`
-		AgentType string `json:"agentType"`
-		Schema    any    `json:"schema"`
-		Label     string `json:"label"`
-		Phase     string `json:"phase"`
-		N         int    `json:"n"`
+		Prompt        string  `json:"prompt"`
+		AgentType     string  `json:"agentType"`
+		Schema        any     `json:"schema"`
+		Label         string  `json:"label"`
+		Phase         string  `json:"phase"`
+		N             int     `json:"n"`
+		InvalidOption *string `json:"invalidOption"`
 	}
-	// A rejected call is still recorded: Decode fills the known fields even when
-	// it fails on an unknown one.
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	argErr := decoder.Decode(&arg)
-	if argErr == nil && strings.TrimSpace(arg.Prompt) == "" {
+	// The wrapper checks option names before JSON can omit undefined values or
+	// Decode can match fields case-insensitively.
+	if arg.InvalidOption != nil {
+		argErr = fmt.Errorf("json: unknown field %q", *arg.InvalidOption)
+	} else if argErr == nil && strings.TrimSpace(arg.Prompt) == "" {
 		argErr = ErrNoPrompt
 	}
 

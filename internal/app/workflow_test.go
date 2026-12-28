@@ -156,6 +156,11 @@ func TestWorkflowUnknownTypeRejects(t *testing.T) {
 func TestWorkflowBadArgumentsRejectAsAFailedCallBeforeASessionOpens(t *testing.T) {
 	for _, tc := range []struct{ name, call, want string }{
 		{"unknown option", `agent("x", {model: "y"})`, `unknown field "model"`},
+		{"undefined unknown option", `agent("x", {model: undefined})`, `unknown field "model"`},
+		{"first unknown option", `agent("x", {get extra() { throw new Error("unread") }, model: "y"})`, `unknown field "extra"`},
+		{"reserved prompt option", `agent(undefined, {prompt: "x"})`, `unknown field "prompt"`},
+		{"reserved number option", `agent(undefined, {n: 99})`, `unknown field "n"`},
+		{"case variant of prompt option", `agent(undefined, {Prompt: "x"})`, `unknown field "Prompt"`},
 		{"empty prompt", `agent("")`, "prompt is required"},
 		{"blank prompt", `agent(" \n ")`, "prompt is required"},
 	} {
@@ -858,6 +863,27 @@ return [x, y]`)
 		"failed to start agent: unknown agent type: nope\n"+
 		"cannot read property 'claims' of null\n"+
 		"[[null],[null]]", id)}, receive(t, requests).UserTexts)
+}
+
+func TestWorkflowEndListsUnprintableRejectionsWithoutLosingSuccessfulSiblings(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	requests := make(chan pigruntimetest.Request, 1)
+	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Capture(t, requests, "ack")})
+
+	id := a.startWorkflow(t, "audit", `
+const x = await parallel([() => { throw Object.create(null) }, () => "kept"])
+const y = await pipeline([1, 2], i => {
+  if (i === 2) throw {get message() { throw new Error("unreadable") }}
+  return i * 10
+})
+return [x, y]`)
+
+	assert.Equal(t, []string{fmt.Sprintf("Workflow %s completed: audit\n"+
+		"2 results of parallel() or pipeline() are null:\n"+
+		"unprintable rejection\nunprintable rejection\n"+
+		`[[null,"kept"],[10,null]]`, id)}, receive(t, requests).UserTexts)
+	assert.Equal(t, tool.TaskCompleted, a.info(t, id).Status)
+	assert.JSONEq(t, `[[null,"kept"],[10,null]]`, a.info(t, id).Result)
 }
 
 func TestWorkflowEndListsAtMostNoticeLinesOfErrors(t *testing.T) {
