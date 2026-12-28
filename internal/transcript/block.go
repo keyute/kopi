@@ -117,6 +117,7 @@ type Turn struct {
 	key     string
 	Outcome event.Outcome
 	Elapsed time.Duration
+	Ended   time.Time
 }
 
 // Task is a background task's end; Status is completed, failed or stopped.
@@ -182,7 +183,7 @@ func (t *Transcript) Blocks() []Block {
 		case errorItem:
 			blocks = append(blocks, Error{key: key, Text: it.text})
 		case turnItem:
-			blocks = append(blocks, Turn{key: key, Outcome: it.outcome, Elapsed: it.elapsed})
+			blocks = append(blocks, Turn{key: key, Outcome: it.outcome, Elapsed: it.elapsed, Ended: it.ended})
 		case taskItem:
 			blocks = append(blocks, Task{key: key, ID: it.task.ID, Command: it.task.Command, Agent: it.task.Agent, Status: it.task.Status, Elapsed: it.task.Elapsed, Agents: it.task.Agents, Failed: it.task.Failed, Reason: it.task.Reason, Result: it.task.Result})
 		case commandItem:
