@@ -153,6 +153,53 @@ func TestWorkflowUnknownTypeRejects(t *testing.T) {
 	assert.Zero(t, a.child.CallCount())
 }
 
+func TestWorkflowBadArgumentsRejectAsAFailedCallBeforeASessionOpens(t *testing.T) {
+	for _, tc := range []struct{ name, call, want string }{
+		{"unknown option", `agent("x", {model: "y"})`, `unknown field "model"`},
+		{"undefined unknown option", `agent("x", {model: undefined})`, `unknown field "model"`},
+		{"undefined symbol option", `agent("x", {[Symbol("model")]: undefined})`, `unknown field "Symbol(model)"`},
+		{"symbol option before reading allowed values", `agent("x", {get label() { throw new Error("unread") }, [Symbol("model")]: undefined})`, `unknown field "Symbol(model)"`},
+		{"first unknown option", `agent("x", {get extra() { throw new Error("unread") }, model: "y"})`, `unknown field "extra"`},
+		{"reserved prompt option", `agent(undefined, {prompt: "x"})`, `unknown field "prompt"`},
+		{"reserved number option", `agent(undefined, {n: 99})`, `unknown field "n"`},
+		{"case variant of prompt option", `agent(undefined, {Prompt: "x"})`, `unknown field "Prompt"`},
+		{"empty prompt", `agent("")`, "prompt is required"},
+		{"blank prompt", `agent(" \n ")`, "prompt is required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+			a.rootAcks(1)
+
+			id := a.startWorkflow(t, "audit", `try { await `+tc.call+` } catch (e) { return e.message }`)
+			a.untilStatus(t, id, tool.TaskCompleted)
+
+			var message string
+			require.NoError(t, json.Unmarshal([]byte(a.info(t, id).Result), &message))
+			assert.Contains(t, message, "failed to read the arguments of agent(): ")
+			assert.Contains(t, message, tc.want)
+			assert.Zero(t, a.child.CallCount())
+			agents := a.workflowAgents(id)
+			require.Len(t, agents, 1)
+			assert.Equal(t, 1, agents[0].N)
+			assert.Equal(t, tool.TaskFailed, agents[0].State)
+			assert.Contains(t, agents[0].Reason, tc.want)
+		})
+	}
+}
+
+func TestWorkflowIgnoresNonEnumerableSymbolOptions(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	a.child.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("done")})
+	a.rootAcks(1)
+
+	id := a.startWorkflow(t, "audit", `return await agent("x", Object.defineProperty({}, Symbol("model"), {
+  get() { throw new Error("unread") }
+}))`)
+	a.untilStatus(t, id, tool.TaskCompleted)
+
+	assert.Equal(t, `"done"`, a.info(t, id).Result)
+}
+
 func TestWorkflowModelOrder(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	def := agentDef("explorer")
@@ -311,6 +358,52 @@ return await agent("go", {schema: S})`)
 	a.untilStatus(t, id, tool.TaskCompleted)
 
 	assert.JSONEq(t, `{"claims":["last"]}`, a.info(t, id).Result)
+}
+
+func TestWorkflowSchemaRejectsWhenTheTurnFailsAfterRecording(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	a.child.SetResponses([]ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "StructuredOutput", ID: "s1", Args: map[string]any{"claims": []any{"a"}}}),
+		pigruntimetest.ProviderError("boom"),
+	})
+	a.rootAcks(1)
+
+	id := a.startWorkflow(t, "audit", `return await agent("go", {schema: {type: "object"}}).catch(e => e.message)`)
+	a.untilStatus(t, id, tool.TaskCompleted)
+
+	var message string
+	assert.NoError(t, json.Unmarshal([]byte(a.info(t, id).Result), &message))
+	assert.Contains(t, message, "boom")
+	agents := a.workflowAgents(id)
+	require.Len(t, agents, 1)
+	assert.Equal(t, tool.TaskFailed, agents[0].State)
+	assert.Contains(t, agents[0].Reason, "boom")
+}
+
+func TestWorkflowStoppedSchemaAgentStaysStoppedDespiteItsRecording(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		stop func(*testing.T, *agentHarness, string)
+	}{
+		{"agent", func(_ *testing.T, a *agentHarness, id string) { a.c.StopWorkflowAgent(id, 1) }},
+		{"run", func(t *testing.T, a *agentHarness, id string) { _, _, err := a.tasks.Stop(id); require.NoError(t, err) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, started := blockingHarness(t, Config{})
+			a.child.SetResponses([]ai.FauxResponseStep{
+				pigruntimetest.ToolCalls(pigruntimetest.Call{Name: "StructuredOutput", ID: "s1", Args: map[string]any{}}),
+				pigruntimetest.ToolCalls(call("Block", "c1")),
+			})
+			a.rootAcks(1)
+			id := a.startWorkflow(t, "audit", `return await agent("go", {schema: {type: "object"}})`)
+			wait(t, started)
+
+			tc.stop(t, a, id)
+
+			a.until(t, func() bool { return a.workflowAgents(id)[0].State != tool.TaskRunning })
+			assert.Equal(t, tool.TaskStopped, a.workflowAgents(id)[0].State)
+		})
+	}
 }
 
 func TestWorkflowSchemaWithoutACallRejects(t *testing.T) {
@@ -690,7 +783,7 @@ func TestWorkflowEndAfterASwitchReportsNothingToTheNewSession(t *testing.T) {
 	end := func(parent *pigruntime.Session) {
 		r := &workflowRun{c: a.c, parent: parent, cancel: func(error) {}}
 		r.task = a.tasks.StartAgent(tool.WorkflowAgent, "audit", func() {})
-		r.end(tool.TaskCompleted, "", "1")
+		r.end(tool.TaskCompleted, "", "1", nil)
 	}
 	requests := make(chan pigruntimetest.Request, 1)
 	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Capture(t, requests, "ack")})
@@ -768,6 +861,70 @@ func TestWorkflowEndWakesMainOnceWithTheValueAndNoNoticePerAgent(t *testing.T) {
 	assert.Equal(t, []string{fmt.Sprintf("Workflow %s completed: audit\n[\"one\",\"two\"]", id)}, receive(t, requests).UserTexts)
 	assert.Equal(t, 1, a.faux.CallCount())
 	assert.Empty(t, ofType[event.TaskEnded](a.rec.all())[1:], "no task end but the run's")
+}
+
+func TestWorkflowEndListsTheErrorsThatBecameNull(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	requests := make(chan pigruntimetest.Request, 1)
+	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Capture(t, requests, "ack")})
+
+	id := a.startWorkflow(t, "audit", `
+const x = await parallel([() => agent("a", {agentType: "nope"})])
+const y = await pipeline([1], () => null, v => v.claims)
+return [x, y]`)
+
+	assert.Equal(t, []string{fmt.Sprintf("Workflow %s completed: audit\n"+
+		"2 results of parallel() or pipeline() are null:\n"+
+		"failed to start agent: unknown agent type: nope\n"+
+		"cannot read property 'claims' of null\n"+
+		"[[null],[null]]", id)}, receive(t, requests).UserTexts)
+}
+
+func TestWorkflowEndListsUnprintableRejectionsWithoutLosingSuccessfulSiblings(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	requests := make(chan pigruntimetest.Request, 1)
+	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Capture(t, requests, "ack")})
+
+	id := a.startWorkflow(t, "audit", `
+const x = await parallel([() => { throw Object.create(null) }, () => "kept"])
+const y = await pipeline([1, 2], i => {
+  if (i === 2) throw {get message() { throw new Error("unreadable") }}
+  return i * 10
+})
+return [x, y]`)
+
+	assert.Equal(t, []string{fmt.Sprintf("Workflow %s completed: audit\n"+
+		"2 results of parallel() or pipeline() are null:\n"+
+		"unprintable rejection\nunprintable rejection\n"+
+		`[[null,"kept"],[10,null]]`, id)}, receive(t, requests).UserTexts)
+	assert.Equal(t, tool.TaskCompleted, a.info(t, id).Status)
+	assert.JSONEq(t, `[[null,"kept"],[10,null]]`, a.info(t, id).Result)
+}
+
+func TestWorkflowEndListsAtMostNoticeLinesOfErrors(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	requests := make(chan pigruntimetest.Request, 1)
+	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Capture(t, requests, "ack")})
+
+	id := a.startWorkflow(t, "audit", `return (await parallel(Array.from({length: 22}, (_, i) => () => { throw new Error("e" + i) }))).length`)
+
+	want := fmt.Sprintf("Workflow %s completed: audit\n22 results of parallel() or pipeline() are null:\n", id)
+	for i := range noticeLines {
+		want += fmt.Sprintf("e%d\n", i)
+	}
+	assert.Equal(t, []string{want + "… and 2 more\n22"}, receive(t, requests).UserTexts)
+}
+
+func TestWorkflowReturningNothingStillCompletesAndListsItsErrors(t *testing.T) {
+	a := newWorkflowHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	requests := make(chan pigruntimetest.Request, 1)
+	a.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Capture(t, requests, "ack")})
+
+	id := a.startWorkflow(t, "audit", `await parallel([() => { throw "first\nsecond" }])`)
+
+	assert.Equal(t, []string{fmt.Sprintf("Workflow %s completed: audit\n1 result of parallel() or pipeline() is null:\nfirst\n", id)}, receive(t, requests).UserTexts)
+	assert.Equal(t, tool.TaskCompleted, a.info(t, id).Status)
+	assert.Empty(t, a.info(t, id).Result)
 }
 
 func TestWorkflowThrowFailsTheRunWithTheError(t *testing.T) {

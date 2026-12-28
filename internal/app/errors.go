@@ -36,6 +36,7 @@ var (
 	ErrUnknownAgentType       = errors.New("unknown agent type")
 	ErrStructuredOutputDenied = errors.New("the StructuredOutput tool is denied by a rule")
 	ErrBadSchema              = errors.New("schema must be a JSON Schema of type object")
+	ErrNoPrompt               = errors.New("prompt is required")
 )
 
 // argumentError reads as its message alone and matches both its sentinel and

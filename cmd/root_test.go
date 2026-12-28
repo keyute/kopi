@@ -2172,6 +2172,42 @@ func TestWaitServersFailsWhenInterrupted(t *testing.T) {
 	assert.Nil(t, statuses)
 }
 
+func TestRootPrintMCPStartupErrors(t *testing.T) {
+	for _, phase := range []string{"model validation", "session open"} {
+		t.Run(phase, func(t *testing.T) {
+			e := newTestEnv(t)
+			model := builtinModel(t, "openai-codex")
+			configFile := filepath.Join(e.kopiHome, "config.json")
+			settings := `"sandbox":{"enabled":false},"mcpServers":{"missing":{"command":"kopi-no-such-command-7f3a"}}`
+			want := `no credential for provider "openai-codex": run "kopi login openai-codex"`
+			if phase == "model validation" {
+				settings += fmt.Sprintf(`,"smallModel":%q`, model)
+				want = fmt.Sprintf(`failed to use "smallModel" in %s: %s`, configFile, want)
+			}
+			e.writeFile(t, configFile, "{"+settings+"}")
+
+			t.Run("uncanceled", func(t *testing.T) {
+				_, _, err := execute(t, "", "--model", model, "-p", "hi")
+
+				require.EqualError(t, err, want)
+			})
+			t.Run("canceled before wait", func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				root := newRoot()
+				root.SetArgs([]string{"--model", model, "-p", "hi"})
+				root.SetIn(strings.NewReader(""))
+
+				err := root.ExecuteContext(ctx)
+
+				require.ErrorIs(t, err, app.ErrStartupInterrupted)
+				assert.ErrorIs(t, err, context.Canceled)
+				assert.EqualError(t, err, fmt.Sprintf("%s: %s", app.ErrStartupInterrupted, context.Canceled))
+			})
+		})
+	}
+}
+
 func TestRootPrintStripsControlsFromNotices(t *testing.T) {
 	e := newTestEnv(t)
 	server := newMockProvider(t, func(w http.ResponseWriter) { streamText(w, "ok") })

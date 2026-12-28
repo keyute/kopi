@@ -400,12 +400,12 @@ func run(cmd *cobra.Command, args []string, flags rootFlags) error {
 		}
 	}()
 	if err := s.checkModelKeys(ctx, startCtx, rt); err != nil {
-		return err
+		return s.startupError(startCtx, err)
 	}
 	c = app.NewController(rt, s.buildConfig(rt, servers, setDirs, validateDirs))
 	f := s.newFrontend(c)
 	if err := s.begin(ctx, startCtx, rt, c); err != nil {
-		return err
+		return s.startupError(startCtx, err)
 	}
 	rt.StartModelListRefresh()
 	// SIGINT is a channel rather than part of the context because it must
@@ -428,6 +428,15 @@ func run(cmd *cobra.Command, args []string, flags rootFlags) error {
 		closeErr = fmt.Errorf("running work did not stop before exit: %w", closeErr)
 	}
 	return errors.Join(runErr, closeErr)
+}
+
+// startupError keeps an interruption consistent even when a model or session
+// check fails before print mode gets to wait for the servers.
+func (s *rootStart) startupError(ctx context.Context, err error) error {
+	if cause := ctx.Err(); cause != nil && !s.fullscreen && len(s.set.Servers) > 0 && !errors.Is(err, app.ErrStartupInterrupted) {
+		return fmt.Errorf("%w: %w", app.ErrStartupInterrupted, cause)
+	}
+	return err
 }
 
 // resolve reads the paths, the config and the flags, and decides the

@@ -53,7 +53,7 @@ Long output of commands and MCP tools is cut to its first and last 15,000 bytes.
 Tasks are background commands, [subagents](subagents.md) and [workflows](workflows.md), numbered `t1`, `t2`, … per run. A command is one started in or moved to the background, yours included. Tasks have no time limit, and a command keeps the sandbox profile of the mode it started in.
 
 - `/tasks` lists running tasks, then the finished ones. Enter opens one, Esc goes back.
-- When a task completes or fails, the model is told: a command's status and last 20 non-empty output lines, a subagent's final message, a workflow's value or error. It has no tool that reads a running task; a command's output is in its [saved output](#saved-output) file.
+- When a task completes or fails, the model is told: a command's status and last 20 non-empty output lines, a subagent's final message, a workflow's value with [the errors it turned into `null`](workflows.md#the-script), or its error. It has no tool that reads a running task; a command's output is in its [saved output](#saved-output) file.
 - `TaskStop` kills a command task's process group (on Windows, only the shell), whatever mode it started in, and stops a subagent or workflow.
 - `TaskWait` ends the main agent's turn while a subagent, a workflow or, in the fullscreen interface, a command runs; the task's end or your next message starts the next turn. A bare `deny` rule for `TaskWait` removes it.
 - Tasks are stopped on exit, on `/new` or `/resume`, and at the end of `kopi -p`. They live in memory and do not survive a restart.
