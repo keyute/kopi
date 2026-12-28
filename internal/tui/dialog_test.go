@@ -491,7 +491,7 @@ func TestDialogRowsShrinkTheBodyBeforeTheFields(t *testing.T) {
 }
 
 func TestDialogRowsKeepEveryOptionThatFitsAndGiveTheRestToTheText(t *testing.T) {
-	d := &dialog{head: []string{"tabs"}, title: "Title", note: "note", hints: []string{"foot"}, options: []option{{label: "A"}, {label: "B"}, {label: "C"}}}
+	d := &dialog{head: []line{inset("tabs", 2)}, title: "Title", note: "note", hints: []string{"foot"}, options: []option{{label: "A"}, {label: "B"}, {label: "C"}}}
 	rule := strings.Repeat("─", 20)
 	opts := []string{"❭ 1. A", "  2. B", "  3. C"}
 	for height, want := range map[int][]string{
@@ -564,7 +564,7 @@ func TestDialogRowsNeverPassTheHeightAndRecordWhatIsDrawn(t *testing.T) {
 		"body and note": scrollDialog(20),
 	} {
 		d.title = strings.Repeat("Long title ", 4)
-		d.head, d.hints = []string{"tabs"}, []string{"enter to choose"}
+		d.head, d.hints = []line{inset("tabs", 2)}, []string{"enter to choose"}
 		if name != "body and note" {
 			d.move(1)
 		}
@@ -603,7 +603,7 @@ func TestDialogRowsWithAPaneNeverPassTheHeight(t *testing.T) {
 	}
 	for _, list := range []int{0, 12} {
 		d := fieldDialog("Later", "More")
-		d.head, d.hints = []string{"tabs"}, []string{"enter to choose"}
+		d.head, d.hints = []line{inset("tabs", 2)}, []string{"enter to choose"}
 		d.pane = &pane{lines: lines, width: 10, most: 30, list: list}
 		for height := 2; height < 40; height++ {
 			rows := plainRows(d.rows(30, height, 5, th))
@@ -634,7 +634,7 @@ func TestDialogTailFollowsTheEndUntilScrolledOffIt(t *testing.T) {
 
 func TestDialogRowsKeepTheCursorRowOfAHeadedDrawnOptionWhenHeadRowsFillTheHeight(t *testing.T) {
 	d := drawnDialog(5)
-	d.head = []string{"  head 0", "  head 1"}
+	d.head = []line{inset("  head 0", 2), inset("  head 1", 2)}
 	d.sel = 4
 
 	rows := plainRows(d.rows(20, 5, 5, mocha()))
@@ -773,6 +773,14 @@ func TestDialogLinesRecordTheTextOnly(t *testing.T) {
 	assert.Empty(t, rows[len(rows)-1].spans, "a rule is decoration")
 }
 
+func TestDialogLinesKeepRenderedHeadSpans(t *testing.T) {
+	row := line{text: "  left    right", spans: []span{{from: 2, to: 6}, {from: 10, to: 15}}}
+	d := dialog{head: []line{row}, options: []option{{label: "Yes"}}}
+	for _, height := range []int{4, 10} {
+		assert.Equal(t, row, d.lines(20, height, 5, mocha())[1])
+	}
+}
+
 func TestDialogLinesKeepTheSpansOfADrawnOptionUnderTheCursor(t *testing.T) {
 	th := mocha()
 	d := drawnDialog(2)
@@ -850,7 +858,7 @@ func TestDialogLinesSpansStayInsideTheirRowsAtEveryWidth(t *testing.T) {
 			}
 			for _, height := range []int{3, 4, 5, 6, 8, 10, 14, 30} {
 				d := textDialog(th)
-				d.head, d.pane = []string{"  tabs"}, p
+				d.head, d.pane = []line{inset("  tabs", 2)}, p
 				d.options = append(d.options, option{label: "A long label that has to wrap around", detail: wrapLines("detail text that wraps too", max(1, width-2))})
 				d.options = append(d.options, drawnDialog(3).options...)
 				d.body = wrapLines("alpha beta gamma delta epsilon zeta eta theta iota", max(1, width-2))

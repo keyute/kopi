@@ -22,8 +22,8 @@ import (
 const (
 	// barCells is the width of a workflow's progress bar.
 	barCells = 16
-	// descriptionFloor is the columns of a workflow's description its footer row
-	// keeps before another entry goes.
+	// descriptionFloor is the width reserved for a long workflow description
+	// before the footer drops an entry or the dialog stacks the header.
 	descriptionFloor = 12
 )
 
@@ -164,7 +164,7 @@ type workflowDialog struct {
 	order         []int
 	rows          []line
 	running       []runningAgentRow
-	head          [2]string
+	head          [2]line
 	headerElapsed time.Duration
 	cache         map[int]drawnAgent
 	width         int
@@ -206,7 +206,6 @@ func (m *model) openWorkflow(id string) bool {
 		m: m, d: &dialog{}, id: id, run: run, agents: agents,
 		cache: map[int]drawnAgent{}, hint: &dialog{},
 	}
-	w.d.head = w.head[:]
 	m.open(promptWorkflow, w)
 	return true
 }
@@ -388,20 +387,38 @@ func (w *workflowDialog) build(now time.Time) {
 	w.header(elapsed)
 }
 
-// header draws the two head rows: the title, then the bar, counts, how the run
-// ended if it failed or was stopped, and the elapsed time.
+// header draws the title with the bar, counts, outcome and elapsed time beside
+// it when they fit, or below it otherwise.
 func (w *workflowDialog) header(elapsed time.Duration) {
+	const title, sep = "Workflow › ", " · "
 	w.headerElapsed = elapsed
 	run := w.run
+	desc, clock := oneLine(run.Description), formatDuration(elapsed)
 	text := fg(w.th.text)
-	w.head[0] = "  " + text.Bold(true).Render(cut("Workflow › "+oneLine(run.Description), w.width-2))
 	parts := []string{text.Render(workflowCounts(run))}
 	if run.State == tool.TaskFailed || run.State == tool.TaskStopped {
 		_, word := taskTone(run.State).styles(w.th)
 		parts = append(parts, word.Render(string(run.State)))
 	}
-	parts = append(parts, text.Render(formatDuration(elapsed)))
-	w.head[1] = ansi.Truncate("  "+progressBar(run, w.th)+"  "+strings.Join(parts, text.Render(" · ")), w.width, "")
+	parts = append(parts, text.Render(clock))
+	progress := progressBar(run, w.th) + "  " + strings.Join(parts, text.Render(sep))
+
+	// Leave room for counts to change within this total, the longest outcome,
+	// and common clock formats, so the header does not jump on ordinary ticks.
+	total := workflowCalls(run)
+	reserved := barCells + 2 + 2*len(strconv.Itoa(total)) + 1 + ansi.StringWidth(failedSuffix(total)) +
+		2*ansi.StringWidth(sep) + max(len(tool.TaskFailed), len(tool.TaskStopped)) + max(len("59m 59s"), len(clock))
+	room := w.width - 2 - ansi.StringWidth(title) - minFlushGap
+	if room-reserved >= min(ansi.StringWidth(desc), descriptionFloor) {
+		left := inset("  "+text.Bold(true).Render(title+cut(desc, room-ansi.StringWidth(progress))), 2)
+		if row, ok := flushRight(left, progress, w.width); ok {
+			w.head[0], w.d.head = row, w.head[:1]
+			return
+		}
+	}
+	w.head[0] = inset("  "+text.Bold(true).Render(cut(title+desc, w.width-2)), 2)
+	w.head[1] = inset(ansi.Truncate("  "+progress, w.width, ""), 2)
+	w.d.head = w.head[:]
 }
 
 func (w *workflowDialog) heading(phase string, done, total int) string {

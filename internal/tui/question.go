@@ -237,7 +237,7 @@ func (q *questionDialog) dialog(width int, th theme) *dialog {
 	}
 	d.head = nil
 	if strip := q.strip(width, th); strip != "" {
-		d.head = []string{strip, ""}
+		d.head = []line{inset(strip, 2), blank()}
 	}
 	if q.tab == len(q.qs) {
 		q.fillReview(width, th)

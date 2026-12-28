@@ -868,6 +868,20 @@ func texts(rows []line) []string {
 	return out
 }
 
+const minFlushGap = 2
+
+// flushRight places right at the end of left's row without cutting either.
+// One cell of the gap is text to separate them when copied; the rest is padding.
+func flushRight(left line, right string, width int) (line, bool) {
+	end, start := ansi.StringWidth(left.text), width-ansi.StringWidth(right)
+	if start-end < minFlushGap {
+		return line{}, false
+	}
+	left.text += strings.Repeat(" ", start-end) + right
+	left.spans = slices.Concat(left.spans, []span{{from: end, to: end + 1}, {from: start, to: width}})
+	return left, true
+}
+
 // shift is rows n cells to the right. It copies the spans: the rows of a
 // block are cached and shared.
 func shift(rows []line, n int) []line {

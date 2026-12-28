@@ -44,8 +44,8 @@ type option struct {
 // rules; its bottom rule is the last row of its screen, so a session's status
 // line is hidden while it is open.
 type dialog struct {
-	// head is rows under the top rule that outlast the title: the question tabs.
-	head  []string
+	// head is rendered rows for the dialog's width under the top rule.
+	head  []line
 	title string
 	body  []line // rendered at width-2; lines indents them
 	// note is text, never key hints.
@@ -131,10 +131,7 @@ func (d *dialog) lines(width, maxRows, limit int, th theme) []line {
 		return slices.Repeat([]line{rule}, maxRows)
 	}
 	none := lipgloss.NewStyle()
-	s := &shape{width: width, col: width, rule: rule}
-	for _, h := range d.head {
-		s.head = append(s.head, inset(h, 2))
-	}
+	s := &shape{width: width, col: width, rule: rule, head: d.head}
 	if d.pane != nil && d.pane.list > 0 {
 		s.col = d.pane.list
 	}

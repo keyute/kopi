@@ -1585,6 +1585,35 @@ func TestWrapLinesRecordHowRowsJoin(t *testing.T) {
 	assert.Equal(t, joinLine, spanned("abc", []string{"xyz"})[0].spans[0].join, "a row not in the text starts a line")
 }
 
+func TestFlushRightUsesDisplayCellsAndKeepsStylesAndSpans(t *testing.T) {
+	th := mocha()
+	left := line{
+		text:  "  " + fg(th.text).Bold(true).Render("世界·café!!"),
+		hit:   hit{kind: hitOutput, id: "left"},
+		spans: make([]span, 2, 4),
+	}
+	left.spans[0] = span{from: 2, to: 6, join: joinSpace}
+	left.spans[1] = span{from: 7, to: 13}
+	right := fg(th.success).Render("🎉 完了")
+	const exact = 22 // 13 cells for left, 2 for the gap and 7 for right.
+
+	_, ok := flushRight(left, right, exact-1)
+	assert.False(t, ok, "a one-cell gap does not fit")
+	for _, width := range []int{exact, 30} {
+		row, ok := flushRight(left, right, width)
+		require.True(t, ok)
+		assert.Equal(t, left.text+strings.Repeat(" ", width-20)+right, row.text)
+		assert.Equal(t, width, ansi.StringWidth(row.text))
+		assert.Equal(t, left.hit, row.hit)
+		assert.Equal(t, left.spans, row.spans[:2])
+		s := selection{anchor: point{0, 0}, head: point{0, width}}
+		assert.Equal(t, "世界café!! 🎉 完了", s.text([]line{row}), "only one cell of the gap is copied")
+		row.spans[0] = span{}
+		assert.Equal(t, span{from: 2, to: 6, join: joinSpace}, left.spans[0])
+		assert.Zero(t, left.spans[:cap(left.spans)][2], "appending does not write into the input backing array")
+	}
+}
+
 func TestShiftCopiesSpans(t *testing.T) {
 	rows := []line{{text: "ab", spans: []span{{to: 2, join: joinSpace}}}, {text: "rule"}}
 	got := shift(rows, 3)
