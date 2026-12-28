@@ -112,8 +112,8 @@ func (m *model) workflowRow(w app.WorkflowStatus) string {
 		return whole.fit(m.width)
 	}
 	floored := draw(descriptionFloor)
-	n := floored.count(m.width)
-	if floored.used(n) > m.width {
+	_, n := floored.fitLeft(m.width)
+	if n == 0 && floored.used(n) > m.width {
 		return floored.fit(m.width)
 	}
 	// A cut ends in "…" unless it is the whole description. Nothing before "…"

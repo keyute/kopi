@@ -1585,6 +1585,37 @@ func TestWrapLinesRecordHowRowsJoin(t *testing.T) {
 	assert.Equal(t, joinLine, spanned("abc", []string{"xyz"})[0].spans[0].join, "a row not in the text starts a line")
 }
 
+func TestRowFitsJoinedStyledUnicode(t *testing.T) {
+	th := mocha()
+	first := fg(th.text).Render("世界 café tools") + "👩"
+	second := "💻" + fg(th.text).Render("!")
+	r := row{head: "  ○ ", left: []string{first, second}, sep: "\u200d", right: fg(th.success).Render("完了") + "  "}
+	whole := r.head + first + r.sep + second
+	const exact = 29 // 22 cells for left, 1 for the gap and 6 for right.
+
+	left, n := r.fitLeft(exact)
+	assert.Equal(t, whole, left)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, exact, r.used(n))
+	assert.Equal(t, whole+" "+r.right, r.fit(exact))
+
+	left, n = r.fitLeft(exact - 1)
+	assert.Equal(t, r.head+first, left)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, r.head+first+" "+r.right, r.fit(exact-1))
+
+	left, n = r.fitLeft(exact - 2)
+	assert.Equal(t, r.head, left)
+	assert.Zero(t, n)
+
+	r.right = ""
+	left, n = r.fitLeft(22)
+	assert.Equal(t, whole, left)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, 22, r.used(n))
+	assert.Equal(t, whole, r.fit(exact), "an empty right side adds no padding")
+}
+
 func TestFlushRightUsesDisplayCellsAndKeepsStylesAndSpans(t *testing.T) {
 	th := mocha()
 	left := line{

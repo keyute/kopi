@@ -76,6 +76,32 @@ func TestStatusLine(t *testing.T) {
 	}
 }
 
+func TestStatusLineAndAgentRowKeepTheirOwnPadding(t *testing.T) {
+	left, right := []string{"$model"}, []string{"$tokens"}
+	layout := layoutOf(left, right)
+	const model = "example-model-123"
+	for _, tc := range []struct {
+		name       string
+		width      int
+		tokens     int
+		wantStatus string
+		wantAgent  string
+	}{
+		{"empty right", 22, 0, "  " + model + "   ", "  ○ " + model},
+		{"empty right one short for status", 21, 0, strings.Repeat(" ", 21), "  ○ " + model},
+		{"only right fits", 22, 1100, strings.Repeat(" ", 9) + "1.1k tokens  ", "  ○      1.1k tokens  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := statusInput{Status: app.Status{Model: model, ContextTokens: tc.tokens}}
+			agent := explorer("t1")
+			agent.Model, agent.ContextTokens = model, tc.tokens
+			m, _ := subagentRowsModel(t, tc.width, lineOf(left, right...), agent)
+			assert.Equal(t, tc.wantStatus, ansi.Strip(statusLine(in, layout, tc.width, m.th)))
+			assert.Equal(t, tc.wantAgent, ansi.Strip(m.agentRow(entry{AgentStatus: agent})))
+		})
+	}
+}
+
 func TestStatusLineShowsEffortToolsAndCost(t *testing.T) {
 	layout := layoutOf(nil, []string{"$effort", "$tools", "$cost"})
 	in := statusInput{Effort: "high", ToolCalls: 12, Cost: 0.424}

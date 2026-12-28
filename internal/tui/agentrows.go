@@ -9,7 +9,6 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/app"
@@ -290,15 +289,6 @@ func (m *model) cursorStyle(id string) (string, func(string) string) {
 	}
 }
 
-// row is a row's entries drawn under a layout, before they are fitted to a
-// width.
-type row struct {
-	head  string
-	left  []string
-	sep   string
-	right string
-}
-
 // row draws the entries of layout for the row id, indented two from the left
 // edge, with lookup giving each segment's text.
 func (m *model) row(id, glyph string, layout rowLayout, lookup func(string) (string, bool)) row {
@@ -313,39 +303,6 @@ func (m *model) row(id, glyph string, layout rowLayout, lookup func(string) (str
 		r.right = strings.Join(parts, r.sep) + "  "
 	}
 	return r
-}
-
-// leftOf is the head and the first n left entries.
-func (r row) leftOf(n int) string { return r.head + strings.Join(r.left[:n], r.sep) }
-
-// used is the columns the row takes with its first n left entries and, when it
-// has a right side, the gap before it.
-func (r row) used(n int) int {
-	w := lipgloss.Width(r.leftOf(n)) + lipgloss.Width(r.right)
-	if r.right != "" {
-		w++
-	}
-	return w
-}
-
-// count is how many left entries fit width, which is none when not even the
-// first does.
-func (r row) count(width int) int {
-	n := len(r.left)
-	for ; n > 0 && r.used(n) > width; n-- {
-	}
-	return n
-}
-
-// fit draws the row in width columns: left entries that do not fit are dropped
-// from their right end, then the row is truncated.
-func (r row) fit(width int) string {
-	left := r.leftOf(r.count(width))
-	gap := max(1, width-lipgloss.Width(left)-lipgloss.Width(r.right))
-	if r.right == "" {
-		gap = 0
-	}
-	return ansi.Truncate(left+strings.Repeat(" ", gap)+r.right, width, "")
 }
 
 // syncFocus drops the focus while a dialog is open or no rows show, and moves a
