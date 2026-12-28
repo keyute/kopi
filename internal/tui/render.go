@@ -581,9 +581,15 @@ func renderTask(t transcript.Task, expanded bool, width int, th theme) []line {
 	tail := elapsedText(" · ", t.Elapsed)
 	command, _, _ := strings.Cut(t.Command, "\n")
 	command = cut(oneLine(command), width-2-lipgloss.Width(head+tail))
-	result := bodyText(t.Result)
+	var output outputText
+	var reply string
+	if t.Agent == "" {
+		output = shellOutput(t.Result, true)
+	} else {
+		reply = bodyText(t.Result)
+	}
 	h := hit{}
-	if result != "" {
+	if output.text != "" || reply != "" {
 		h = hit{kind: hitOutput, id: t.Key()}
 	}
 	o := &outline{width: width}
@@ -598,11 +604,11 @@ func renderTask(t transcript.Task, expanded bool, width int, th theme) []line {
 	if len(parts) > 0 {
 		o.under("↳", strings.Join(parts, " · "), lineStyle, h)
 	}
-	if expanded && result != "" {
+	if expanded {
 		if t.Agent == "" {
-			o.body(shellOutput(t.Result, true).body(o.bodyWidth(), th))
+			o.body(output.body(o.bodyWidth(), th))
 		} else {
-			o.body(bodyLines(result, fg(th.muted), o.bodyWidth()))
+			o.body(bodyLines(reply, fg(th.muted), o.bodyWidth()))
 		}
 	}
 	return o.rows

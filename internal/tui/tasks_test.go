@@ -190,6 +190,32 @@ func TestTasksOutputKeepsForegroundOnlyForShellTasks(t *testing.T) {
 	})
 }
 
+func TestTasksDialogKeepsUpdatesThatTheTranscriptRedraws(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := tasksModel(t)
+		const output = "\x1b[31m10%\r\x1b[33m50%\r\x1b[32m100%\n"
+		c.outputs["t2"] = output
+		send(m, event.TaskEnded{ID: "t2", Command: "make build", Status: "completed", Result: output})
+		submitText(m, "/tasks")
+		press(m, down)
+		press(m, enter)
+
+		assert.Equal(t, []string{"  \x1b[31m10%\x1b[m\x1b[33m50%\x1b[m\x1b[32m100%\x1b[m"}, texts(tasksOf(m).d.body))
+		y := rowOf(t, m, "    10%50%100%")
+		assertCopied(t, m, dragRow(m, 0, m.width, y), "10%50%100%")
+
+		press(m, escape)
+		press(m, escape)
+		clickText(t, m, "• shell finished · make build")
+		assert.Equal(t, []string{"", "• shell finished · make build", "    100%"}, body(m))
+		rows := m.view().lines
+		assert.Equal(t, "    \x1b[32m100%\x1b[m", rows[len(rows)-1].text)
+		m.clip.(*fakeClipboard).written = nil
+		y = rowOf(t, m, "    100%")
+		assertCopied(t, m, dragRow(m, 0, m.width, y), "100%")
+	})
+}
+
 func TestTasksOpenAgentWithASessionShowsItsView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := tasksModel(t)

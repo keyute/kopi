@@ -50,11 +50,13 @@ func TestShellOutputKeepsOnlyValidatedForeground(t *testing.T) {
 	assert.Equal(t, []string{fg(th.muted).Render("before")}, texts(shellOutput("before\x1b[31", true).body(60, th)))
 }
 
-func TestShellOutputWithInterruptedCSIUsesPlainText(t *testing.T) {
+func TestShellOutputWithAmbiguousEscapesUsesPlainText(t *testing.T) {
 	th := mocha()
 	for _, tc := range []struct{ raw, want string }{
 		{"\x1b[31\x00mred", "red"},
 		{"\x1b[32mgreen\x9b\t31mred", "green    red"},
+		{"before\x1b(Xafter", "beforeafter"},
+		{"before\x1bP\x00qpayload\x1b\\after", "beforeafter"},
 	} {
 		for _, redraw := range []bool{false, true} {
 			rows := shellOutput(tc.raw, redraw).body(60, th)
@@ -62,6 +64,49 @@ func TestShellOutputWithInterruptedCSIUsesPlainText(t *testing.T) {
 			s := selection{anchor: point{0, 0}, head: point{0, len(tc.want)}}
 			assert.Equal(t, tc.want, s.text(rows))
 		}
+	}
+}
+
+func TestShellOutputMutesWholeNoticeLines(t *testing.T) {
+	th := mocha()
+	const width = 24
+	for _, notice := range []string{
+		"[sandbox refused network access to: blocked.test:443, other.test:80]",
+		"[… 123456789 bytes cut …]",
+		"[… 120000 bytes cut; full output: /tmp/full output.txt; use Read with offset=42 to continue …]",
+		"[… 120000 bytes cut; first 3000000 bytes of output: /tmp/partial.txt; use Read with offset=42 to continue …]",
+		"[Output saved to /tmp/full output.txt; use Read to read it.]",
+	} {
+		for _, redraw := range []bool{false, true} {
+			plain := "before\n" + notice + "\nafter"
+			rows := shellOutput("\x1b[31m"+plain, redraw).body(width, th)
+			require.Greater(t, len(rows), 3, "the notice wraps")
+			last := len(rows) - 1
+			assert.Equal(t, "\x1b[31mbefore\x1b[m", rows[0].text)
+			want := wrap(notice, width)
+			for i, text := range want {
+				want[i] = fg(th.muted).Render(text)
+			}
+			assert.Equal(t, want, texts(rows[1:last]))
+			assert.Equal(t, "\x1b[31mafter\x1b[m", rows[last].text)
+			s := selection{anchor: point{0, 0}, head: point{last, len("after")}}
+			assert.Equal(t, plain, s.text(rows))
+		}
+	}
+}
+
+func TestShellOutputKeepsColourForIncompleteOrEmbeddedNotices(t *testing.T) {
+	th := mocha()
+	for _, text := range []string{
+		"[sandbox refused network access to: blocked.test:443",
+		"prefix [… 123 bytes cut …]",
+		"[… 123 bytes cut …] suffix",
+		"[… many bytes cut …]",
+		"[… 123 bytes cut; full output: /tmp/out.txt …]",
+		"[Output saved to /tmp/out.txt]",
+	} {
+		rows := shellOutput("\x1b[31m"+text, true).body(80, th)
+		assert.Equal(t, []string{"\x1b[31m" + text + "\x1b[m"}, texts(rows))
 	}
 }
 

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,11 +39,22 @@ func shellOutput(input string, redraw bool) outputText {
 		case c == ansi.ESC || c >= 0x80 && c <= 0x9f:
 			seq, _, n, _ := ansi.DecodeSequence(raw, ansi.NormalState, nil)
 			raw = raw[n:]
-			if ansi.HasCsiPrefix(seq) {
-				start := 1
-				if c == ansi.ESC {
-					start = 2
+			start := 1
+			if c == ansi.ESC {
+				start = 2
+				// DecodeSequence can take a final after ESC intermediates as
+				// a new sequence introducer, unlike Strip.
+				if len(seq) >= start && seq[1] >= ' ' && seq[1] <= '/' {
+					return plainShellOutput(input, redraw)
 				}
+			}
+			switch {
+			case ansi.HasDcsPrefix(seq):
+				// Strip can continue past a control in the DCS header.
+				if len(raw) > 0 && strings.IndexFunc(seq[start:], func(r rune) bool { return r >= '@' && r <= '~' }) < 0 {
+					return plainShellOutput(input, redraw)
+				}
+			case ansi.HasCsiPrefix(seq):
 				params := seq[start:]
 				// DecodeSequence can stop at a control that Strip handles
 				// inside the CSI. Let Strip determine what text survives.
@@ -256,8 +268,17 @@ func (o outputText) tailRows(n, width int, th theme) []line {
 	return rows
 }
 
+// Notices from tool/shell.go and app/tasks.go stay muted even if the command
+// left a foreground active. Match before wrapping and only mute this line.
+var shellNotice = regexp.MustCompile(`^(?:\[sandbox refused network access to: .+\]` +
+	`|\[… [0-9]+ bytes cut(?:; (?:full output|first [0-9]+ bytes of output): .+; use Read with offset=[0-9]+ to continue)? …\]` +
+	`|\[Output saved to .+; use Read to read it\.\])$`)
+
 func (o outputText) wrapLine(start, end, width, limit int, th theme) []line {
 	text := o.text[start:end]
+	if len(o.colors) > 0 && strings.HasPrefix(text, "[") && shellNotice.MatchString(text) {
+		o.colors = nil
+	}
 	wrapped := wrapLine(text, width)
 	first := 0
 	if limit >= 0 {

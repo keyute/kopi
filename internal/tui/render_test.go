@@ -870,13 +870,29 @@ func TestShellCommandAndTaskColourOnlyTheirOutput(t *testing.T) {
 	}
 	for _, agent := range []string{"", "explore", "workflow"} {
 		task := transcript.Task{Agent: agent, Command: "make", Status: "completed", Result: output}
-		assert.NotContains(t, strings.Join(texts(renderTask(task, false, 60, th)), "\n"), output)
+		closed := renderTask(task, false, 60, th)
+		require.Len(t, closed, 1)
+		assert.Equal(t, hit{kind: hitOutput, id: task.Key()}, closed[0].hit)
+		assert.NotContains(t, closed[0].text, output)
 		rows := renderTask(task, true, 60, th)
+		require.Len(t, rows, 2)
+		assert.Equal(t, closed[0], rows[0])
 		want := bodyLines("result", fg(th.muted), 56)[0].text
 		if agent == "" {
 			want = output + ansi.ResetStyle
 		}
 		assert.Equal(t, "    "+want, rows[len(rows)-1].text)
+	}
+}
+
+func TestShellTaskWithEmptyOutputDoesNotOpen(t *testing.T) {
+	th := mocha()
+	for _, result := range []string{"", "\x1b[32m \t\r\n\x1b[m\n"} {
+		task := transcript.Task{Command: "make", Status: "completed", Result: result}
+		closed := renderTask(task, false, 60, th)
+		require.Len(t, closed, 1)
+		assert.Equal(t, hit{}, closed[0].hit)
+		assert.Equal(t, closed, renderTask(task, true, 60, th))
 	}
 }
 
