@@ -410,6 +410,9 @@ func callBody(c transcript.Call, expanded bool, now time.Time, width int, th the
 		if text, _ := callLine(c, "", now); text == "" {
 			return nil
 		}
+		if c.Bash {
+			return shellOutput(c.Live, true).tailRows(liveRows, width, th)
+		}
 		return tailRows(bodyText(c.Live), liveRows, width, th)
 	case transcript.OK:
 		if expanded {
@@ -421,44 +424,28 @@ func callBody(c transcript.Call, expanded bool, now time.Time, width int, th the
 	if expanded {
 		out = commandLines(c, width, th)
 	}
-	text := bodyText(c.Body)
 	switch {
 	case c.State == transcript.Denied:
 		return out
-	case expanded || c.State == transcript.Rejected:
-		return append(out, bodyLines(text, fg(th.muted), width)...)
+	case c.State == transcript.Rejected:
+		return append(out, bodyLines(bodyText(c.Body), fg(th.muted), width)...)
+	case expanded:
+		return append(out, outputBody(c.Body, c.Bash, width, th)...)
+	case c.Bash:
+		return shellOutput(c.Body, true).tailRows(liveRows, width, th)
 	}
-	return tailRows(text, liveRows, width, th)
+	return tailRows(bodyText(c.Body), liveRows, width, th)
 }
 
-// tailRows is the last n rows of text, each line of it wrapped, under a count
-// of the lines before them that show no row. Nothing is counted when every line
-// shows at least a row of its own.
 func tailRows(text string, n, width int, th theme) []line {
-	if text == "" {
-		return nil
+	return outputText{text: clean(text)}.tailRows(n, width, th)
+}
+
+func outputBody(text string, shell bool, width int, th theme) []line {
+	if shell {
+		return shellOutput(text, true).body(width, th)
 	}
-	lines := strings.Split(text, "\n")
-	var rows []line
-	shown := 0
-	for i := len(lines) - 1; i >= 0 && len(rows) < n; i-- {
-		rows = append(wrapLines(lines[i], width), rows...)
-		shown++
-	}
-	rows = rows[max(0, len(rows)-n):]
-	if len(rows) > 0 {
-		// The cut may leave the rest of a line, which is now the first.
-		rows[0].spans[0].join = joinLine
-	}
-	var out []line
-	if omitted := len(lines) - shown; omitted > 0 {
-		out = bodyLines(fmt.Sprintf("… %d earlier lines", omitted), fg(th.dim), width)
-	}
-	for _, r := range rows {
-		r.text = fg(th.muted).Render(r.text)
-		out = append(out, r)
-	}
-	return out
+	return bodyLines(bodyText(text), fg(th.muted), width)
 }
 
 // renderRetry is the row of a provider retry; its seconds count down, rounded
@@ -512,7 +499,7 @@ func underLines(marker, text string, style lipgloss.Style, width int) []line {
 func opened(c transcript.Call, width int, th theme) []line {
 	out := commandLines(c, width, th)
 	if len(c.Preview) == 0 {
-		return append(out, bodyLines(bodyText(c.Body), fg(th.muted), width)...)
+		return append(out, outputBody(c.Body, c.Bash, width, th)...)
 	}
 	return append(out, previewLines(c.Preview, width, th)...)
 }
@@ -594,9 +581,15 @@ func renderTask(t transcript.Task, expanded bool, width int, th theme) []line {
 	tail := elapsedText(" · ", t.Elapsed)
 	command, _, _ := strings.Cut(t.Command, "\n")
 	command = cut(oneLine(command), width-2-lipgloss.Width(head+tail))
-	result := bodyText(t.Result)
+	var output outputText
+	var reply string
+	if t.Agent == "" {
+		output = shellOutput(t.Result, true)
+	} else {
+		reply = bodyText(t.Result)
+	}
 	h := hit{}
-	if result != "" {
+	if output.text != "" || reply != "" {
 		h = hit{kind: hitOutput, id: t.Key()}
 	}
 	o := &outline{width: width}
@@ -612,7 +605,11 @@ func renderTask(t transcript.Task, expanded bool, width int, th theme) []line {
 		o.under("↳", strings.Join(parts, " · "), lineStyle, h)
 	}
 	if expanded {
-		o.body(bodyLines(result, fg(th.muted), o.bodyWidth()))
+		if t.Agent == "" {
+			o.body(output.body(o.bodyWidth(), th))
+		} else {
+			o.body(bodyLines(reply, fg(th.muted), o.bodyWidth()))
+		}
 	}
 	return o.rows
 }
@@ -644,9 +641,9 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 	out := &outline{width: width}
 	out.rows = append(shadedLines("! ", ps, c.Command, nil, width, th), line{})
 
-	output := bodyText(c.Output)
+	output := shellOutput(c.Output, true)
 	h := hit{}
-	if output != "" {
+	if output.text != "" {
 		h = o.Hit
 	}
 	text, style, exit := commandHint(c, o, th)
@@ -657,13 +654,10 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 		out.rows[first].text = lipgloss.StyleRanges(out.rows[first].text, lipgloss.NewRange(out.col, out.col+lipgloss.Width(c.Exit), *exit))
 	}
 
-	if output == "" {
-		return out.rows
-	}
 	if o.Expanded {
-		out.body(bodyLines(output, fg(th.muted), out.bodyWidth()))
+		out.body(output.body(out.bodyWidth(), th))
 	} else {
-		out.body(tailRows(output, o.Lines, out.bodyWidth(), th))
+		out.body(output.tailRows(o.Lines, out.bodyWidth(), th))
 	}
 	return out.rows
 }
@@ -794,17 +788,22 @@ func wrap(text string, width int) []string { return texts(wrapLines(text, width)
 
 // wrapLines is wrap with the cells of each row recorded.
 func wrapLines(text string, width int) []line {
-	w := max(1, width)
 	var out []line
-	for _, l := range strings.Split(clean(text), "\n") {
-		rows := strings.Split(ansi.Hardwrap(lipgloss.Wrap(l, w, ""), w, true), "\n")
-		// Hardwrap leaves an empty row beside a cell wider than the width.
-		if strings.TrimSpace(l) != "" {
-			rows = slices.DeleteFunc(rows, func(r string) bool { return r == "" })
-		}
-		out = append(out, spanned(l, rows)...)
+	for l := range strings.SplitSeq(clean(text), "\n") {
+		out = append(out, spanned(l, wrapLine(l, width))...)
 	}
 	return out
+}
+
+// wrapLine wraps one clean physical line.
+func wrapLine(text string, width int) []string {
+	w := max(1, width)
+	rows := strings.Split(ansi.Hardwrap(lipgloss.Wrap(text, w, ""), w, true), "\n")
+	// Hardwrap leaves an empty row beside a cell wider than the width.
+	if strings.TrimSpace(text) != "" {
+		rows = slices.DeleteFunc(rows, func(r string) bool { return r == "" })
+	}
+	return rows
 }
 
 func cut(s string, width int) string { return ansi.Truncate(s, max(1, width), "…") }

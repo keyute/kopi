@@ -147,6 +147,8 @@ A call that did not succeed says why on its `↳` line: `rejected` (you answered
 
 A running `Bash` call shows its newest output rows and `ctrl+b to background`. A command outside the [sandbox](sandbox.md#outside-the-sandbox) is marked in its row, `Ran (unsandboxed) npm i`.
 
+Output from `Bash`, `!` and shell tasks (including in `/tasks`) is muted unless the command emits an ANSI foreground colour. Backgrounds and other terminal styling are ignored. For example, `!printf '\033[32mgreen\033[0m then muted\n'` shows `green` in your terminal's ANSI green and `then muted` in Kopi's muted colour. Kopi does not force commands to emit colour.
+
 When a turn shows its duration, it also shows the local finish time, as in `Worked for 41s · 14:32`. The finish time is not saved in session history.
 
 A `sequenceDiagram` or `erDiagram` in a closed `mermaid` fence renders if it fits. Other diagram types, including flowcharts, show as code. Footnotes are not supported.

@@ -21,7 +21,7 @@ These are the rules for adding something.
 - Only `outline` places a line, `step` columns past the text it sits under. A tool's `Display` gives text flush left.
 - Only `callLine` and `callBody` decide what a call shows in each state, alone or in a group.
 - Arguments are drawn for a person (`tool.ArgsPreview`), never as JSON. None is left out because the title seems to show it.
-- A colour is a neutral or a signal: `text` for what a row is, `muted` for content on request or running, `dim` for detail; green success, yellow a person or rule saying no, red a failure that ran. No accent on a row.
+- A colour is a neutral or a signal: `text` for what a row is, `muted` for content on request or running, `dim` for detail; green success, yellow a person or rule saying no, red a failure that ran. No accent on a row. Only shell output (`Bash`, `!` and command tasks) can override `muted` with a validated, re-emitted ANSI foreground; each row resets it.
 - State never rests on the step between two neutrals. A running operation carries a spinner in its marker cell, in the marker's own colour. Group summaries never spin. Every spinner draws the frame of the model's animation timestamp, including on non-tick redraws; the bubbles spinner only ticks.
 - The function that places text records its span. Selection and copy read spans, never what a cell holds.
 

@@ -34,6 +34,7 @@ type Call struct {
 	Action                   tool.Action
 	State                    State
 	Preview                  []tool.PreviewLine
+	Bash                     bool
 	// Unsandboxed is a call that opted out of the OS sandbox.
 	Unsandboxed bool
 	// Loaded are the instruction files the call delivered to the model, as the

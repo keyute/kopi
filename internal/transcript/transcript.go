@@ -86,6 +86,7 @@ func (t *Transcript) Apply(ev event.Event) {
 			Action:         ev.Action,
 			State:          Running,
 			Preview:        ev.Preview,
+			Bash:           ev.Name == "Bash",
 			Unsandboxed:    ev.Unsandboxed,
 			Backgroundable: ev.Backgroundable,
 			solo:           ev.Solo,
