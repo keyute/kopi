@@ -279,6 +279,13 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 		all, areas, starts = d.expand(s, 0, th)
 	}
 	rest := maxRows - fixed - len(all)
+	if rest == 0 && gap > 0 && hinted && len(d.body) > 0 {
+		ordinary := slices.DeleteFunc(slices.Clone(d.hints), isEmpty)
+		if len(hintRows("", ordinary, d.notice, s.rowWidth, th)) > 1 {
+			// Give the last body row priority over the gap when the footer already wraps.
+			gap, rest = 0, 1
+		}
+	}
 	var body []line
 	cut, windowed := false, false
 	if len(d.body) > 0 {

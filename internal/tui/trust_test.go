@@ -512,7 +512,7 @@ func TestTrustPagingReachesTheLastServerAndReturns(t *testing.T) {
 
 func TestTrustPagingShowsContentAtShortNarrowSizes(t *testing.T) {
 	req := app.TrustRequest{Folder: "/w/proj", Servers: []string{"docs: docs-mcp"}, Saved: true}
-	for _, height := range []int{15, 16} {
+	for _, height := range []int{14, 15, 16} {
 		t.Run(fmt.Sprintf("28x%d", height), func(t *testing.T) {
 			m := newTrustTestModel(req)
 			m.Update(tea.WindowSizeMsg{Width: 28, Height: height})
