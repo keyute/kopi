@@ -244,8 +244,10 @@ func TestBtwResizeKeepsContentWhenTheSeparatorWouldBeAlone(t *testing.T) {
 	require.Equal(t, 2, btwOf(m).d.scroll.off)
 	require.Contains(t, dialogRows(t, m), "  first answer")
 
-	m.Update(tea.WindowSizeMsg{Width: 60, Height: 9})
-	assert.Contains(t, dialogRows(t, m), "  first answer")
+	for _, height := range []int{9, 8} {
+		m.Update(tea.WindowSizeMsg{Width: 60, Height: height})
+		assert.Contains(t, dialogRows(t, m), "  first answer", "height %d", height)
+	}
 }
 
 func TestBtwCachesItsRowsByWidthAndTheme(t *testing.T) {

@@ -303,8 +303,14 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 	if under {
 		paneRoom -= len(all)
 	}
+	paneRoom = min(limit, paneRoom)
+	frame := 0
+	if paneMin > 0 && paneRoom > 0 {
+		frame = paneBorders + min(paneRoom, len(d.pane.lines))
+	}
 
-	rows := append([]line{s.rule}, s.head...)
+	rows := make([]line, 0, fixed+len(body)+len(all)+d.pane.extraRows(len(all), frame))
+	rows = append(append(rows, s.rule), s.head...)
 	if headGap == 1 {
 		rows = append(rows, blank())
 	}
@@ -317,7 +323,7 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 	if len(body) == 0 && (paneMin == 0 || paneRoom < 1) {
 		d.scroll = scroller{}
 	}
-	rows = d.withPane(s, rows, all, min(limit, paneRoom), paneGap == 1, th)
+	rows = d.withPane(s, rows, all, paneRoom, paneGap == 1, th)
 	if footGap == 1 {
 		rows = append(rows, blank())
 	}
@@ -349,16 +355,28 @@ func (d *dialog) bodyRows(s *shape, room int, th theme) []line {
 	if len(d.body) == 0 || room < 1 {
 		return nil
 	}
-	body := d.body
-	if room <= 2 && len(body) > room && body[0].spacer && !body[1].spacer {
+	var omitted int
+	if room <= 2 && len(d.body) > room && d.body[0].spacer && !d.body[1].spacer {
 		// A leading spacer shares the viewport unless it would be its only content.
-		body = body[1:]
+		omitted = 1
 	}
-	// The view follows the end until it is scrolled off it.
-	if d.tail && d.scroll.atEnd() {
-		d.scroll.off = len(body)
+	body := d.body[omitted:]
+	scroll := &d.scroll
+	follow := d.tail && scroll.atEnd()
+	if delta := scroll.omitted - omitted; delta != 0 {
+		// Keep the top pinned and translate scrolled offsets into this window's rows.
+		if scroll.off > 0 {
+			scroll.off += delta
+		}
+		if scroll.last > 0 {
+			scroll.last += delta
+		}
+		scroll.omitted = omitted
 	}
-	return shift(d.scroll.window(body, room, s.contentWidth, th), dialogInset)
+	if follow {
+		scroll.off = len(body)
+	}
+	return shift(scroll.window(body, room, s.contentWidth, th), dialogInset)
 }
 
 // withPane appends options and any preview, sharing rows in the beside layout.
@@ -803,6 +821,7 @@ type scroller struct {
 	// gave a cut body and below the rows it left out under it; last is the
 	// offset the last window left.
 	off, visible, below, last int
+	omitted                   int // leading spacer rows not in the last body window
 }
 
 // cut reports whether the last window left rows out.

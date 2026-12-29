@@ -504,6 +504,11 @@ func TestUsageCutsTheModelNameAndKeepsTheNumbers(t *testing.T) {
 			"  o…  310.0k  $0.41",
 			"  T…    1.5m  $4.31",
 		}},
+		{22, []string{
+			"  o…     1.2m  $3.90",
+			"  o…   310.0k  $0.41",
+			"  T…     1.5m  $4.31",
+		}},
 		{40, []string{
 			"  openai-codex/gpt-5…     1.2m   $3.90",
 			"  openai-codex/gpt-5…   310.0k   $0.41",

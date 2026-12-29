@@ -82,6 +82,19 @@ func TestDirRows(t *testing.T) {
 	}, options...), dirRows(bare))
 }
 
+func TestDirWrapsThePathInsideBothMargins(t *testing.T) {
+	const width, content = 50, 46
+	m, _ := newTestModel(t, width, 60)
+	req := dirReq
+	req.Dir = "/" + strings.Repeat("x", content-1) + "y"
+
+	send(m, req)
+
+	rows := dialogRows(t, m)
+	require.GreaterOrEqual(t, len(rows), 4)
+	assert.Equal(t, []string{"  " + req.Dir[:content], "  y"}, rows[2:4])
+}
+
 func TestDirServerRowIsOneTextSpan(t *testing.T) {
 	km := newKeyMap(config.DefaultKeys())
 	for _, tc := range []struct {
