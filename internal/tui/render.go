@@ -23,6 +23,8 @@ import (
 type line struct {
 	text string
 	hit  hit
+	// itemStart separates transcript items, including the members of a group.
+	itemStart bool
 	// spans are the cells that hold text, left to right; every other cell is
 	// decoration, which is never selected or copied. A row with none is
 	// decoration.
@@ -398,11 +400,13 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, timing renderTime,
 		t := callTone(c)
 		_, style := t.styles(th)
 		prefix := strings.Repeat(" ", step) + t.marker("↳", timing.frame) + " "
+		first := len(o.rows)
 		if hint == "" {
 			o.title(prefix, style, c.Title, text, h)
 		} else {
 			o.styled(prefix, style, h, styledText{c.Title, text}, styledText{" · ", dim}, styledText{hint, style})
 		}
+		o.rows[first].itemStart = true
 		o.body(body(c, f.expanded[i], timing.now, o.bodyWidth(), th))
 	}
 	return o.rows
@@ -646,6 +650,8 @@ func commandRows(c event.UserCommand, o commandOptions, width int, th theme) []l
 	ps := commandShade(th).Foreground(th.error)
 	out := &outline{width: width}
 	out.rows = append(shadedLines("! ", ps, c.Command, nil, width, th), line{})
+	// The title starts below the top padding of the shaded box.
+	out.rows[1].itemStart = true
 
 	output := shellOutput(c.Output, true)
 	h := hit{}

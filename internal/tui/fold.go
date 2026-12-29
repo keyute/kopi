@@ -70,6 +70,17 @@ func (f *folds) settle(blocks []transcript.Block) {
 	}
 }
 
+// opened reports the manual fold state of what h names.
+func (f *folds) opened(h hit) bool {
+	switch h.kind {
+	case hitHandle:
+		return f.open[h.id]
+	case hitOutput:
+		return f.expanded[h.id]
+	}
+	return false
+}
+
 // click toggles what h names.
 func (f *folds) click(h hit) {
 	switch h.kind {

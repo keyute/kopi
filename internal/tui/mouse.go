@@ -2,6 +2,7 @@ package tui
 
 import (
 	"log/slog"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -290,7 +291,7 @@ func (m *model) release() tea.Cmd {
 	d := m.ptr.drag
 	if d.region == regionTranscript && d.count == 1 && !d.moved && d.at.Y < m.transcriptHeight() && d.hit.kind != hitNone && !m.view().folds.all {
 		v := m.view()
-		m.holdTop(func() { v.folds.click(d.hit) })
+		m.foldAt(m.clickTop(d), func() { v.folds.click(d.hit) })
 		return nil
 	}
 	m.ptr.drag = drag{}
@@ -323,6 +324,23 @@ func (m *model) release() tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// clickTop is how far the viewport may move when opening the final item.
+// Use the held lines to find its title, and don't reveal an already clipped title.
+func (m *model) clickTop(d drag) int {
+	v := m.view()
+	if !v.follow || v.folds.opened(d.hit) {
+		return d.top
+	}
+	at := d.press.line
+	if slices.ContainsFunc(v.lines[at+1:], func(l line) bool { return l.itemStart }) {
+		return d.top
+	}
+	for at > d.top && !v.lines[at].itemStart {
+		at--
+	}
+	return at
 }
 
 // copy puts text on the clipboard both through the terminal (OSC 52, which

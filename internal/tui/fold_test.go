@@ -270,6 +270,107 @@ func TestClickWhileFollowingKeepsClickedLineOnItsRow(t *testing.T) {
 	})
 }
 
+func TestClickFinalGroupShowsMembersAndKeepsFollowing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), okOut("a", "3 lines", "a1\na2\n"), start("b"), ok("b", "1 line"), event.TurnEnd{})
+
+		clickText(t, m, "▸ Read 2 files")
+
+		assert.Equal(t, []string{"▾ Read 2 files", "  ↳ a.go · 3 lines", "  ↳ b.go · 1 line"}, screen(m)[m.transcriptHeight()-3:m.transcriptHeight()])
+		assert.True(t, m.view().follow)
+		send(m, event.Notice{Text: "later"})
+		assert.Equal(t, "κ later", screen(m)[m.transcriptHeight()-1])
+	})
+}
+
+func TestClickFinalGroupMemberRevealsItsOutput(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), okOut("a", "1 line", "a1"), start("b"), okOut("b", "1 line", "b1"), event.TurnEnd{})
+		clickText(t, m, "▸ Read 2 files")
+		require.True(t, m.view().follow)
+
+		row := rowOf(t, m, "  ↳ a.go · 1 line")
+		clickRow(m, row)
+		assert.Equal(t, "  ↳ a.go · 1 line", screen(m)[row])
+		assert.False(t, m.view().follow)
+		clickRow(m, row)
+		require.True(t, m.view().follow)
+
+		clickText(t, m, "  ↳ b.go · 1 line")
+
+		assert.Equal(t, "      b1", screen(m)[m.transcriptHeight()-1])
+		assert.True(t, m.view().follow)
+	})
+}
+
+func TestClickFinalRowStopsAtItsWrappedTitle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 32, 20)
+		notices(m, 10)
+		call := start("a")
+		call.Title = "Read a long title that wraps past the first line"
+		send(m, call, okOut("a", "30 lines", linesOf(30)))
+		title := screen(m)[rowWith(t, m, "• Read a long title")]
+		top := m.top()
+
+		press(m, ctrlO)
+		assert.Equal(t, top, m.top(), "expand-all does not scroll to the final row")
+		press(m, ctrlO)
+		require.True(t, m.view().follow)
+
+		clickText(t, m, "  ↳ 30 lines")
+
+		assert.Equal(t, title, screen(m)[0])
+		assert.Contains(t, screen(m), "      line 0")
+		assert.NotContains(t, screen(m), "      line 29")
+		assert.False(t, m.view().follow)
+		send(m, event.Notice{Text: "later"})
+		assert.Equal(t, title, screen(m)[0])
+		assert.NotContains(t, screen(m), "κ later")
+	})
+}
+
+func TestClickFinalCommandHintAboveItsPreview(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		height       int
+		scrolledBack bool
+		titleClipped bool
+	}{
+		{name: "following", height: 24},
+		{name: "scrolled back", height: 24, scrolledBack: true},
+		{name: "title already clipped", height: 18, titleClipped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m, _ := newTestModel(t, 40, tc.height)
+				notices(m, 10)
+				send(m, event.UserCommand{Command: "seq", State: event.CommandExited, Exit: "exit 0", Output: linesOf(30)})
+				require.Contains(t, screen(m), "      … 20 earlier lines")
+				if tc.scrolledBack {
+					m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+				}
+				top := m.top()
+				require.Equal(t, !tc.titleClipped, slices.Contains(screen(m), "! seq"))
+
+				clickText(t, m, "  ↳ exit 0")
+
+				assert.Contains(t, screen(m), "      line 0")
+				assert.False(t, m.view().follow)
+				if tc.scrolledBack || tc.titleClipped {
+					assert.Equal(t, top, m.top())
+				} else {
+					assert.Equal(t, "! seq", screen(m)[0])
+				}
+			})
+		})
+	}
+}
+
 func TestClicksOutsideTheTranscriptAreInert(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := newTestModel(t, 40, 30)

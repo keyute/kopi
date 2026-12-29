@@ -801,17 +801,22 @@ func (m *model) turnEnded(v *view, id string, ev event.TurnEnd) *view {
 	return v
 }
 
-// holdTop applies a fold change without moving the first visible line, so
-// what was clicked stays on its row; following stops unless the view is
-// still at the bottom.
+// holdTop applies a fold change without moving the first visible line unless
+// the transcript shrinks past it.
 func (m *model) holdTop(change func()) {
+	m.foldAt(m.top(), change)
+}
+
+// foldAt applies a fold change and moves the top toward the new bottom no
+// further than top. Following stops unless the view reaches the bottom.
+func (m *model) foldAt(top int, change func()) {
 	v := m.view()
-	top := m.top()
 	m.ptr.clearSelection()
 	change()
 	m.relayout()
-	v.offset = min(top, m.maxOffset())
-	v.follow = v.offset == m.maxOffset()
+	bottom := m.maxOffset()
+	v.offset = min(top, bottom)
+	v.follow = v.offset == bottom
 }
 
 // relayout rebuilds the transcript's lines: the header, then each block
@@ -845,7 +850,9 @@ func (m *model) relayout() {
 			continue
 		}
 		v.lines = append(v.lines, blank())
+		first := len(v.lines)
 		v.lines = append(v.lines, ls...)
+		v.lines[first].itemStart = true
 	}
 	if m.ptr.selIn != regionTranscript {
 		return
