@@ -2,6 +2,7 @@ package tui
 
 import (
 	"log/slog"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -289,8 +290,11 @@ func (m *model) autoScroll() tea.Cmd {
 func (m *model) release() tea.Cmd {
 	d := m.ptr.drag
 	if d.region == regionTranscript && d.count == 1 && !d.moved && d.at.Y < m.transcriptHeight() && d.hit.kind != hitNone && !m.view().folds.all {
-		v := m.view()
-		m.holdTop(func() { v.folds.click(d.hit) })
+		var reveal hit
+		if m.view().folds.click(d.hit) && m.canReveal(d) {
+			reveal = d.hit
+		}
+		m.foldAt(d.top, reveal)
 		return nil
 	}
 	m.ptr.drag = drag{}
@@ -323,6 +327,16 @@ func (m *model) release() tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// canReveal checks the held view: only the final item with a visible title
+// can move the top, and only while following.
+func (m *model) canReveal(d drag) bool {
+	v := m.view()
+	startsItem := func(l line) bool { return l.itemStart }
+	return v.follow &&
+		!slices.ContainsFunc(v.lines[d.press.line+1:], startsItem) &&
+		slices.ContainsFunc(v.lines[d.top:d.press.line+1], startsItem)
 }
 
 // copy puts text on the clipboard both through the terminal (OSC 52, which

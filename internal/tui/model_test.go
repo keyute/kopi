@@ -400,7 +400,7 @@ func TestRowStates(t *testing.T) {
 		{
 			"failed",
 			[]event.Event{start("a"), event.ToolEnd{CallID: "a", IsError: true, Summary: "failed", Output: "boom\nbang\n", Body: "boom\nbang\n"}},
-			[]string{"", "• a.go", "  ↳ failed", "      boom", "      bang"},
+			[]string{"", "• a.go", "  ↳ failed"},
 		},
 		{
 			"unfinished",
@@ -753,7 +753,7 @@ func TestSessionChangedRestoresHistory(t *testing.T) {
 		start("a"), okOut("a", "3 lines", "a1"), start("b"), ok("b", "1 line"),
 		event.TextDelta{Text: "reply"},
 		start("c"),
-		event.ToolEnd{CallID: "c", IsError: true, Output: "nope", Body: "nope"},
+		event.ToolEnd{CallID: "c", IsError: true, Summary: "failed", Body: "nope"},
 		event.TurnEnd{Elapsed: 5 * time.Second},
 	}})
 	send(m, start("d"), ok("d", "2 lines"), start("e"), ok("e", "4 lines"))
@@ -762,7 +762,7 @@ func TestSessionChangedRestoresHistory(t *testing.T) {
 		"", "", "❯ earlier", "",
 		"", "▸ Read 2 files",
 		"", "reply",
-		"", "• c.go", "    nope",
+		"", "• c.go", "  ↳ failed",
 		"", "κ Worked for 5s",
 		"", "• Read 2 files", "  ↳ d.go · 2 lines", "  ↳ e.go · 4 lines",
 	}, body(m))
@@ -2294,13 +2294,25 @@ func TestScreenProperties(t *testing.T) {
 				send(m, event.TurnStart{Prompt: "p"}, start("a"), okOut("a", "1 line", "x"), goTest("b"), event.ToolBegan{CallID: "b", At: time.Now().Add(-time.Minute)})
 			})
 		}},
+		{"mixed tool group with folded and open summaries", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) {
+				send(m, start("a"), ok("a", "1 line"), start("b"), event.ToolEnd{CallID: "b", IsError: true, Summary: "failed"},
+					start("c"), event.ToolEnd{CallID: "c", Kind: event.EndRejected, Summary: "rejected", Body: long}, event.TextDelta{Text: "Done."},
+					start("d"), ok("d", "1 line"), start("e"), event.ToolEnd{CallID: "e", Kind: event.EndInterrupted, Body: long}, event.TextDelta{Text: "Stopped."})
+				row := rowOf(t, m, "▸ Read 1 file, 1 interrupted")
+				pressAt(m, 4, row)
+				releaseAt(m, 4, row)
+			})
+		}},
 		{"opened calls with a preview and a plan", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {
 				send(m, event.TurnStart{Prompt: "p"},
 					event.ToolStart{CallID: "e", Name: "Edit", Title: "Edit " + long, Preview: []tool.PreviewLine{{Kind: tool.Removed, Text: long}, {Kind: tool.Added, Text: long}}},
 					event.ToolEnd{CallID: "e", Name: "Edit", Summary: "+1 -1"},
 					goTest("b"), event.ToolEnd{CallID: "b", Name: "Bash", Summary: "exit 1", Body: strings.Repeat("l\n", 20) + long, IsError: true},
-					event.PlanRequested{Token: 1, Path: "/tmp/p.md", Plan: "# Plan\n\n" + strings.Repeat("- step "+long+"\n", 5)})
+					event.ToolStart{CallID: "p", Name: "ExitPlanMode", Title: "Plan approval", Solo: true},
+					event.PlanRequested{Token: 1, Path: "/tmp/p.md", Plan: "# Plan\n\n" + strings.Repeat("- step "+long+"\n", 5)}, event.PlanEnded{Token: 1},
+					event.ToolEnd{CallID: "p", Name: "ExitPlanMode", Kind: event.EndRejected, Summary: "revision requested", Body: long})
 				m.view().folds.all = true
 				m.relayout()
 			})

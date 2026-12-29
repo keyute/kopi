@@ -134,7 +134,9 @@ An approval, question or plan request that arrives while you have a draft waits:
 
 ## Transcript
 
-Each tool call is a row that says what it does, `Run go test ./...`, and once it succeeds what it did, `Ran go test ./...`; a call that failed, was refused or did nothing keeps the first form. A `↳` line under it adds what the row does not say, if anything. Several calls fold into a group (`Read 3 files, ran 2 commands`; a long title ends in `and N other calls`); click it or press Ctrl+O to list them. A row opens, by click or Ctrl+O, to the result as the model received it; `Edit` and `Write` rows open to the removed and added lines.
+Consecutive ordinary tool calls, including those waiting for approval, group as soon as the second starts, in start order regardless of outcome. [`AskUserQuestion`](tools.md#askuserquestion), [`ExitPlanMode`](tools.md#exitplanmode) and task completions stay on their own. A group shows its members while any call is running. Failures stay in place, and the count stays red when the group folds: `Read 3 files, ran 2 commands, 1 failed`. A long group title can shorten the list with `and N other calls`.
+
+Each tool row says what the call does, `Run go test ./...`, and once it succeeds what it did, `Ran go test ./...`; a call that failed, was refused or did nothing keeps the first form. Once the call ends, only the title and any `↳` hint show by default. Open the row (see [Keys](#keys) and [Mouse](#mouse)) for more output, even on a failed call. `Edit` and `Write` rows open to the removed and added lines.
 
 ```text
 • Ran go test ./...
@@ -173,7 +175,7 @@ An input that starts with `!` runs the rest as a shell command of yours; a leadi
 
 ## Mouse
 
-Click a folded group, or a row that opens, on its title or `↳` line to open or close it. Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line. A copy leaves out Kopi's frame (bullets, quote bars, table rules) and does not restore markdown marks; [`/copy`](#copy) gives a reply's source. The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
+Click a folded group, or a row that opens, on its title or `↳` line to open or close it. At the bottom of the transcript, opening the last item reveals as much as fits without scrolling its title off the top. If the expansion doesn't fit, scroll to the bottom to resume following new output. Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line. A copy leaves out Kopi's frame (bullets, quote bars, table rules) and does not restore markdown marks; [`/copy`](#copy) gives a reply's source. The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
 
 ## Paste and images
 

@@ -81,6 +81,34 @@ func TestClickOnMemberTogglesItsOutputOnly(t *testing.T) {
 	})
 }
 
+func TestMixedGroupDetailsOpenByClickAndCtrlO(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 30)
+		send(m, start("a"), start("b"))
+		assert.Equal(t, []string{"", "• 2 running", "  ↳ a.go", "  ↳ b.go"}, body(m))
+		send(m, event.ToolEnd{CallID: "b", IsError: true, Summary: "failed", Body: "failure output"},
+			event.ToolEnd{CallID: "a", Kind: event.EndRejected, Summary: "rejected", Body: "use another file"},
+			start("c"), event.ToolEnd{CallID: "c", Kind: event.EndInterrupted, Body: "partial output"})
+		const summary = "1 rejected, 1 failed, 1 interrupted"
+		members := []string{"  ↳ a.go · rejected", "  ↳ b.go · failed", "  ↳ c.go · interrupted"}
+		assert.Equal(t, append([]string{"", "• " + summary}, members...), body(m))
+
+		send(m, event.TextDelta{Text: "Done."})
+		require.Equal(t, []string{"", "▸ " + summary, "", "Done."}, body(m))
+		clickText(t, m, "▸ "+summary)
+		require.Equal(t, []string{"", "▾ " + summary, members[0], members[1], members[2], "", "Done."}, body(m))
+
+		for i, detail := range []string{"      use another file", "      failure output", "      partial output"} {
+			clickText(t, m, members[i])
+			assert.Contains(t, body(m), detail)
+			clickText(t, m, members[i])
+			assert.NotContains(t, body(m), detail)
+		}
+		press(m, ctrlO)
+		assert.Equal(t, []string{"", "▾ " + summary, members[0], "      use another file", members[1], "      failure output", members[2], "      partial output", "", "Done."}, body(m))
+	})
+}
+
 func TestClosingThenReopeningShowsMembersCollapsed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := newTestModel(t, 40, 30)
@@ -165,7 +193,7 @@ func TestLongFailureOpensByClickAndByCtrlO(t *testing.T) {
 		}
 		out := strings.Join(lines, "\n")
 		send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Summary: "exit code 1 · 12 lines", Output: out, Body: out})
-		collapsed := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines", "      … 7 earlier lines", "      l8", "      l9", "      l10", "      l11", "      l12"}
+		collapsed := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines"}
 		require.Equal(t, collapsed, body(m))
 
 		open := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines"}
@@ -240,6 +268,153 @@ func TestClickWhileFollowingKeepsClickedLineOnItsRow(t *testing.T) {
 		send(m, event.Notice{Text: "later"})
 		assert.Equal(t, "▾ Read 2 files", screen(m)[row], "the view no longer follows the tail")
 	})
+}
+
+func TestClickFinalGroupShowsMembersAndKeepsFollowing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), okOut("a", "3 lines", "a1\na2\n"), start("b"), ok("b", "1 line"), event.TurnEnd{})
+
+		clickText(t, m, "▸ Read 2 files")
+
+		assert.Equal(t, []string{"▾ Read 2 files", "  ↳ a.go · 3 lines", "  ↳ b.go · 1 line"}, screen(m)[m.transcriptHeight()-3:m.transcriptHeight()])
+		assert.True(t, m.view().follow)
+		send(m, event.Notice{Text: "later"})
+		assert.Equal(t, "κ later", screen(m)[m.transcriptHeight()-1])
+	})
+}
+
+func TestClickFinalGroupMemberRevealsItsOutput(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), okOut("a", "1 line", "a1"), start("b"), okOut("b", "1 line", "b1"), event.TurnEnd{})
+		clickText(t, m, "▸ Read 2 files")
+		require.True(t, m.view().follow)
+
+		row := rowOf(t, m, "  ↳ a.go · 1 line")
+		clickRow(m, row)
+		assert.Equal(t, "  ↳ a.go · 1 line", screen(m)[row])
+		assert.False(t, m.view().follow)
+		clickRow(m, row)
+		require.True(t, m.view().follow)
+
+		clickText(t, m, "  ↳ b.go · 1 line")
+
+		assert.Equal(t, "      b1", screen(m)[m.transcriptHeight()-1])
+		assert.True(t, m.view().follow)
+	})
+}
+
+func TestClickFinalMemberUsesItsTitleAfterLivePreviewShrinks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)},
+			event.ToolOutput{CallID: "a", Text: strings.Repeat("preview\n", 5)},
+			start("b"), okOut("b", "30 lines", linesOf(30)))
+		const title = "  ↳ b.go · 30 lines"
+		require.True(t, m.view().follow)
+		require.Contains(t, screen(m), "      preview")
+		row := rowOf(t, m, title)
+		pressAt(m, 4, row)
+		send(m, event.ToolOutput{CallID: "a", Text: "short preview"})
+		require.Equal(t, title, screen(m)[row])
+
+		releaseAt(m, 4, row)
+
+		assert.Equal(t, title, screen(m)[0])
+		assert.Contains(t, screen(m), "      line 0")
+		assert.False(t, m.view().follow)
+	})
+}
+
+func TestClickCollapseKeepsTopWhenNoticesArrive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), okOut("a", "3 lines", linesOf(3)))
+		clickText(t, m, "• a.go")
+		require.True(t, m.view().follow)
+		require.Contains(t, screen(m), "      line 0")
+		top := m.top()
+		row := rowOf(t, m, "• a.go")
+		time.Sleep(time.Second)
+		pressAt(m, 4, row)
+		notices(m, 4)
+
+		releaseAt(m, 4, row)
+
+		assert.NotContains(t, body(m), "      line 0")
+		assert.Equal(t, top, m.top())
+		assert.Greater(t, m.maxOffset(), top)
+		assert.False(t, m.view().follow)
+	})
+}
+
+func TestClickFinalRowStopsAtItsWrappedTitle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 32, 20)
+		notices(m, 10)
+		call := start("a")
+		call.Title = "Read a long title that wraps past the first line"
+		send(m, call, okOut("a", "30 lines", linesOf(30)))
+		title := screen(m)[rowWith(t, m, "• Read a long title")]
+		top := m.top()
+
+		press(m, ctrlO)
+		assert.Equal(t, top, m.top(), "expand-all does not scroll to the final row")
+		press(m, ctrlO)
+		require.True(t, m.view().follow)
+
+		clickText(t, m, "  ↳ 30 lines")
+
+		assert.Equal(t, title, screen(m)[0])
+		assert.Contains(t, screen(m), "      line 0")
+		assert.NotContains(t, screen(m), "      line 29")
+		assert.False(t, m.view().follow)
+		send(m, event.Notice{Text: "later"})
+		assert.Equal(t, title, screen(m)[0])
+		assert.NotContains(t, screen(m), "κ later")
+	})
+}
+
+func TestClickFinalCommandHintAboveItsPreview(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		height       int
+		scrolledBack bool
+		titleClipped bool
+	}{
+		{name: "following", height: 24},
+		{name: "scrolled back", height: 24, scrolledBack: true},
+		{name: "title already clipped", height: 18, titleClipped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m, _ := newTestModel(t, 40, tc.height)
+				notices(m, 10)
+				send(m, event.UserCommand{Command: "seq", State: event.CommandExited, Exit: "exit 0", Output: linesOf(30)})
+				require.Contains(t, screen(m), "      … 20 earlier lines")
+				if tc.scrolledBack {
+					m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+				}
+				top := m.top()
+				require.Equal(t, !tc.titleClipped, slices.Contains(screen(m), "! seq"))
+
+				clickText(t, m, "  ↳ exit 0")
+
+				assert.Contains(t, screen(m), "      line 0")
+				assert.False(t, m.view().follow)
+				if tc.scrolledBack || tc.titleClipped {
+					assert.Equal(t, top, m.top())
+				} else {
+					assert.Equal(t, "! seq", screen(m)[0])
+				}
+			})
+		})
+	}
 }
 
 func TestClicksOutsideTheTranscriptAreInert(t *testing.T) {

@@ -67,7 +67,7 @@ func TestRenderStripsUntrustedTerminalControls(t *testing.T) {
 			}
 			for _, sealed := range []bool{false, true} {
 				for _, open := range []bool{false, true} {
-					g := transcript.Group{Sealed: sealed, Calls: []transcript.Call{{ID: "call", Title: clean, Summary: clean, Action: tool.Action{Verb: "Read", One: "file"}}}}
+					g := transcript.Group{Sealed: sealed, Calls: []transcript.Call{{ID: "call", State: transcript.OK, Title: clean, Summary: clean, Action: tool.Action{Verb: "Read", One: "file"}}}}
 					fold := blockFolds{open: open, expanded: []bool{false}}
 					want := renderGroup(g, fold, "", renderTime{}, width, mocha(), callBody)
 					g.Calls[0].Title = attack + clean
@@ -517,7 +517,7 @@ func TestPlanRowDrawsItsPlanWhileRunningAndOnlyWhenOpenedAfter(t *testing.T) {
 
 	tr.Apply(event.ToolEnd{CallID: "p", Name: "ExitPlanMode", Kind: event.EndRejected, Summary: "revision requested", Body: "split step 2"})
 	closed := blockFolds{expanded: []bool{false}}
-	assert.Equal(t, []string{"• Plan approval", "  ↳ revision requested", "      split step 2"}, text(closed), "the feedback shows while the row is closed")
+	assert.Equal(t, []string{"• Plan approval", "  ↳ revision requested"}, text(closed), "feedback is hidden while the row is closed")
 	th := mocha()
 	raw := c.lines(tr.Blocks()[0], closed, nil, "", renderTime{}, 40, th)
 	assert.Equal(t, fg(th.warning).Render("• ")+fg(th.text).Render("Plan approval"), raw[0].text)
@@ -527,7 +527,7 @@ func TestPlanRowDrawsItsPlanWhileRunningAndOnlyWhenOpenedAfter(t *testing.T) {
 	require.Greater(t, len(opened), 4)
 	assert.Equal(t, []string{"• Plan approval", "  ↳ revision requested", "      split step 2"}, opened[:3])
 	assert.Contains(t, strings.Join(opened[3:], "\n"), "second step", "the plan follows the feedback")
-	assert.Equal(t, []string{"• Plan approval", "  ↳ revision requested", "      split step 2"}, text(closed), "closing takes the plan away")
+	assert.Equal(t, []string{"• Plan approval", "  ↳ revision requested"}, text(closed), "closing takes the plan and feedback away")
 	for _, l := range opened[3:] {
 		if l != "" {
 			assert.True(t, strings.HasPrefix(l, "      "), "%q is six in", l)
@@ -607,7 +607,7 @@ func TestOKRowShowsItsDoneForm(t *testing.T) {
 	assert.Equal(t, []string{"", "• Ran ls", "  ↳ 2 lines"}, body(m))
 }
 
-func TestGroupSentenceCountsUnsandboxedCalls(t *testing.T) {
+func TestGroupSummaryCountsUnsandboxedCalls(t *testing.T) {
 	bash := tool.Action{Verb: "Ran", One: "command", Many: "commands"}
 	events := []event.Event{
 		event.ToolStart{CallID: "a", Name: "Bash", Title: "Bash a", Done: "Ran a", Action: bash},
@@ -643,7 +643,7 @@ func TestOnlyRowsShowLoadedInstructionFiles(t *testing.T) {
 	assert.Equal(t, []string{"", "▸ Read 2 files", "", "Done."}, body(m))
 }
 
-func TestGroupSentenceFollowsItsRowsVerbs(t *testing.T) {
+func TestGroupSummaryFollowsItsRowsVerbs(t *testing.T) {
 	read := tool.Action{Verb: "Read", One: "file", Many: "files"}
 	web := tool.Action{Verb: "Searched", One: "the web"}
 	shell := tool.Action{Verb: "Started", One: "shell", Many: "shells"}
@@ -708,20 +708,21 @@ func TestAgentRowOpensToItsPromptOnlyWithAPreview(t *testing.T) {
 	})
 }
 
-func TestRejectedRowShowsFeedbackInFull(t *testing.T) {
-	th := mocha()
-	m, _ := newTestModel(t, 60, 20)
-	send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Kind: event.EndRejected, Summary: "rejected", Body: "use b\ninstead"})
-	assert.Equal(t, []string{"", "• a.go", "  ↳ rejected", "      use b", "      instead"}, body(m))
-	lines := m.view().lines
-	assert.Equal(t, fg(th.warning).Render("• ")+fg(th.text).Render("a.go"), lines[len(lines)-4].text)
-	for _, l := range lines {
-		assert.Equal(t, hit{}, l.hit)
-	}
+func TestRejectedRowOpensToFeedbackInFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 20)
+		send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Kind: event.EndRejected, Summary: "rejected", Body: "use b\ninstead"})
+		closed := []string{"", "• a.go", "  ↳ rejected"}
+		opened := append(slices.Clone(closed), "      use b", "      instead")
+		require.Equal(t, closed, body(m))
 
-	m, _ = newTestModel(t, 60, 20)
-	send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Kind: event.EndRejected, Summary: "rejected"})
-	assert.Equal(t, []string{"", "• a.go", "  ↳ rejected"}, body(m))
+		clickText(t, m, "  ↳ rejected")
+		assert.Equal(t, opened, body(m))
+		clickText(t, m, "• a.go")
+		assert.Equal(t, closed, body(m))
+		press(m, ctrlO)
+		assert.Equal(t, opened, body(m))
+	})
 }
 
 func TestDismissedQuestionRowIsWarningColoured(t *testing.T) {
@@ -736,39 +737,29 @@ func TestDismissedQuestionRowIsWarningColoured(t *testing.T) {
 	assert.Equal(t, fg(th.warning).Render("  ↳ ")+fg(th.warning).Render("dismissed"), got[1].text)
 }
 
-func TestDeniedRowHasNoBodyAndNoHit(t *testing.T) {
+func TestDeniedRowWithoutDetailsHasNoHit(t *testing.T) {
 	m, _ := newTestModel(t, 60, 20)
-	send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Kind: event.EndDenied, Summary: "denied · plan mode", Body: "refused"})
+	send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Kind: event.EndDenied, Summary: "denied · plan mode"})
 	assert.Equal(t, []string{"", "• a.go", "  ↳ denied · plan mode"}, body(m))
 	for _, l := range m.view().lines {
 		assert.Equal(t, hit{}, l.hit)
 	}
 }
 
-func TestFailedRowDrawsErrorSummaryAndTheEndOfItsBody(t *testing.T) {
+func TestFailedRowDrawsErrorSummaryAndOpensToFullBody(t *testing.T) {
 	th := mocha()
-	rows := func(c transcript.Call, expanded bool) (got []line, text []string) {
-		got = renderRow(c, blockFolds{expanded: []bool{expanded}}, "", renderTime{}, 40, th).rows
-		for _, l := range got {
-			text = append(text, ansi.Strip(l.text))
-		}
-		return got, text
-	}
-	five := transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed", Body: "1\n2\n\n3\n4\n"}
-	got, text := rows(five, false)
-	assert.Equal(t, []string{"• t", "  ↳ failed", "      1", "      2", "      ", "      3", "      4"}, text, "five rows are shown in full")
-	assert.Equal(t, line{text: fg(th.error).Render("  ↳ ") + fg(th.error).Render("failed"), hit: hit{kind: hitOutput, id: "a"}, spans: []span{{from: 4, to: 10}}}, got[1])
+	c := transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed", Body: "1\n2\n\n3\n4\n5\n6\n"}
+	h := hit{kind: hitOutput, id: "a"}
+	got := renderRow(c, blockFolds{expanded: []bool{false}}, "", renderTime{}, 40, th).rows
+	assert.Equal(t, []string{"• t", "  ↳ failed"}, plainRows(texts(got)))
+	assert.Equal(t, h, got[0].hit)
+	assert.Equal(t, line{text: fg(th.error).Render("  ↳ ") + fg(th.error).Render("failed"), hit: h, spans: []span{{from: 4, to: 10}}}, got[1])
 
-	six := five
-	six.Body = "1\n2\n\n3\n4\n5\n6\n"
-	got, text = rows(six, false)
-	assert.Equal(t, hit{kind: hitOutput, id: "a"}, got[0].hit)
-	assert.Equal(t, hit{kind: hitOutput, id: "a"}, got[1].hit)
-	assert.Equal(t, []string{"• t", "  ↳ failed", "      … 2 earlier lines", "      ", "      3", "      4", "      5", "      6"}, text)
-	_, text = rows(six, true)
-	assert.Equal(t, []string{"• t", "  ↳ failed", "      1", "      2", "      ", "      3", "      4", "      5", "      6"}, text, "opened it is the whole body")
+	got = renderRow(c, blockFolds{expanded: []bool{true}}, "", renderTime{}, 40, th).rows
+	assert.Equal(t, []string{"• t", "  ↳ failed", "      1", "      2", "", "      3", "      4", "      5", "      6"}, plainRows(texts(got)))
 
-	got, _ = rows(transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed"}, false)
+	c.Body = ""
+	got = renderRow(c, blockFolds{expanded: []bool{false}}, "", renderTime{}, 40, th).rows
 	assert.Equal(t, hit{}, got[0].hit, "no body and no cut command: nothing to open")
 }
 
@@ -847,12 +838,11 @@ func TestCallOutputColourFollowsToolIdentity(t *testing.T) {
 				} else {
 					assert.Equal(t, mutedBody, callBody(call, true, now, 54, th))
 				}
-				if state != transcript.OK {
-					assert.Equal(t, []string{want}, texts(callBody(call, false, now, 54, th)))
-				}
+				assert.Empty(t, callBody(call, false, now, 54, th))
 			}
 			call.State = transcript.Rejected
-			assert.Equal(t, mutedBody, callBody(call, false, now, 54, th))
+			assert.Empty(t, callBody(call, false, now, 54, th))
+			assert.Equal(t, mutedBody, callBody(call, true, now, 54, th))
 		})
 	}
 }
@@ -903,7 +893,7 @@ func TestBashTailDropsTrailingWhitespaceOnlyLines(t *testing.T) {
 	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
 
 	tr.Apply(event.ToolEnd{CallID: "a", Name: "Bash", IsError: true, Summary: "failed", Body: output})
-	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+	assert.Equal(t, []string{"• Bash go test ./...", "  ↳ failed"}, shown(tr, c, f, t0.Add(3*time.Second)))
 	f.expanded["a"] = true
 	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
 }
@@ -915,7 +905,7 @@ func TestBashTailDropsTrailingANSIOnlyLines(t *testing.T) {
 	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
 
 	tr.Apply(event.ToolEnd{CallID: "a", Name: "Bash", IsError: true, Summary: "failed", Body: output})
-	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
+	assert.Equal(t, []string{"• Bash go test ./...", "  ↳ failed"}, shown(tr, c, f, t0.Add(3*time.Second)))
 	f.expanded["a"] = true
 	assert.Equal(t, want, shown(tr, c, f, t0.Add(3*time.Second))[2:])
 }
@@ -1031,7 +1021,7 @@ func TestFailedRowWithACommandAndAShortBodyOpens(t *testing.T) {
 	c := transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed", Body: "boom", Command: "a\nb"}
 	got := renderRow(c, blockFolds{expanded: []bool{false}}, "", renderTime{}, 40, th).rows
 	assert.Equal(t, hit{kind: hitOutput, id: "a"}, got[0].hit)
-	assert.Equal(t, []string{"• t", "  ↳ failed", "      boom"}, plainRows(texts(got)))
+	assert.Equal(t, []string{"• t", "  ↳ failed"}, plainRows(texts(got)))
 
 	got = renderRow(c, blockFolds{expanded: []bool{true}}, "", renderTime{}, 40, th).rows
 	assert.Equal(t, []string{"• t", "  ↳ failed", "      $ a", "        b", "      boom"}, plainRows(texts(got)))
@@ -1312,7 +1302,7 @@ func TestSettledBashRowDropsItsClockAndOutput(t *testing.T) {
 	assert.Equal(t, []string{"• Bash go test ./...", "  ↳ 42 lines"}, shown(tr, c, f, t0.Add(time.Minute)))
 }
 
-func TestFailedAndInterruptedBashRowsKeepTheSameFiveRows(t *testing.T) {
+func TestFailedAndInterruptedBashRowsHideTheirLiveOutput(t *testing.T) {
 	want := []string{"      … 37 earlier lines", "      line 38", "      line 39", "      line 40", "      line 41", "      line 42"}
 	for name, tc := range map[string]struct {
 		end  event.ToolEnd
@@ -1322,12 +1312,10 @@ func TestFailedAndInterruptedBashRowsKeepTheSameFiveRows(t *testing.T) {
 		"interrupted": {event.ToolEnd{CallID: "a", Name: "Bash", IsError: true, Kind: event.EndInterrupted, Body: numbered(42)}, "  ↳ interrupted"},
 	} {
 		tr, c, f := liveTranscript(goTest("a"), event.ToolBegan{CallID: "a", At: t0}, event.ToolOutput{CallID: "a", Text: numbered(42)})
-		running := shown(tr, c, f, t0.Add(12*time.Second))
+		assert.Equal(t, want, shown(tr, c, f, t0.Add(12*time.Second))[2:], name)
 		tr.Apply(tc.end)
 
-		got := shown(tr, c, f, t0.Add(12*time.Second))
-		assert.Equal(t, append([]string{"• Bash go test ./...", tc.line}, want...), got, name)
-		assert.Equal(t, running[2:], got[2:], "%s: the rows do not move", name)
+		assert.Equal(t, []string{"• Bash go test ./...", tc.line}, shown(tr, c, f, t0.Add(12*time.Second)), name)
 
 		f.expanded["a"] = true
 		opened := shown(tr, c, f, t0.Add(12*time.Second))
@@ -1466,7 +1454,7 @@ func TestRowSpinsWhileItRuns(t *testing.T) {
 
 func TestGroupMarksItsRunningMembersAndTitle(t *testing.T) {
 	th := mocha()
-	muted, text := fg(th.muted), fg(th.text)
+	muted, text, dim := fg(th.muted), fg(th.text), fg(th.dim)
 	done := transcript.Call{ID: "a", State: transcript.OK, Title: "Read a.go", Summary: "1 line", Action: readAction}
 	running := transcript.Call{ID: "b", State: transcript.Running, Title: "Bash x", Began: t0, ActiveSince: t0, Action: goTest("b").Action}
 	waiting := transcript.Call{ID: "c", State: transcript.Running, Title: "Read c.go", Waiting: policy.WaitApproval, ActiveSince: t0, Action: readAction}
@@ -1476,30 +1464,67 @@ func TestGroupMarksItsRunningMembersAndTitle(t *testing.T) {
 
 	early := t0.Add(hintDelay - time.Millisecond)
 	before := draw(early)
-	assert.Equal(t, muted.Render("• ")+text.Render("Read 1 file"), before[0].text)
-	assert.Equal(t, fg(th.dim).Render("  ↳ ")+fg(th.dim).Render("Read a.go · 1 line"), before[1].text, "a finished sibling keeps its arrow")
-	assert.Equal(t, muted.Render("  "+spinnerFrame(early)+" ")+muted.Render("Bash x"), before[2].text, "spins before the running line shows")
+	assert.Equal(t, muted.Render("• ")+text.Render("Read 1 file")+text.Render(", ")+muted.Render("2 running"), before[0].text)
+	assert.Equal(t, dim.Render("  ↳ ")+text.Render("Read a.go")+dim.Render(" · ")+dim.Render("1 line"), before[1].text, "a finished sibling keeps its dim arrow")
+	assert.Equal(t, muted.Render("  "+spinnerFrame(early)+" ")+text.Render("Bash x"), before[2].text, "spins before the running hint shows")
 
 	now := t0.Add(12 * time.Second)
 	after := draw(now)
-	assert.Equal(t, before[0].text, after[0].text, "the summary stays a muted dot")
-	assert.Equal(t, before[1].text, after[1].text)
-	assert.Equal(t, muted.Render("  "+spinnerFrame(now)+" ")+muted.Render("Bash x · 12s"), after[2].text)
-	assert.Equal(t, muted.Render("  ↳ ")+muted.Render("Read c.go · waiting for approval"), after[3].text)
+	assert.Equal(t, before[0], after[0], "the summary never spins")
+	assert.Equal(t, before[1], after[1])
+	assert.Equal(t, muted.Render("  "+spinnerFrame(now)+" ")+text.Render("Bash x")+dim.Render(" · ")+muted.Render("12s"), after[2].text)
+	assert.Equal(t, muted.Render("  ↳ ")+text.Render("Read c.go")+dim.Render(" · ")+muted.Render("waiting for approval"), after[3].text)
 
 	next := draw(now.Add(spinner.MiniDot.FPS))
 	assert.Equal(t, after[0], next[0])
 	assert.NotEqual(t, after[2].text, next[2].text, "only the executing member spins")
 	assert.Equal(t, after[3], next[3])
+}
 
-	running.State = transcript.OK
-	held := draw(now)
-	assert.Equal(t, muted.Render("• ")+text.Render("Read 1 file, ran 1 command"), held[0].text, "the dot stays muted while a member waits")
-	assert.Equal(t, after[3], held[3])
-
-	waiting.State, waiting.Waiting = transcript.OK, policy.NotWaiting
-	settled := draw(now)
-	assert.Equal(t, fg(th.success).Render("• ")+text.Render("Read 2 files, ran 1 command"), settled[0].text, "all members succeeded")
+func TestGroupColoursItsSummaryAndMemberStates(t *testing.T) {
+	th := mocha()
+	text, dim, warn, errc := fg(th.text), fg(th.dim), fg(th.warning), fg(th.error)
+	g := transcript.Group{Calls: []transcript.Call{
+		{ID: "a", State: transcript.Failed, Title: "a.go", Summary: "failed"},
+		{ID: "b", State: transcript.OK, Title: "b.go", Summary: "3 lines", Action: readAction},
+		{ID: "c", State: transcript.Denied, Title: "c.go", Summary: "denied"},
+		{ID: "d", State: transcript.Rejected, Title: "d.go", Summary: "rejected"},
+		{ID: "e", State: transcript.Unfinished, Title: "e.go"},
+	}}
+	for _, tc := range []struct {
+		glyph        string
+		sealed, open bool
+		marker       lipgloss.Style
+		neutral      lipgloss.Style
+	}{
+		{"• ", false, false, fg(th.muted), text},
+		{"▸ ", true, false, dim, dim},
+		{"▾ ", true, true, text, text},
+	} {
+		g.Sealed = tc.sealed
+		n := tc.neutral
+		rows := renderGroup(g, blockFolds{open: tc.open, expanded: make([]bool, len(g.Calls))}, "", renderTime{}, 80, th, callBody)
+		assert.Equal(t, tc.marker.Render(tc.glyph)+errc.Render("1 failed")+n.Render(", ")+n.Render("read 1 file")+n.Render(", ")+
+			warn.Render("1 denied")+n.Render(", ")+warn.Render("1 rejected")+n.Render(", ")+warn.Render("1 interrupted"), rows[0].text)
+		if tc.sealed {
+			assert.Equal(t, hit{kind: hitHandle, id: g.Key()}, rows[0].hit)
+		} else {
+			assert.Equal(t, hit{}, rows[0].hit)
+		}
+		if tc.sealed && !tc.open {
+			assert.Len(t, rows, 1)
+			continue
+		}
+		require.Len(t, rows, 6)
+		for i, member := range []struct {
+			style lipgloss.Style
+			hint  string
+		}{
+			{errc, "failed"}, {dim, "3 lines"}, {warn, "denied"}, {warn, "rejected"}, {warn, "interrupted"},
+		} {
+			assert.Equal(t, member.style.Render("  ↳ ")+text.Render(g.Calls[i].Title)+dim.Render(" · ")+member.style.Render(member.hint), rows[1+i].text)
+		}
+	}
 }
 
 func TestRetryRowCountsDownThenReadsStatic(t *testing.T) {
@@ -1524,24 +1549,25 @@ func TestGroupDrawsItsRunningMemberLikeARow(t *testing.T) {
 	tr, c, f := liveTranscript(start("a"), okOut("a", "120 lines", "x"), start("b"), okOut("b", "80 lines", "x"), goTest("c"))
 	rows := func(now time.Time) []string { return shown(tr, c, f, now) }
 
-	assert.Equal(t, []string{"• Read 2 files", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  ↳ Bash go test ./..."}, rows(t0), "a call that has not begun shows nothing")
+	assert.Equal(t, []string{"• Read 2 files, 1 running", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  ↳ Bash go test ./..."}, rows(t0), "a call that has not begun has no hint")
 
 	*c = renderCache{}
 	tr.Apply(event.ToolBegan{CallID: "c", At: t0})
 	tr.Apply(event.ToolOutput{CallID: "c", Text: numbered(42)})
 	frame := spinnerFrame(t0.Add(12 * time.Second))
 	assert.Equal(t, []string{
-		"• Read 2 files", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  " + frame + " Bash go test ./... · 12s",
+		"• Read 2 files, 1 running", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  " + frame + " Bash go test ./... · 12s",
 		"      … 37 earlier lines", "      line 38", "      line 39", "      line 40", "      line 41", "      line 42",
 	}, rows(t0.Add(12*time.Second)))
 	assert.Empty(t, c.entries, "a group with a running member that began is never stored")
 
 	th := mocha()
 	ls := c.lines(tr.Blocks()[0], f.of(tr.Blocks()[0]), nil, "", testRenderTime(t0.Add(12*time.Second)), 40, th)
-	assert.Equal(t, fg(th.dim).Render("  ↳ ")+fg(th.dim).Render("a.go · 120 lines"), ls[1].text, "a settled member is dim")
-	assert.Equal(t, fg(th.muted).Render("  "+frame+" ")+fg(th.muted).Render("Bash go test ./... · 12s"), ls[3].text, "a running one is muted")
-	assert.Equal(t, fg(th.muted).Render("• ")+fg(th.text).Render("Read 2 files"), ls[0].text, "the dot is muted while a member runs")
-	assert.Equal(t, hit{}, ls[3].hit, "and inert")
+	dim, muted, text := fg(th.dim), fg(th.muted), fg(th.text)
+	assert.Equal(t, muted.Render("• ")+text.Render("Read 2 files")+text.Render(", ")+muted.Render("1 running"), ls[0].text)
+	assert.Equal(t, dim.Render("  ↳ ")+text.Render("a.go")+dim.Render(" · ")+dim.Render("120 lines"), ls[1].text)
+	assert.Equal(t, muted.Render("  "+frame+" ")+text.Render("Bash go test ./...")+dim.Render(" · ")+muted.Render("12s"), ls[3].text)
+	assert.Equal(t, hit{}, ls[3].hit, "running members are inert")
 
 	tr.Apply(event.ToolEnd{CallID: "c", Name: "Bash", Summary: "42 lines", Body: numbered(42)})
 	assert.Equal(t, []string{"• Read 2 files, ran 1 command", "  ↳ a.go · 120 lines", "  ↳ b.go · 80 lines", "  ↳ Bash go test ./... · 42 lines"}, rows(t0.Add(13*time.Second)), "it succeeds in place")
@@ -1551,11 +1577,11 @@ func TestGroupMemberWaitingForApprovalAndFailing(t *testing.T) {
 	tr, c, f := liveTranscript(start("a"), okOut("a", "120 lines", "x"), event.ToolStart{CallID: "w", Name: "WebFetch", Title: "WebFetch https://example.com", Action: readAction},
 		event.ToolWaiting{CallID: "w", On: policy.WaitApproval, Since: t0})
 
-	assert.Equal(t, []string{"• Read 1 file", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com · waiting for approval"}, shown(tr, c, f, t0.Add(3*time.Second)))
-	assert.Equal(t, []string{"• Read 1 file", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com"}, shown(tr, c, f, t0.Add(time.Second)))
+	assert.Equal(t, []string{"• Read 1 file, 1 running", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com · waiting for approval"}, shown(tr, c, f, t0.Add(3*time.Second)))
+	assert.Equal(t, []string{"• Read 1 file, 1 running", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com"}, shown(tr, c, f, t0.Add(time.Second)))
 
 	tr.Apply(event.ToolEnd{CallID: "w", Name: "WebFetch", IsError: true, Summary: "exit code 1", Body: "boom"})
-	assert.Equal(t, []string{"• a.go", "  ↳ 120 lines", "• WebFetch https://example.com", "  ↳ exit code 1", "      boom"}, shown(tr, c, f, t0.Add(4*time.Second)), "a failed call leaves the group and, with one other call, the group is a row again")
+	assert.Equal(t, []string{"• Read 1 file, 1 failed", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com · exit code 1"}, shown(tr, c, f, t0.Add(4*time.Second)), "a failed call keeps its place, with no automatic output")
 }
 
 func TestRunningMemberIsNeverExpanded(t *testing.T) {
@@ -1565,7 +1591,7 @@ func TestRunningMemberIsNeverExpanded(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		m.Update(m.spinner.Tick())
 		frame := spinnerFrame(time.Now())
-		want := []string{"", "• Read 1 file", "  ↳ a.go · 1 line", "  " + frame + " Bash go test ./... · 3s", "      tail"}
+		want := []string{"", "• Read 1 file, 1 running", "  ↳ a.go · 1 line", "  " + frame + " Bash go test ./... · 3s", "      tail"}
 		require.Equal(t, want, body(m))
 
 		clickText(t, m, "  "+frame+" Bash go test ./... · 3s")
@@ -1573,7 +1599,7 @@ func TestRunningMemberIsNeverExpanded(t *testing.T) {
 
 		press(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 		require.True(t, m.view().folds.all)
-		assert.Equal(t, []string{"", "• Read 1 file", "  ↳ a.go · 1 line", "      out a", "  " + frame + " Bash go test ./... · 4s", "      tail"}, body(m), "expand-all opens the settled member only")
+		assert.Equal(t, []string{"", "• Read 1 file, 1 running", "  ↳ a.go · 1 line", "      out a", "  " + frame + " Bash go test ./... · 4s", "      tail"}, body(m), "expand-all opens the settled member only")
 	})
 }
 
@@ -1790,7 +1816,7 @@ func TestStateRowClipsBeforeRecordingSpans(t *testing.T) {
 func TestRowSpansHoldOnlyText(t *testing.T) {
 	th := mocha()
 	call := transcript.Call{ID: "a", State: transcript.Failed, Title: "t", Summary: "failed", Body: "1\n\n2"}
-	rows := renderRow(call, blockFolds{expanded: []bool{false}}, "", renderTime{}, 40, th).rows
+	rows := renderRow(call, blockFolds{expanded: []bool{true}}, "", renderTime{}, 40, th).rows
 	assert.Equal(t, [][]string{{"t"}, {"failed"}, {"1"}, {""}, {"2"}}, spanTexts(rows), "the glyphs and the body's columns are not text")
 	assert.Equal(t, []span{{from: 2, to: 3}}, rows[0].spans)
 	assert.Equal(t, []span{{from: 4, to: 10}}, rows[1].spans)
