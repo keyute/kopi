@@ -510,6 +510,27 @@ func TestTrustPagingReachesTheLastServerAndReturns(t *testing.T) {
 	assert.Equal(t, top, trustScreen(m))
 }
 
+func TestTrustPagingShowsContentAtShortNarrowSizes(t *testing.T) {
+	req := app.TrustRequest{Folder: "/w/proj", Servers: []string{"docs: docs-mcp"}, Saved: true}
+	for _, height := range []int{15, 16} {
+		t.Run(fmt.Sprintf("28x%d", height), func(t *testing.T) {
+			m := newTrustTestModel(req)
+			m.Update(tea.WindowSizeMsg{Width: 28, Height: height})
+			top := trustScreen(m)
+			assert.Contains(t, top, "  /w/proj")
+			assert.Contains(t, top, "  "+scrollHint(&m.keys))
+
+			assert.True(t, slices.Contains(trustReach(m), "    docs: docs-mcp"), "Page Down reaches the declared server")
+			assert.Contains(t, trustScreen(m), "  later.", "Page Down reaches the final line")
+			for range len(m.body) {
+				assert.False(t, trustPress(m, tea.KeyPressMsg{Code: tea.KeyPgUp}))
+				trustScreen(m)
+			}
+			assert.Equal(t, top, trustScreen(m), "Page Up returns to the folder")
+		})
+	}
+}
+
 func TestTrustRowsWrapOncePerWidthAndTheme(t *testing.T) {
 	m := newTrustTestModel(trustReq)
 	m.rows()

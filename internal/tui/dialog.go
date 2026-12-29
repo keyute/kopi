@@ -153,16 +153,13 @@ func (d *dialog) lines(screenWidth, maxRows, limit int, th theme) []line {
 	}
 	s.opts = d.blocks(s.col, th)
 	scroll := d.scroll
-	row := func(scrollHint string) []string {
-		return slices.DeleteFunc(slices.Concat([]string{scrollHint}, d.hints), isEmpty)
-	}
-	rows, cut := d.fit(s, row(""), maxRows, limit, th)
+	rows, cut := d.fit(s, "", maxRows, limit, th)
 	if !cut || d.scrollHint == "" {
 		return rows
 	}
 	bare, areas, starts, scrolled, boxed := rows, d.areas, d.optionStarts, d.scroll, d.side
 	d.scroll = scroll
-	rows, cut = d.fit(s, row(d.scrollHint), maxRows, limit, th)
+	rows, cut = d.fit(s, d.scrollHint, maxRows, limit, th)
 	if !cut {
 		// The hint cost the body or pane its last row, so it would advertise
 		// nothing.
@@ -244,9 +241,8 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 	return opts
 }
 
-// fit draws d within maxRows with the given hint row parts, reporting whether
-// the body or pane is cut.
-func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]line, bool) {
+// fit draws d within maxRows, reporting whether the body or pane is cut.
+func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) ([]line, bool) {
 	none := lipgloss.NewStyle()
 	d.areas, d.optionStarts, d.side = nil, make([]int, 0, len(s.opts)+1), side{}
 	var noteRows, footRows []line
@@ -255,10 +251,10 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 	if d.note != "" {
 		noteRows = hintRows(d.note, nil, "", s.rowWidth, th)
 	}
-	switch {
-	case d.warn != "":
+	hinted := scrollHint != "" && d.warn == ""
+	if d.warn != "" {
 		footRows = hangLines(dialogGutter, none, d.warn, fg(th.warning), s.rowWidth)
-	case len(hints) > 0 || d.notice != "":
+	} else if hints := slices.DeleteFunc(slices.Concat([]string{scrollHint}, d.hints), isEmpty); len(hints) > 0 || d.notice != "" {
 		footRows = hintRows("", hints, d.notice, s.rowWidth, th)
 	}
 	// Without options the blank row after the body already separates the foot.
@@ -290,7 +286,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 		if d.tail && d.scroll.atEnd() {
 			d.scroll.off = len(d.body)
 		}
-		body = shift(d.scroll.window(d.body, min(limit, rest), s.contentWidth, th), dialogInset)
+		body = shift(d.scroll.window(d.body, min(limit, rest), s.contentWidth, hinted, th), dialogInset)
 		cut, windowed = d.scroll.cut(), true
 	}
 	first := above + len(body)
@@ -314,9 +310,9 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 			cut, windowed = len(p.lines) > room, true
 			switch {
 			case !beside:
-				under = append([]line{blank()}, d.previewBox(p.lines, box, room, dialogInset, th)...)
+				under = append([]line{blank()}, d.previewBox(p.lines, box, room, dialogInset, hinted, th)...)
 			default:
-				for i, b := range d.previewBox(p.lines, box, room, previewGap, th) {
+				for i, b := range d.previewBox(p.lines, box, room, previewGap, hinted, th) {
 					if i == len(all) {
 						all = append(all, line{})
 					}
@@ -446,13 +442,13 @@ func (d *dialog) expand(s *shape, room int, th theme) (all []line, areas []field
 // previewBox is lines in a frame bw wide, a column of padding inside each
 // side, with at most room rows of content, the markers of what is cut inside
 // it; every row is indented by indent.
-func (d *dialog) previewBox(lines []line, bw, room, indent int, th theme) []line {
+func (d *dialog) previewBox(lines []line, bw, room, indent int, hinted bool, th theme) []line {
 	inner := bw - 2
 	text := inner - 2
 	frame, pad := fg(th.frame), strings.Repeat(" ", indent)
 	bar := strings.Repeat("─", inner)
 	out := []line{{text: pad + frame.Render("┌"+bar+"┐")}}
-	for _, l := range d.scroll.window(lines, room, text, th) {
+	for _, l := range d.scroll.window(lines, room, text, hinted, th) {
 		if ansi.StringWidth(l.text) > text {
 			l = cutPieces(l, text)[0]
 		}
@@ -717,10 +713,10 @@ func (s *scroller) atEnd() bool { return s.below == 0 && s.off >= s.last }
 // window gave.
 func (s *scroller) page(n int) { s.off += n * s.visible }
 
-// window is lines within room rows from the offset; the last row counts the
-// lines left out below and, once scrolled, the first those above, each cut to
-// width. The first row after the count above starts a line.
-func (s *scroller) window(lines []line, room, width int, th theme) []line {
+// window is lines within room rows from the offset, with markers for rows
+// left out above and below. With a paging hint, at least one row goes to
+// content instead of a marker. The first row of cut content starts a line.
+func (s *scroller) window(lines []line, room, width int, hinted bool, th theme) []line {
 	defer func() { s.last = s.off }()
 	s.below = 0
 	if room < 1 {
@@ -732,28 +728,30 @@ func (s *scroller) window(lines []line, room, width int, th theme) []line {
 		return lines
 	}
 	s.visible = max(1, room-2)
-	s.off = min(max(0, s.off), max(0, len(lines)-(room-1)))
+	s.off = min(max(0, s.off), len(lines)-max(1, room-1))
 	content := room
-	if s.off > 0 {
+	earlier := s.off > 0 && (!hinted || room > 1)
+	if earlier {
 		content--
 	}
-	if s.off+content < len(lines) {
+	if s.off+content < len(lines) && (!hinted || content > 1) {
 		content--
 	}
 	content = max(0, content)
 	s.below = len(lines) - s.off - content
 	var rows []line
-	if s.off > 0 {
+	if earlier {
 		rows = append(rows, plain([]string{ansi.Truncate(fg(th.dim).Render(elided(s.off, "earlier")), width, "")})...)
 	}
+	first := len(rows)
 	rows = append(rows, lines[s.off:s.off+content]...)
 	if s.off > 0 && content > 0 {
-		rows[1] = startsLine(rows[1])
+		rows[first] = startsLine(rows[first])
 	}
-	if s.below > 0 {
+	if s.below > 0 && len(rows) < room {
 		rows = append(rows, plain([]string{ansi.Truncate(fg(th.dim).Render(elided(s.below, "more")), width, "")})...)
 	}
-	return rows[:min(len(rows), room)]
+	return rows
 }
 
 // startsLine is r as a row that starts a line; r is left as it was, being

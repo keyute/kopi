@@ -397,6 +397,7 @@ func TestScrollerWindow(t *testing.T) {
 		want        []string
 		below       int
 		cut         bool
+		hinted      bool
 		wantOff     int
 		wantVisible int
 	}{
@@ -407,10 +408,13 @@ func TestScrollerWindow(t *testing.T) {
 		{name: "middle", off: 4, room: 4, want: []string{"… 4 earlier lines", "l5", "l6", "… 4 more lines"}, below: 4, cut: true, wantOff: 4, wantVisible: 2},
 		{name: "end", off: 100, room: 4, want: []string{"… 7 earlier lines", "l8", "l9", "l10"}, wantOff: 7, cut: true, wantVisible: 2},
 		{name: "last row left out", off: 6, room: 4, want: []string{"… 6 earlier lines", "l7", "l8", "… 2 more lines"}, below: 2, wantOff: 6, cut: true, wantVisible: 2},
+		{name: "one row with hint at top", hinted: true, off: -100, room: 1, want: []string{"l1"}, below: 9, cut: true, wantVisible: 1},
+		{name: "one row with hint at end", hinted: true, off: 100, room: 1, want: []string{"l10"}, cut: true, wantOff: 9, wantVisible: 1},
+		{name: "two rows with hint in middle", hinted: true, off: 4, room: 2, want: []string{"… 4 earlier lines", "l5"}, below: 5, cut: true, wantOff: 4, wantVisible: 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := scroller{off: tt.off, below: 99}
-			got := plainRows(texts(s.window(plain(lines), tt.room, 80, th)))
+			got := plainRows(texts(s.window(plain(lines), tt.room, 80, tt.hinted, th)))
 			if tt.want == nil {
 				assert.Empty(t, got)
 			} else {
@@ -426,12 +430,12 @@ func TestScrollerWindow(t *testing.T) {
 
 func TestScrollerWindowSingularMarkers(t *testing.T) {
 	s := scroller{off: 1}
-	assert.Equal(t, []string{"… 1 earlier line", "b", "… 2 more lines"}, plainRows(texts(s.window(plain([]string{"a", "b", "c", "d"}), 3, 80, mocha()))))
+	assert.Equal(t, []string{"… 1 earlier line", "b", "… 2 more lines"}, plainRows(texts(s.window(plain([]string{"a", "b", "c", "d"}), 3, 80, false, mocha()))))
 }
 
 func TestScrollerWindowWithoutRoomResetsTheOffset(t *testing.T) {
 	s := scroller{off: 3}
-	assert.Nil(t, s.window(plain([]string{"a", "b", "c", "d", "e"}), 0, 80, mocha()))
+	assert.Nil(t, s.window(plain([]string{"a", "b", "c", "d", "e"}), 0, 80, false, mocha()))
 	assert.False(t, s.cut())
 }
 
