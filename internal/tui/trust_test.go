@@ -49,8 +49,8 @@ func TestTrustRows(t *testing.T) {
 		"  Do you trust this folder?",
 		"  /w/proj",
 		"",
-		"  Its .mcp.json declares MCP servers that Kopi would start.",
-		"  They run with your permissions.",
+		"  Its .mcp.json declares MCP servers that Kopi would",
+		"  start. They run with your permissions.",
 		"    docs: npx -y docs-mcp",
 		"    remote: https://example.com/mcp",
 		"",
@@ -65,6 +65,16 @@ func TestTrustRows(t *testing.T) {
 		rule,
 	), trustScreen(newTrustTestModel(trustReq)))
 	assert.True(t, newTrustTestModel(trustReq).View().AltScreen)
+}
+
+func TestTrustKeepsTheMarginOnLongPaths(t *testing.T) {
+	path := "/" + strings.Repeat("a", 76)
+	m := newTrustTestModel(app.TrustRequest{Folder: path, Saved: true})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	rows := plainRows(m.rows())
+	rule := strings.Repeat("─", 80)
+	assert.Equal(t, []string{rule, "  Do you trust this folder?", "  " + path[:76], "  a"}, rows[:4])
+	assert.Equal(t, rule, rows[len(rows)-1])
 }
 
 func TestTrustRowsWithNothingToList(t *testing.T) {
@@ -135,8 +145,8 @@ func TestTrustRowsListInstructionFiles(t *testing.T) {
 		"  Do you trust this folder?",
 		"  /w/proj",
 		"",
-		"  Its .mcp.json declares MCP servers that Kopi would start.",
-		"  They run with your permissions.",
+		"  Its .mcp.json declares MCP servers that Kopi would",
+		"  start. They run with your permissions.",
 		"    docs: npx -y docs-mcp",
 		"    remote: https://example.com/mcp",
 		"",
@@ -179,7 +189,7 @@ func TestTrustRowsScrollTheInstructionFilesBelowTheServers(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 	rows := trustScreen(m)
 	assert.Len(t, rows, 20)
-	assert.Equal(t, []string{"  Its .mcp.json declares MCP servers that Kopi would start.", "  They run with your permissions.", "    a: a-mcp", "    b: b-mcp", "    c: c-mcp", "    d: d-mcp", "    e: e-mcp", "  … 7 more lines"}, rows[4:12])
+	assert.Equal(t, []string{"  Its .mcp.json declares MCP servers that Kopi would", "  start. They run with your permissions.", "    a: a-mcp", "    b: b-mcp", "    c: c-mcp", "    d: d-mcp", "    e: e-mcp", "  … 7 more lines"}, rows[4:12])
 	assert.Contains(t, strings.Join(rows, "\n"), scrollHint(&m.keys))
 	assert.Contains(t, trustReach(m), "    /w/AGENTS.md")
 }
@@ -269,7 +279,7 @@ func TestTrustRowsScrollWrappedInstructionPaths(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 17})
 	rows := trustScreen(m)
 	assert.Equal(t, "  /w/proj", rows[2])
-	assert.Equal(t, []string{"    /w/" + strings.Repeat("a", 53), "    " + strings.Repeat("a", 7) + "/AGENTS.md", "  … 6 more lines"}, rows[6:9])
+	assert.Equal(t, []string{"    /w/" + strings.Repeat("a", 51), "    " + strings.Repeat("a", 9) + "/AGENTS.md", "  … 6 more lines"}, rows[6:9])
 	assert.Contains(t, trustReach(m), "    /w/AGENTS.md")
 
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 23})
@@ -292,7 +302,7 @@ func TestTrustRowsScrollWrappedInstructionPathsAtANarrowWidth(t *testing.T) {
 	assert.Equal(t, strings.Repeat("─", 30), rows[0])
 	assert.Equal(t, "  Do you trust this folder?", rows[1])
 	assert.Equal(t, "  /w/proj", rows[2])
-	assert.Equal(t, "  … 35 more lines", rows[17])
+	assert.Equal(t, "  … 36 more lines", rows[17])
 	assert.Equal(t, []string{
 		"",
 		"❭ 1. Yes, trust this folder",
@@ -305,8 +315,8 @@ func TestTrustRowsScrollWrappedInstructionPathsAtANarrowWidth(t *testing.T) {
 		strings.Repeat("─", 30),
 	}, rows[18:])
 	reached := trustReach(m)
-	assert.Contains(t, reached, "    /w/"+strings.Repeat("a", 23))
-	assert.Contains(t, reached, "    "+strings.Repeat("a", 7)+"/AGENTS.md")
+	assert.Contains(t, reached, "    /w/"+strings.Repeat("a", 21))
+	assert.Contains(t, reached, "    "+strings.Repeat("a", 9)+"/AGENTS.md")
 }
 
 func TestTrustRowsKeepTheServersInViewWhileInstructionFilesScroll(t *testing.T) {
@@ -320,8 +330,8 @@ func TestTrustRowsKeepTheServersInViewWhileInstructionFilesScroll(t *testing.T) 
 	assert.Len(t, rows, 20)
 	assert.Equal(t, "  Do you trust this folder?", rows[1])
 	assert.Equal(t, "  /w/proj", rows[2])
-	assert.Contains(t, rows, "  Its .mcp.json declares MCP servers that Kopi would start.")
-	assert.Contains(t, rows, "  They run with your permissions.")
+	assert.Contains(t, rows, "  Its .mcp.json declares MCP servers that Kopi would")
+	assert.Contains(t, rows, "  start. They run with your permissions.")
 	assert.Contains(t, rows, "    docs: npx -y docs-mcp")
 	assert.Contains(t, rows, "  … 23 more lines")
 	assert.Contains(t, strings.Join(rows, "\n"), scrollHint(&m.keys))
@@ -356,8 +366,8 @@ func TestTrustRowsListSkillFolders(t *testing.T) {
 	all.Skills = []string{"/w/proj/.agents/skills"}
 	rows := trustScreen(newTrustTestModel(all))
 	assert.Equal(t, []string{
-		"  Its .mcp.json declares MCP servers that Kopi would start.",
-		"  They run with your permissions.",
+		"  Its .mcp.json declares MCP servers that Kopi would",
+		"  start. They run with your permissions.",
 		"    docs: npx -y docs-mcp",
 		"    remote: https://example.com/mcp",
 		"",
@@ -459,8 +469,8 @@ func TestTrustRowsScrollTheServersToTheHeight(t *testing.T) {
 		"  Do you trust this folder?",
 		"  /w/proj",
 		"",
-		"  Its .mcp.json declares MCP servers that Kopi would start.",
-		"  They run with your permissions.",
+		"  Its .mcp.json declares MCP servers that Kopi would",
+		"  start. They run with your permissions.",
 		"    a: a-mcp",
 		"  … 7 more lines",
 		"",

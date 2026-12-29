@@ -80,7 +80,7 @@ func newApprovalDialog(a *event.ApprovalRequested, km *keyMap, th theme) *approv
 
 // dialog has the preview as its body, windowed from d's scroll.
 func (a *approvalDialog) dialog(width int, th theme) *dialog {
-	a.d.body = a.preview.lines(a.req.Preview, width-2, th)
+	a.d.body = a.preview.lines(a.req.Preview, dialogContentWidth(width), th)
 	return a.d
 }
 

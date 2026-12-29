@@ -197,9 +197,9 @@ func TestUsageWithoutLimitsOrCacheLifetime(t *testing.T) {
 		u.Split = app.Split{}
 		u.Context, u.CompactAt, u.Compactions, u.ModelTime, u.ToolTime = app.Context{Messages: 84_200}, 0, 0, 0, 0
 		u.CompactedFrom, u.Summary = 0, 0
-		m, _ := usageModel(t, 60, &u)
+		m, _ := usageModel(t, 62, &u)
 
-		rule := strings.Repeat("─", 60)
+		rule := strings.Repeat("─", 62)
 		assert.Equal(t, []string{
 			rule,
 			"  Usage",
@@ -322,7 +322,7 @@ func TestUsageDrawsAWarningWindowInTheWarningColour(t *testing.T) {
 }
 
 func TestUsageShowsAlignedPercentagesOnNarrowTerminals(t *testing.T) {
-	for _, width := range []int{20, 24, 32} {
+	for _, width := range []int{20, 24, 32, 34} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			usageBubble(t, func(t *testing.T) {
 				u := usageFixture()
@@ -332,7 +332,7 @@ func TestUsageShowsAlignedPercentagesOnNarrowTerminals(t *testing.T) {
 				rows := openUsage(t, m)
 
 				want := []string{"  Context       8%", "  5h           90%", "  wk          100%"}
-				if width == 32 {
+				if width == 34 {
 					want[0] += "  84.2k / 1.0m"
 					want[1] += "  resets 15:40"
 				}
@@ -351,10 +351,10 @@ func TestUsageShowsAlignedPercentagesOnNarrowTerminals(t *testing.T) {
 
 func TestUsageShowsBarsAtTheExactThreshold(t *testing.T) {
 	usageBubble(t, func(t *testing.T) {
-		m, _ := usageModel(t, 34, nil)
+		m, _ := usageModel(t, 36, nil)
 		assert.Equal(t, "  Context       8%  84.2k / 1.0m", openUsage(t, m)[3])
 
-		for _, width := range []int{35, 38} {
+		for _, width := range []int{37, 40} {
 			m.Update(tea.WindowSizeMsg{Width: width, Height: usageRows})
 
 			assert.Equal(t, []string{
@@ -375,9 +375,9 @@ func TestUsageCutsLongBarLabelsBeforePercentages(t *testing.T) {
 
 		rows := openUsage(t, m)
 
-		assert.Equal(t, "  "+strings.Repeat("週", 5)+"…   100%", rows[4])
-		assert.Equal(t, "  Context         8%", rows[3])
-		assert.Equal(t, "  wk             52%", rows[5])
+		assert.Equal(t, "  "+strings.Repeat("週", 4)+"…   100%", rows[4])
+		assert.Equal(t, "  Context       8%", rows[3])
+		assert.Equal(t, "  wk           52%", rows[5])
 	})
 }
 
@@ -469,9 +469,9 @@ func TestUsageCutsTheModelNameAndKeepsTheNumbers(t *testing.T) {
 		rows := openUsage(t, m)
 
 		assert.Equal(t, []string{
-			"  openai-codex/gpt-5-c…     1.2m   $3.90",
-			"  openai-codex/gpt-5-m…   310.0k   $0.41",
-			"  Total cost                1.5m   $4.31",
+			"  openai-codex/gpt-5…     1.2m   $3.90",
+			"  openai-codex/gpt-5…   310.0k   $0.41",
+			"  Total cost              1.5m   $4.31",
 		}, rows[15:18])
 	})
 }
@@ -551,7 +551,7 @@ func TestUsageCutsEveryRowToTheWidth(t *testing.T) {
 			assert.LessOrEqual(t, lipgloss.Width(r), 40, r)
 		}
 		assert.True(t, strings.HasSuffix(rows[len(rows)-4], "…"), "the session row is cut")
-		assert.Contains(t, rows, "  openai-codex/gpt-5-c…     1.2m   $3.90")
-		assert.Contains(t, rows, "  Total cost                1.5m   $4.31")
+		assert.Contains(t, rows, "  openai-codex/gpt-5…     1.2m   $3.90")
+		assert.Contains(t, rows, "  Total cost              1.5m   $4.31")
 	})
 }

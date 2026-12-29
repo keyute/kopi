@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,7 +73,7 @@ func TestQuestionRowsDrawTheTabStripOnlyForSeveralQuestions(t *testing.T) {
 	narrow := plainQuestionRows(qs, 1, 30, 6, 100)[1]
 	assert.Contains(t, narrow, "Bravo")
 	assert.True(t, strings.HasSuffix(narrow, "…"), narrow)
-	assert.LessOrEqual(t, ansi.StringWidth(narrow), 30)
+	assert.LessOrEqual(t, ansi.StringWidth(narrow), 28)
 
 	long := []tool.Question{choice("A header of more than sixteen", false, "A", "B"), qs[0]}
 	assert.Equal(t, "  A header of mor…   Alpha   Submit", plainQuestionRows(long, 0, 60, 6, 100)[1])
@@ -190,19 +191,36 @@ func TestQuestionRowsShowThePreviewBelowUnderSixtyFourColumns(t *testing.T) {
 	qs := previewQuestion("# Heading\n\nsome text")
 	rows := plainQuestionRows(qs, 0, 63, 6, 100)
 	rule := strings.Repeat("─", 63)
-	box := strings.Repeat("─", 59)
+	box := strings.Repeat("─", 57)
 	assert.Equal(t, []string{
 		"  3. Type something.",
 		"",
 		"  ┌" + box + "┐",
-		"  │ Heading" + strings.Repeat(" ", 59-8) + "│",
-		"  │" + strings.Repeat(" ", 59) + "│",
-		"  │ some text" + strings.Repeat(" ", 59-10) + "│",
+		"  │ Heading" + strings.Repeat(" ", 57-8) + "│",
+		"  │" + strings.Repeat(" ", 57) + "│",
+		"  │ some text" + strings.Repeat(" ", 57-10) + "│",
 		"  └" + box + "┘",
 		"",
 		"  enter to choose · tab to add a note · esc to dismiss",
 		rule,
 	}, rows[7:])
+}
+
+func TestQuestionPreviewKeepsItsLeftEdgeAndRightMarginAtTheBreakpoint(t *testing.T) {
+	label := strings.Repeat("a", 24)
+	q := choice("layout", false, label, "B")
+	q.Options[0].Preview = strings.Repeat("w", 100)
+	qs := []tool.Question{q}
+	beside := plainQuestionRows(qs, 0, 64, 6, 100)[3]
+	assert.True(t, strings.HasPrefix(beside, "❭ 1. "+label+" "), beside)
+	assert.Equal(t, 35, cellOf(beside, "┌"), "a 29-cell list and a six-cell gap")
+	assert.Equal(t, 61, cellOf(beside, "┐"))
+
+	below := plainQuestionRows(qs, 0, 63, 6, 100)
+	at := slices.IndexFunc(below, func(r string) bool { return strings.Contains(r, "┌") })
+	require.Greater(t, at, 3)
+	assert.Equal(t, 2, cellOf(below[at], "┌"))
+	assert.Equal(t, 60, cellOf(below[at], "┐"))
 }
 
 func TestQuestionRowsSizePreviewBoxToTheWidestPreviewAndAnchorItLeft(t *testing.T) {
@@ -214,7 +232,7 @@ func TestQuestionRowsSizePreviewBoxToTheWidestPreviewAndAnchorItLeft(t *testing.
 	}{
 		"short content": {"ab", minPreviewBox},
 		"wider content": {strings.Repeat("w", 20), 24},
-		"long content":  {strings.Repeat("w", 100), 80 - list - previewGap},
+		"long content":  {strings.Repeat("w", 100), 78 - list - previewGap},
 	} {
 		t.Run(name, func(t *testing.T) {
 			q := choice("db", false, "A", "B")
@@ -880,7 +898,7 @@ func TestQuestionRowsDrawTheNoteEditorBelowTheDetail(t *testing.T) {
 	p.openNote()
 	p.note.ta.SetValue("a long note that goes on and on past the end of the row so it wraps")
 	rows := plainRows(q.dialog(40, mocha()).rows(40, 100, 6, mocha()))
-	assert.Equal(t, []string{"❭ 1. A", "  about A", "  ↳ note: a long note that goes on and"}, rows[3:6])
+	assert.Equal(t, []string{"❭ 1. A", "  about A", "  ↳ note: a long note that goes on"}, rows[3:6])
 	assert.True(t, strings.HasPrefix(rows[6], "          "), "continuation rows hang under the text: %q", rows[6])
 }
 
@@ -905,7 +923,7 @@ func TestQuestionDetailAndPreviewCarryTheirSpans(t *testing.T) {
 	qs := previewQuestion("func main() {\n}")
 	qs[0].Options[0].Description = "a description that wraps around"
 	q := newQuestionDialog(event.QuestionRequested{Token: 1, Questions: qs}, &km, mocha())
-	d := q.dialog(20, mocha())
+	d := q.dialog(22, mocha())
 
 	assert.Equal(t, [][]string{{"a description that"}, {"wraps around"}}, spanTexts(d.options[0].detail))
 	assert.Equal(t, joinSpace, d.options[0].detail[1].spans[0].join)

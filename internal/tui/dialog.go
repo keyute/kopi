@@ -15,6 +15,17 @@ import (
 // cursorMark marks the selected row in the menu and in dialogs.
 const cursorMark = "❭ "
 
+const (
+	dialogGutter = "  "
+	dialogInset  = len(dialogGutter)
+)
+
+// dialogRowWidth includes the left gutter or cursor, but not the right inset.
+func dialogRowWidth(screenWidth int) int { return screenWidth - dialogInset }
+
+// dialogContentWidth excludes both insets.
+func dialogContentWidth(screenWidth int) int { return dialogRowWidth(screenWidth) - dialogInset }
+
 // option is a dialog choice; one with a field takes text, and selecting it
 // focuses the field. One with no label draws its field in place of the label:
 // numbered after mark, or alone and unnumbered when it is the dialog's sole
@@ -30,11 +41,11 @@ type option struct {
 	// fieldPrefix, when set, puts the field below the detail instead of beside
 	// the label, after this muted prefix.
 	fieldPrefix string
-	// detail is rows the caller rendered for width-2, drawn two columns in
-	// under the label's rows; a field below the label comes after them.
+	// detail is rendered for the options column minus its left gutter,
+	// drawn under the label; a field below the label comes after them.
 	detail []line
 	// drawn, when set, is the option as rows the caller rendered for the
-	// dialog's width, their first two cells blank, in place of the numbered
+	// dialog row width, their first two cells blank, in place of the numbered
 	// label: the last is the choice, where the cursor goes, and those before it
 	// a heading. No digit picks it.
 	drawn []line
@@ -44,10 +55,10 @@ type option struct {
 // rules; its bottom rule is the last row of its screen, so a session's status
 // line is hidden while it is open.
 type dialog struct {
-	// head is rendered rows for the dialog's width under the top rule.
+	// head is positioned rows for the dialog row width under the top rule.
 	head  []line
 	title string
-	body  []line // rendered at width-2; lines indents them
+	body  []line // rendered for the content width; lines indents them
 	// note is text, never key hints.
 	note string
 	// scrollHint is the first part of the hint row while the body or pane is
@@ -93,7 +104,8 @@ type pane struct {
 	// width is the widest line of any option's preview and most the most lines
 	// any has, so the frame keeps its width as the selection moves.
 	width, most int
-	list        int
+	// list is the options column's width, including the gutter.
+	list int
 }
 
 // rows is the text of lines.
@@ -120,9 +132,9 @@ func (d *dialog) rows(width, maxRows, limit int, th theme) []string {
 //
 // Each row records the cells that hold text; the gutter, cursor, rules, frame
 // and padding are decoration.
-func (d *dialog) lines(width, maxRows, limit int, th theme) []line {
+func (d *dialog) lines(screenWidth, maxRows, limit int, th theme) []line {
 	d.areas, d.optionStarts, d.side = nil, nil, side{}
-	rule := line{text: fg(th.frame).Render(strings.Repeat("─", width))}
+	rule := line{text: fg(th.frame).Render(strings.Repeat("─", screenWidth))}
 	switch {
 	case maxRows <= 0:
 		return nil
@@ -131,12 +143,13 @@ func (d *dialog) lines(width, maxRows, limit int, th theme) []line {
 		return slices.Repeat([]line{rule}, maxRows)
 	}
 	none := lipgloss.NewStyle()
-	s := &shape{width: width, col: width, rule: rule, head: d.head}
+	rowWidth := dialogRowWidth(screenWidth)
+	s := &shape{rowWidth: rowWidth, contentWidth: dialogContentWidth(screenWidth), col: rowWidth, rule: rule, head: d.head}
 	if d.pane != nil && d.pane.list > 0 {
 		s.col = d.pane.list
 	}
 	if d.title != "" {
-		s.title = hangLines("  ", none, d.title, fg(th.text).Bold(true), width)
+		s.title = hangLines(dialogGutter, none, d.title, fg(th.text).Bold(true), s.rowWidth)
 	}
 	s.opts = d.blocks(s.col, th)
 	scroll := d.scroll
@@ -161,11 +174,11 @@ func (d *dialog) lines(width, maxRows, limit int, th theme) []line {
 // shape is a dialog's title and options rendered for one width, before a
 // height is applied.
 type shape struct {
-	width, col int
-	rule       line
-	head       []line
-	title      []line
-	opts       []optionBlock
+	rowWidth, contentWidth, col int
+	rule                        line
+	head                        []line
+	title                       []line
+	opts                        []optionBlock
 }
 
 // optionBlock is an option's rows without its field's, which go in at slot.at.
@@ -178,7 +191,7 @@ type optionBlock struct {
 func (d *dialog) blocks(col int, th theme) []optionBlock {
 	opts := make([]optionBlock, len(d.options))
 	for i, o := range d.options {
-		prefix, st := "  ", fg(th.text)
+		prefix, st := dialogGutter, fg(th.text)
 		if i == d.sel {
 			prefix, st = cursorMark, fg(th.accent)
 		}
@@ -191,7 +204,7 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 			if i == d.sel {
 				or.rows = slices.Clone(o.drawn)
 				last := len(or.rows) - 1
-				or.rows[last].text = fg(th.accent).Render(cursorMark) + ansi.TruncateLeft(or.rows[last].text, lipgloss.Width(cursorMark), "")
+				or.rows[last].text = fg(th.accent).Render(cursorMark) + ansi.TruncateLeft(or.rows[last].text, dialogInset, "")
 			}
 			continue
 		}
@@ -201,8 +214,8 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 				continue
 			}
 			head := fmt.Sprintf("%d. %s", i+1, o.mark)
-			or.slot = fieldSlot{f: o.field, head: fg(th.accent).Render(prefix) + st.Render(head), indent: lipgloss.Width(prefix + head)}
-			if o.chosen && o.mark == "" && i != d.sel {
+			or.slot = fieldSlot{f: o.field, head: fg(th.accent).Render(prefix) + st.Render(head), indent: lipgloss.Width(prefix + head), selected: i == d.sel}
+			if o.chosen && o.mark == "" {
 				or.slot.tail = " ✔"
 			}
 			continue
@@ -219,13 +232,13 @@ func (d *dialog) blocks(col int, th theme) []optionBlock {
 		if !beside {
 			or.rows = hangLines(prefix, fg(th.accent), label, st, col)
 		}
-		or.rows = append(or.rows, shift(o.detail, 2)...)
+		or.rows = append(or.rows, shift(o.detail, dialogInset)...)
 		switch {
 		case o.field == nil || beside:
 		case o.fieldPrefix != "":
-			or.slot = fieldSlot{f: o.field, head: "  " + fg(th.muted).Render(o.fieldPrefix), indent: 2 + lipgloss.Width(o.fieldPrefix), at: len(or.rows)}
+			or.slot = fieldSlot{f: o.field, head: dialogGutter + fg(th.muted).Render(o.fieldPrefix), indent: dialogInset + lipgloss.Width(o.fieldPrefix), at: len(or.rows)}
 		default:
-			or.slot = fieldSlot{f: o.field, indent: 2, selected: i == d.sel, at: len(or.rows)}
+			or.slot = fieldSlot{f: o.field, indent: dialogInset, selected: i == d.sel, at: len(or.rows)}
 		}
 	}
 	return opts
@@ -240,13 +253,13 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 	// gap is 1 when a blank row separates the options from the foot.
 	gap := 0
 	if d.note != "" {
-		noteRows = hintRows(d.note, nil, "", s.width, th)
+		noteRows = hintRows(d.note, nil, "", s.rowWidth, th)
 	}
 	switch {
 	case d.warn != "":
-		footRows = hangLines("  ", none, d.warn, fg(th.warning), s.width)
+		footRows = hangLines(dialogGutter, none, d.warn, fg(th.warning), s.rowWidth)
 	case len(hints) > 0 || d.notice != "":
-		footRows = hintRows("", hints, d.notice, s.width, th)
+		footRows = hintRows("", hints, d.notice, s.rowWidth, th)
 	}
 	// Without options the blank row after the body already separates the foot.
 	if len(footRows) > 0 && len(s.opts) > 0 {
@@ -277,7 +290,7 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 		if d.tail && d.scroll.atEnd() {
 			d.scroll.off = len(d.body)
 		}
-		body = shift(d.scroll.window(d.body, min(limit, rest), s.width-2, th), 2)
+		body = shift(d.scroll.window(d.body, min(limit, rest), s.contentWidth, th), dialogInset)
 		cut, windowed = d.scroll.cut(), true
 	}
 	first := above + len(body)
@@ -289,19 +302,19 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 		if beside {
 			room = min(limit, maxRows-first-len(footRows)-4)
 		}
-		box := s.width - 2
+		box := s.contentWidth
 		if beside {
 			cw := p.width
 			if p.most > room {
 				cw = max(cw, ansi.StringWidth(elided(p.most, "earlier")))
 			}
-			box = min(max(cw+4, minPreviewBox), s.width-p.list-previewGap)
+			box = min(max(cw+4, minPreviewBox), s.rowWidth-p.list-previewGap)
 		}
 		if room >= 1 {
 			cut, windowed = len(p.lines) > room, true
 			switch {
 			case !beside:
-				under = append([]line{blank()}, d.previewBox(p.lines, box, room, 2, th)...)
+				under = append([]line{blank()}, d.previewBox(p.lines, box, room, dialogInset, th)...)
 			default:
 				for i, b := range d.previewBox(p.lines, box, room, previewGap, th) {
 					if i == len(all) {
@@ -343,12 +356,12 @@ func (d *dialog) fit(s *shape, hints []string, maxRows, limit int, th theme) ([]
 }
 
 // hintRows packs text, the key hints after it and the notice last into rows
-// for width, two columns in, breaking between parts and never inside one; a
+// for rowWidth, two columns in, breaking between parts and never inside one; a
 // part wider than a row is wrapped on words. All of it is dim but the key of
 // each hint, written "<key> to <verb>" as binding writes it, which is muted. A
 // hint holding " · " is still one hint; the notice is dim whole. The text, the
 // hints and the notice are text; the two columns are not.
-func hintRows(text string, hints []string, notice string, width int, th theme) []line {
+func hintRows(text string, hints []string, notice string, rowWidth int, th theme) []line {
 	dim, muted := fg(th.dim), fg(th.muted)
 	var parts []string
 	if text = clean(text); text != "" {
@@ -365,7 +378,7 @@ func hintRows(text string, hints []string, notice string, width int, th theme) [
 	if notice = clean(notice); notice != "" {
 		parts = append(parts, dim.Render(notice))
 	}
-	sep, w := dim.Render(" · "), max(1, width-2)
+	sep, w := dim.Render(" · "), max(1, rowWidth-dialogInset)
 	var rows []string
 	row := ""
 	for _, p := range parts {
@@ -382,8 +395,7 @@ func hintRows(text string, hints []string, notice string, width int, th theme) [
 	rows = append(rows, row)
 	var out []line
 	for _, r := range rows {
-		wrapped := spanned(ansi.Strip(r), strings.Split(lipgloss.Wrap(r, w, ""), "\n"))
-		out = append(out, shift(wrapped, 2)...)
+		out = append(out, shift(wrapRows(r, w), dialogInset)...)
 	}
 	return out
 }
@@ -509,7 +521,7 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []line, gap, maxRows int, 
 		rows[first] = startsLine(rows[first])
 	}
 	if pos == 1 {
-		rows = append(rows, inset(positionRow(d.sel, len(d.options), s.width, th), 2))
+		rows = append(rows, inset(positionRow(d.sel, len(d.options), s.rowWidth, th), dialogInset))
 	}
 	if kg == 1 {
 		rows = append(rows, blank())
@@ -543,7 +555,7 @@ func around(at, keep, room, total int) int {
 // positionRow is the dim row naming item sel, counted from 0, of total, cut to
 // width.
 func positionRow(sel, total, width int, th theme) string {
-	return fg(th.dim).Render(ansi.Truncate(fmt.Sprintf("  %d of %d", sel+1, total), width, ""))
+	return fg(th.dim).Render(ansi.Truncate(dialogGutter+fmt.Sprintf("%d of %d", sel+1, total), width, ""))
 }
 
 // fitsBeside reports whether draft v fits one row of inline cells. The
@@ -563,7 +575,7 @@ type fieldSlot struct {
 	head     string
 	indent   int
 	selected bool
-	// tail, when set, draws the field's text bold with tail after it.
+	// tail always reserves space, but only draws after bold text when unselected.
 	tail string
 }
 
@@ -572,16 +584,17 @@ type fieldSlot struct {
 func (s fieldSlot) rows(width, fieldMax int, th theme) []line {
 	s.f.fieldStyle(th)
 	s.f.ta.MaxHeight = fieldMax
-	s.f.ta.SetWidth(width - s.indent)
+	room := width - s.indent - lipgloss.Width(s.tail)
+	s.f.ta.SetWidth(room)
 	if s.f.secret {
-		row := secretRow(s.f, width-s.indent, th)
+		row := secretRow(s.f, room, th)
 		if s.head != "" {
 			return []line{{text: s.head + row}}
 		}
 		return []line{{text: strings.Repeat(" ", s.indent) + row}}
 	}
 	rows := strings.Split(s.f.ta.View(), "\n")
-	if s.tail != "" {
+	if s.tail != "" && !s.selected {
 		bold := fg(th.text).Bold(true)
 		for i := range rows {
 			rows[i] = bold.Render(strings.TrimRight(ansi.Strip(rows[i]), " "))
@@ -592,7 +605,7 @@ func (s fieldSlot) rows(width, fieldMax int, th theme) []line {
 	for i := range rows {
 		col := s.indent
 		if i == 0 && s.head != "" {
-			rows[i], col = s.head+rows[i], 2
+			rows[i], col = s.head+rows[i], dialogInset
 		} else {
 			rows[i] = strings.Repeat(" ", s.indent) + rows[i]
 		}

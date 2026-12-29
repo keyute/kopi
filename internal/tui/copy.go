@@ -68,7 +68,7 @@ func firstLine(s string) string {
 func (c *copyDialog) dialog(width int, _ theme) *dialog {
 	if c.width != width {
 		c.width = width
-		room := width - 2 - len(fmt.Sprintf("%d. ", len(c.labels)))
+		room := dialogContentWidth(width) - len(fmt.Sprintf("%d. ", len(c.labels)))
 		c.d.options = c.d.options[:0]
 		for _, l := range c.labels {
 			c.d.options = append(c.d.options, option{label: cut(l, room)})

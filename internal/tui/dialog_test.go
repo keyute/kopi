@@ -58,6 +58,24 @@ func TestDialogRows(t *testing.T) {
 	}
 }
 
+func TestDialogReservesTwoCellsOnEachSideBetweenFullWidthRules(t *testing.T) {
+	const width = 80
+	text := strings.Repeat("界", 38) // 76 cells.
+	d := &dialog{
+		title: text + "!", note: text, warn: text + "!",
+		options: []option{{label: strings.Repeat("x", 73)}},
+	}
+	rule := strings.Repeat("─", width)
+	rows := d.lines(width, 100, 5, mocha())
+	assert.Equal(t, []string{
+		rule, "  " + text, "  !", "  " + text, "",
+		"❭ 1. " + strings.Repeat("x", 73), "", "  " + text, "  !", rule,
+	}, plainRows(texts(rows)))
+	assert.Equal(t, []span{{from: 2, to: 78}}, rows[1].spans)
+	assert.Empty(t, rows[0].spans)
+	assert.Empty(t, rows[len(rows)-1].spans)
+}
+
 func TestDialogRowsDrawPlainTextInTheTextColour(t *testing.T) {
 	th := mocha()
 	d := dialog{title: "Pick", options: []option{{label: "Yes"}, {label: "No"}}}
@@ -83,6 +101,15 @@ func TestHintRowsDrawTheKeysMuted(t *testing.T) {
 	assert.Equal(t, []string{"  " + dim.Render("a · b")}, texts(hintRows("", []string{"a · b"}, "", 40, th)), "a hint holding the separator is one part")
 	assert.Equal(t, []string{"  " + muted.Render("esc") + dim.Render(" to close") + dim.Render(" · ") + dim.Render("failed to x")},
 		texts(hintRows("", []string{"esc to close"}, "failed to x", 40, th)), "the notice is dim whole")
+}
+
+func TestDialogNoteWrapsAHyphenInsideTheMargin(t *testing.T) {
+	d := dialog{note: "asked by Bash(cat - file)"}
+	rows := d.lines(21, 10, 5, mocha())
+	rule := strings.Repeat("─", 21)
+	assert.Equal(t, []string{rule, "  asked by Bash(cat", "  - file)", "", rule}, plainRows(texts(rows)))
+	s := selection{anchor: point{1, 0}, head: point{2, 21}}
+	assert.Equal(t, d.note, s.text(rows))
 }
 
 func TestDialogRowsOrderTheHintRow(t *testing.T) {
@@ -175,8 +202,8 @@ func TestDialogUpReturnsFromTheFirstVisualRow(t *testing.T) {
 
 func TestDialogFieldLayout(t *testing.T) {
 	const width = 30
-	// "❭ 2. No  " takes 9 cells.
-	inline := width - 9
+	// "❭ 2. No  " takes 9 cells, and 2 cells are reserved at the right.
+	inline := width - 2 - 9
 	km := newKeyMap(config.DefaultKeys())
 	d := fieldDialog()
 	assert.Equal(t, []string{"❭ 1. Yes", "  2. No  What should change?"}, plainRows(optionRows(d, width)), "the placeholder sits beside the label")
@@ -322,6 +349,27 @@ func TestDialogChosenLabellessFieldEndsWithATickUnlessSelected(t *testing.T) {
 	assert.Equal(t, []string{"❭ 1. Yes", "  2. mine ✔"}, plainRows(optionRows(d, 30)))
 	d.move(1)
 	assert.Equal(t, []string{"  1. Yes", "❭ 2. mine"}, plainRows(optionRows(d, 30)))
+}
+
+func TestDialogChosenFieldLeavesRoomForItsTickAndTheMargin(t *testing.T) {
+	km := newKeyMap(config.DefaultKeys())
+	f := newField(mocha(), km.newline, "Type something.")
+	f.ta.SetValue(strings.Repeat("x", 73))
+	d := &dialog{title: "Pick", options: []option{{label: "Yes"}, {field: &f, chosen: true}}}
+	rows := plainRows(optionRows(d, 80))
+	require.True(t, strings.HasSuffix(rows[len(rows)-1], " ✔"))
+	for _, row := range rows {
+		assert.LessOrEqual(t, ansi.StringWidth(row), 78, row)
+	}
+	require.Len(t, d.areas, 1)
+	assert.Equal(t, 5, d.areas[0].x)
+	area, fieldWidth := d.areas[0], f.ta.Width()
+
+	d.move(1)
+	focused := plainRows(optionRows(d, 80))
+	assert.Equal(t, fieldWidth, f.ta.Width(), "focusing a chosen answer does not reflow it")
+	assert.Equal(t, []fieldArea{area}, d.areas)
+	assert.NotContains(t, strings.Join(focused, "\n"), "✔")
 }
 
 func TestDialogFieldPrefixDrawsTheFieldBelowTheDetail(t *testing.T) {
@@ -810,13 +858,13 @@ func TestDialogLinesStartALineUnderTheMarkerOfACutBody(t *testing.T) {
 
 func TestDialogLinesRecordAPreviewUnderTheOptions(t *testing.T) {
 	th := mocha()
-	d := &dialog{title: "Pick", options: []option{{label: "Yes"}}, pane: &pane{lines: plain([]string{"func main() {", strings.Repeat("x", 30)})}}
+	d := &dialog{title: "Pick", options: []option{{label: "Yes"}}, pane: &pane{lines: plain([]string{"func main()", strings.Repeat("x", 30)})}}
 	rows := d.lines(20, 100, 5, th)
 
 	i := slices.IndexFunc(rows, func(r line) bool { return strings.Contains(r.text, "func main") })
 	require.GreaterOrEqual(t, i, 0)
-	assert.Equal(t, []span{{from: 4, to: 17}}, rows[i].spans, "the frame and padding are not text")
-	assert.Equal(t, [][]string{{"func main() {"}, {strings.Repeat("x", 14)}}, spanTexts(rows[i:i+2]), "a wider row is cut to the box")
+	assert.Equal(t, []span{{from: 4, to: 15}}, rows[i].spans, "the frame and padding are not text")
+	assert.Equal(t, [][]string{{"func main()"}, {strings.Repeat("x", 12)}}, spanTexts(rows[i:i+2]), "a wider row is cut to the box")
 	assert.Empty(t, rows[i-1].spans, "the frame is decoration")
 	assert.Empty(t, rows[i+2].spans)
 }
@@ -859,9 +907,9 @@ func TestDialogLinesSpansStayInsideTheirRowsAtEveryWidth(t *testing.T) {
 			for _, height := range []int{3, 4, 5, 6, 8, 10, 14, 30} {
 				d := textDialog(th)
 				d.head, d.pane = []line{inset("  tabs", 2)}, p
-				d.options = append(d.options, option{label: "A long label that has to wrap around", detail: wrapLines("detail text that wraps too", max(1, width-2))})
+				d.options = append(d.options, option{label: "A long label that has to wrap around", detail: wrapLines("detail text that wraps too", width-4)})
 				d.options = append(d.options, drawnDialog(3).options...)
-				d.body = wrapLines("alpha beta gamma delta epsilon zeta eta theta iota", max(1, width-2))
+				d.body = wrapLines("alpha beta gamma delta epsilon zeta eta theta iota", width-4)
 				for sel := range d.options {
 					d.sel = sel
 					where := fmt.Sprintf("width %d height %d sel %d", width, height, sel)

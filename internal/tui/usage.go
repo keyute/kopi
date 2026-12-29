@@ -79,7 +79,7 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 	now := time.Now()
 	expired := !u.u.Cache.Expires.IsZero() && !now.Before(u.u.Cache.Expires)
 	if u.bodyWidth != width || u.bodyTheme != th || u.expired != expired {
-		u.body, u.bodyWidth, u.bodyTheme, u.expired = plain(usageBody(u.u, width-2, th, now)), width, th, expired
+		u.body, u.bodyWidth, u.bodyTheme, u.expired = plain(usageBody(u.u, dialogContentWidth(width), th, now)), width, th, expired
 	}
 	u.d.body, u.d.hints = u.body, []string{binding(u.km.dismiss, "close")}
 	return u.d

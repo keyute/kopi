@@ -51,13 +51,13 @@ func dialogRows(t *testing.T, m *model) []string {
 }
 
 // listRow is a /tasks list row as plain text: what the task is and, flush right
-// at width, meta.
+// two cells before the edge of the screen, meta.
 func listRow(cursor bool, what, meta string, width int) string {
 	lead := "  • "
 	if cursor {
 		lead = "❭ • "
 	}
-	return lead + what + strings.Repeat(" ", width-lipgloss.Width(lead+what+meta)) + meta
+	return lead + what + strings.Repeat(" ", width-2-lipgloss.Width(lead+what+meta)) + meta
 }
 
 // runningRow is listRow for a running task, whose bullet is the spinner's frame now.
@@ -112,8 +112,8 @@ func TestTasksListCutsLongCommands(t *testing.T) {
 		submitText(m, "/tasks")
 
 		row := dialogRows(t, m)[5]
-		assert.Equal(t, "  • "+strings.Repeat("x", 51)+"…  5s", row)
-		assert.Len(t, []rune(row), 60)
+		assert.Equal(t, "  • "+strings.Repeat("x", 49)+"…  5s", row)
+		assert.Equal(t, 58, lipgloss.Width(row))
 	})
 }
 
@@ -126,7 +126,7 @@ func TestTasksListCopiesTheFullRow(t *testing.T) {
 		show, copy string
 	}{
 		{"wide label", 40, tool.TaskCompleted, 5 * time.Second, listRow(true, "世界 🔍", "5s", 40), "世界 🔍 5s"},
-		{"clipped metadata", minWidth, tool.TaskFailed, 1000 * time.Hour, "❭ • …  failed · 1000", "… failed · 1000"},
+		{"clipped metadata", minWidth, tool.TaskFailed, 1000 * time.Hour, "❭ • …  failed · 10", "… failed · 10"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, c := newTestModel(t, tc.width, 30)
@@ -793,7 +793,7 @@ func TestTasksKeepTheOffsetAcrossAWidthChange(t *testing.T) {
 		press(m, pgUp)
 		require.Positive(t, tasksOf(m).d.scroll.below)
 
-		m.Update(tea.WindowSizeMsg{Width: 20, Height: 30})
+		m.Update(tea.WindowSizeMsg{Width: 22, Height: 30})
 
 		assert.Positive(t, tasksOf(m).d.scroll.below)
 		assert.Equal(t, "  … 8 earlier lines", dialogRows(t, m)[2])

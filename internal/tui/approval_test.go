@@ -136,7 +136,7 @@ func TestApprovalRowsReachTheEndOfALongLine(t *testing.T) {
 		}
 		d.scroll.off += d.scroll.visible
 	}
-	assert.Contains(t, rows, "  0123456789END")
+	assert.Contains(t, rows, "  01234567890123456789END")
 	assert.NotContains(t, strings.Join(rows, "\n"), "more line")
 }
 
@@ -168,7 +168,7 @@ func TestApprovalRowsKeepTheOffsetAcrossAWidthChange(t *testing.T) {
 
 	for _, width := range []int{24, 80} {
 		rows := plainRows(p.dialog(width, mocha()).rows(width, 100, 4, mocha()))
-		assert.Equal(t, width, p.preview.width+2)
+		assert.Equal(t, width, p.preview.width+4)
 		assert.Equal(t, "  … 30 earlier lines", ansi.Strip(rows[2]), "width %d", width)
 	}
 }
@@ -439,10 +439,10 @@ func TestApprovalBodyCarriesThePreviewSpans(t *testing.T) {
 	a := editApproval()
 	a.Preview = append(a.Preview, tool.PreviewLine{Kind: tool.Context, Text: "keep this line that wraps"})
 	p := newApprovalDialog(&a, &km, mocha())
-	body := p.dialog(14, mocha()).body
+	body := p.dialog(20, mocha()).body
 
-	assert.Equal(t, [][]string{{"old"}, {"new"}, {"keep this"}, {"line that"}, {"wraps"}}, spanTexts(body), "the sign column is not text")
-	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace, joinSpace}, []join{body[0].spans[0].join, body[1].spans[0].join, body[2].spans[0].join, body[3].spans[0].join, body[4].spans[0].join})
+	assert.Equal(t, [][]string{{"old"}, {"new"}, {"keep this line"}, {"that wraps"}}, spanTexts(body), "the sign column is not text")
+	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace}, []join{body[0].spans[0].join, body[1].spans[0].join, body[2].spans[0].join, body[3].spans[0].join})
 }
 
 // argumentPreview is the lines of an arguments preview: plain values, a block,

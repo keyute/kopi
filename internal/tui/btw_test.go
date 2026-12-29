@@ -28,7 +28,7 @@ func TestBtwOpensOnAskedAndAnswersInPlace(t *testing.T) {
 	const title, status = "  Side question", "Answering…"
 	assert.Equal(t, []string{
 		rule,
-		title + strings.Repeat(" ", 72-lipgloss.Width(title+status)) + status,
+		title + strings.Repeat(" ", 70-lipgloss.Width(title+status)) + status,
 		"",
 		"  what was the name of that config file again?",
 		"",
@@ -53,7 +53,7 @@ func TestBtwOpensOnAskedAndAnswersInPlace(t *testing.T) {
 }
 
 func TestBtwPendingHeaderResizesAtTheFitThreshold(t *testing.T) {
-	const exact = 27 // 15 cells for the indented title, 2 for the gap and 10 for the status.
+	const exact = 29 // 15 for the indented title, 2 for the gap, 10 for the status, 2 for the margin.
 	m, _ := newTestModel(t, exact, 30)
 	asked(m, 1, "why?")
 	rule := strings.Repeat("─", exact)
@@ -85,7 +85,7 @@ func TestBtwPendingHeaderCopyOmitsPadding(t *testing.T) {
 		width int
 		want  string
 	}{
-		{"combined", 72, "Side question Answering…"},
+		{"combined", 80, "Side question Answering…"},
 		{"stacked", minWidth, "Side question\nAnswering…"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

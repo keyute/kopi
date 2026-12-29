@@ -263,11 +263,11 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 			"",
 			"❭ • agent #5",
 			"  Survey · 1/1",
-			"    • explorer › list route files        40s · 12.3k",
+			"    • explorer › list route files      40s · 12.3k",
 			"  Review · 0/3",
-			"    " + spinnerFrame(time.Now()) + " reviewer › users.ts                48s · 18.2k",
-			"    • reviewer › pay.ts        failed · 1m 3s · 9.0k",
-			"    • reviewer › auth.ts                      queued",
+			"    " + spinnerFrame(time.Now()) + " reviewer › users.ts              48s · 18.2k",
+			"    • reviewer › pay.ts      failed · 1m 3s · 9.0k",
+			"    • reviewer › auth.ts                    queued",
 			"",
 			"  enter to view · esc to close",
 			rule,
@@ -284,8 +284,8 @@ func TestWorkflowDialogCopiesTheFullAgentRow(t *testing.T) {
 		tokens      int
 		show, copy  string
 	}{
-		{"wide label", "Review", 40, tool.TaskCompleted, 40 * time.Second, 12_300, "❭   • 審査 › 資料" + strings.Repeat(" ", 12) + "40s · 12.3k", "審査 › 資料 40s · 12.3k"},
-		{"clipped metadata", "Review", minWidth, tool.TaskFailed, 63 * time.Second, 9000, "❭   • …  failed · 1m", "… failed · 1m"},
+		{"wide label", "Review", 40, tool.TaskCompleted, 40 * time.Second, 12_300, "❭   • 審査 › 資料" + strings.Repeat(" ", 10) + "40s · 12.3k", "審査 › 資料 40s · 12.3k"},
+		{"clipped metadata", "Review", minWidth, tool.TaskFailed, 63 * time.Second, 9000, "❭   • …  failed ·", "… failed ·"},
 		{"no metadata", "", minWidth, tool.TaskCompleted, 0, 0, "❭ • 審査 › 資料", "審査 › 資料"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -309,7 +309,7 @@ func TestWorkflowDialogCopiesTheFullAgentRow(t *testing.T) {
 
 func TestWorkflowDialogHeaderCombinesWhenTheDescriptionFloorFits(t *testing.T) {
 	th := mocha()
-	w := workflowDialog{d: &dialog{}, th: th, width: 79, run: app.WorkflowStatus{
+	w := workflowDialog{d: &dialog{}, th: th, width: 81, run: app.WorkflowStatus{
 		Description: "audit route handlers", State: tool.TaskStopped, Done: 1, Failed: 1, Running: 1, Queued: 1,
 	}}
 	elapsed := 59*time.Minute + 59*time.Second
@@ -319,7 +319,7 @@ func TestWorkflowDialogHeaderCombinesWhenTheDescriptionFloorFits(t *testing.T) {
 	progress := progressBar(w.run, th) + "  " + text.Render("1/4 · 1 failed") + text.Render(" · ") + fg(th.warning).Render("stopped") + text.Render(" · ") + text.Render("59m 59s")
 	row := w.d.lines(w.width, 20, 5, th)[1]
 	assert.Equal(t, "  "+text.Bold(true).Render("Workflow › audit route…")+"  "+progress, row.text)
-	assert.Equal(t, w.width, lipgloss.Width(row.text))
+	assert.Equal(t, 79, lipgloss.Width(row.text))
 	s := selection{anchor: point{0, 0}, head: point{0, w.width}}
 	assert.Equal(t, "Workflow › audit route… ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  1/4 · 1 failed · stopped · 59m 59s", s.text([]line{row}))
 
@@ -363,7 +363,7 @@ func TestWorkflowDialogStackedHeaderBarStaysPutAtClockRollover(t *testing.T) {
 	for _, tc := range []struct {
 		width  int
 		prefix string
-	}{{43, ""}, {44, bar}} {
+	}{{45, ""}, {46, bar}} {
 		w := workflowDialog{d: &dialog{}, th: mocha(), width: tc.width, run: run}
 		w.header(59 * time.Second)
 		require.Len(t, w.d.head, 2)
@@ -377,8 +377,8 @@ func TestWorkflowDialogStackedHeaderBarStaysPutAtClockRollover(t *testing.T) {
 func TestWorkflowDialogPhaseHeadingKeepsMultiDigitCounts(t *testing.T) {
 	w := workflowDialog{th: mocha(), width: minWidth}
 	row := w.heading(strings.Repeat("監査", 10), 12, 123)
-	assert.Equal(t, "  監査監査… · 12/123", ansi.Strip(row))
-	assert.LessOrEqual(t, lipgloss.Width(row), w.width)
+	assert.Equal(t, "  監査監… · 12/123", ansi.Strip(row))
+	assert.LessOrEqual(t, lipgloss.Width(row), 18)
 }
 
 func TestWorkflowDialogHeaderResizesAndKeepsTheAgentVisible(t *testing.T) {
@@ -389,7 +389,7 @@ func TestWorkflowDialogHeaderResizesAndKeepsTheAgentVisible(t *testing.T) {
 		press(m, down)
 		box := workflowBox(t, m)
 		const title, progress = "  Workflow › audit route handlers", "▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  1/4 · 1 failed · 2m 10s"
-		assert.Equal(t, title+strings.Repeat(" ", 100-lipgloss.Width(title+progress))+progress, box[1])
+		assert.Equal(t, title+strings.Repeat(" ", 98-lipgloss.Width(title+progress))+progress, box[1])
 		assert.Empty(t, box[2], "only one header row")
 
 		m.Update(tea.WindowSizeMsg{Width: 52, Height: 30})
@@ -408,7 +408,7 @@ func TestWorkflowDialogHeaderResizesAndKeepsTheAgentVisible(t *testing.T) {
 
 func TestWorkflowDialogHeaderKeepsItsHeightAsTimeAndFailureChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, c := workflowModel(t, 79)
+		m, c := workflowModel(t, 81)
 		setRun(m, c, func(r *fakeRun) {
 			r.status.Started = time.Now().Add(-59 * time.Second)
 			r.status.Failed, r.status.Queued = 0, 2
@@ -418,7 +418,7 @@ func TestWorkflowDialogHeaderKeepsItsHeightAsTimeAndFailureChange(t *testing.T) 
 			box := workflowBox(t, m)
 			assert.True(t, strings.HasPrefix(box[1], "  Workflow › "+desc+"  "), "%q", box[1])
 			assert.True(t, strings.HasSuffix(box[1], suffix), "%q", box[1])
-			assert.Equal(t, m.width, lipgloss.Width(box[1]))
+			assert.Equal(t, 79, lipgloss.Width(box[1]))
 			assert.Empty(t, box[2], "the header still takes one row")
 		}
 		check("audit route handlers", "1/4 · 59s")
@@ -467,7 +467,7 @@ func TestWorkflowDialogBulletsFollowTheState(t *testing.T) {
 
 func TestWorkflowDialogHeaderNamesAnEndedRunAndStopsCounting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m, c := workflowModel(t, 52)
+		m, c := workflowModel(t, 54)
 		openFromRow(t, m)
 		end := time.Now().Add(-10 * time.Second)
 

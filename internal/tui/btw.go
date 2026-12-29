@@ -61,18 +61,18 @@ func (b *btwDialog) dialog(width int, th theme) *dialog {
 		return b.d
 	}
 	b.width, b.th = width, th
-	b.d.body = b.rows(width-2, th)
+	b.d.body = b.rows(dialogContentWidth(width), th)
 	const title = "Side question"
 	if b.ended {
 		b.d.head, b.d.title = nil, title
 		b.d.hints = []string{binding(b.km.dismiss, "close")}
 	} else {
-		left := inset("  "+fg(th.text).Bold(true).Render(title), 2)
+		left := inset(dialogGutter+fg(th.text).Bold(true).Render(title), dialogInset)
 		status := fg(th.dim).Render("Answering…")
-		if combined, ok := flushRight(left, status, width); ok {
+		if combined, ok := flushRight(left, status, dialogRowWidth(width)); ok {
 			b.d.head = []line{combined}
 		} else {
-			b.d.head = []line{left, inset("  "+status, 2)}
+			b.d.head = []line{left, inset(dialogGutter+status, dialogInset)}
 		}
 		b.d.title = ""
 		b.d.hints = []string{binding(b.km.dismiss, "cancel")}
