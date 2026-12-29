@@ -1,7 +1,6 @@
 package transcript
 
 import (
-	"slices"
 	"strconv"
 	"time"
 
@@ -84,9 +83,8 @@ type Assistant struct {
 
 type Row struct{ Call Call }
 
-// Group folds two or more consecutive calls of which one succeeded, running
-// ones included, in start order. Sealed is false while it is the last block
-// or a call of it runs.
+// Group folds two or more adjacent non-solo calls in start order. Sealed is
+// false while a call runs or the group is the last block of the live transcript.
 type Group struct {
 	key    string
 	Calls  []Call
@@ -154,11 +152,19 @@ func (b Command) Key() string   { return b.key }
 func (t *Transcript) Blocks() []Block {
 	var (
 		blocks  []Block
-		stretch []Call
+		calls   []Call
+		running bool
 	)
-	flush := func(historical bool) {
-		blocks = appendStretch(blocks, stretch, historical)
-		stretch = nil
+	flush := func(closed bool) {
+		switch len(calls) {
+		case 0:
+			return
+		case 1:
+			blocks = append(blocks, Row{Call: calls[0]})
+		default:
+			blocks = append(blocks, Group{key: "group:" + calls[0].ID, Calls: calls, Sealed: closed && !running})
+		}
+		calls, running = nil, false
 	}
 	for i, it := range t.items {
 		if i == t.boundary {
@@ -168,10 +174,16 @@ func (t *Transcript) Blocks() []Block {
 			continue
 		}
 		if it.kind == callItem {
-			stretch = append(stretch, it.call)
+			if it.call.solo {
+				flush(true)
+				blocks = append(blocks, Row{Call: it.call})
+			} else {
+				calls = append(calls, it.call)
+				running = running || it.call.State == Running
+			}
 			continue
 		}
-		flush(i < t.boundary)
+		flush(true)
 		key := "item:" + strconv.Itoa(i)
 		switch it.kind {
 		case userItem:
@@ -192,49 +204,12 @@ func (t *Transcript) Blocks() []Block {
 			blocks = append(blocks, Retry{key: key, Attempt: it.retry.Attempt, Max: it.retry.Max, Until: it.retry.Until, Reason: it.retry.Reason})
 		}
 	}
-	flush(len(t.items) <= t.boundary)
-
-	for i, b := range blocks {
-		switch b := b.(type) {
-		case Group:
-			b.Sealed = (b.Sealed || i < len(blocks)-1) && !slices.ContainsFunc(b.Calls, func(c Call) bool { return c.State == Running })
-			blocks[i] = b
-		case Retry:
-			b.Counting = i == len(blocks)-1
+	flush(len(t.items) == t.boundary)
+	if i := len(blocks) - 1; i >= 0 {
+		if b, ok := blocks[i].(Retry); ok {
+			b.Counting = true
 			blocks[i] = b
 		}
-	}
-	return blocks
-}
-
-// appendStretch splits the stretch at each call that is neither ok nor running
-// and each solo call, which are rows of their own.
-func appendStretch(blocks []Block, stretch []Call, historical bool) []Block {
-	var segment []Call
-	flush := func() {
-		blocks = appendSegment(blocks, segment, historical)
-		segment = nil
-	}
-	for _, c := range stretch {
-		if c.solo || c.State != OK && c.State != Running {
-			flush()
-			blocks = append(blocks, Row{Call: c})
-			continue
-		}
-		segment = append(segment, c)
-	}
-	flush()
-	return blocks
-}
-
-// appendSegment folds a segment of two or more calls into a group once one of
-// them succeeded; until then its calls are rows.
-func appendSegment(blocks []Block, segment []Call, historical bool) []Block {
-	if len(segment) >= 2 && slices.ContainsFunc(segment, func(c Call) bool { return c.State == OK }) {
-		return append(blocks, Group{key: "group:" + segment[0].ID, Calls: segment, Sealed: historical})
-	}
-	for _, c := range segment {
-		blocks = append(blocks, Row{Call: c})
 	}
 	return blocks
 }

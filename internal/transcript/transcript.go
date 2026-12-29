@@ -244,6 +244,7 @@ func (t *Transcript) settleUnfinished() {
 	for i := range t.items {
 		if t.items[i].kind == callItem && t.items[i].call.State == Running {
 			t.items[i].call.State = Unfinished
+			t.items[i].call.Preview = nil
 			t.items[i].call.clearLive()
 		}
 	}

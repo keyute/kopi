@@ -81,6 +81,34 @@ func TestClickOnMemberTogglesItsOutputOnly(t *testing.T) {
 	})
 }
 
+func TestMixedGroupDetailsOpenByClickAndCtrlO(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 60, 30)
+		send(m, start("a"), start("b"))
+		assert.Equal(t, []string{"", "• 2 running", "  ↳ a.go", "  ↳ b.go"}, body(m))
+		send(m, event.ToolEnd{CallID: "b", IsError: true, Summary: "failed", Body: "failure output"},
+			event.ToolEnd{CallID: "a", Kind: event.EndRejected, Summary: "rejected", Body: "use another file"},
+			start("c"), event.ToolEnd{CallID: "c", Kind: event.EndInterrupted, Body: "partial output"})
+		const summary = "1 rejected, 1 failed, 1 interrupted"
+		members := []string{"  ↳ a.go · rejected", "  ↳ b.go · failed", "  ↳ c.go · interrupted"}
+		assert.Equal(t, append([]string{"", "• " + summary}, members...), body(m))
+
+		send(m, event.TextDelta{Text: "Done."})
+		require.Equal(t, []string{"", "▸ " + summary, "", "Done."}, body(m))
+		clickText(t, m, "▸ "+summary)
+		require.Equal(t, []string{"", "▾ " + summary, members[0], members[1], members[2], "", "Done."}, body(m))
+
+		for i, detail := range []string{"      use another file", "      failure output", "      partial output"} {
+			clickText(t, m, members[i])
+			assert.Contains(t, body(m), detail)
+			clickText(t, m, members[i])
+			assert.NotContains(t, body(m), detail)
+		}
+		press(m, ctrlO)
+		assert.Equal(t, []string{"", "▾ " + summary, members[0], "      use another file", members[1], "      failure output", members[2], "      partial output", "", "Done."}, body(m))
+	})
+}
+
 func TestClosingThenReopeningShowsMembersCollapsed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := newTestModel(t, 40, 30)
@@ -165,7 +193,7 @@ func TestLongFailureOpensByClickAndByCtrlO(t *testing.T) {
 		}
 		out := strings.Join(lines, "\n")
 		send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Summary: "exit code 1 · 12 lines", Output: out, Body: out})
-		collapsed := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines", "      … 7 earlier lines", "      l8", "      l9", "      l10", "      l11", "      l12"}
+		collapsed := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines"}
 		require.Equal(t, collapsed, body(m))
 
 		open := []string{"", "• a.go", "  ↳ exit code 1 · 12 lines"}

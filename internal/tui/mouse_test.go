@@ -1222,6 +1222,7 @@ func TestDragOverANestedListKeepsItsIndent(t *testing.T) {
 func TestDragOverAToolRowCopiesWithoutItsGutter(t *testing.T) {
 	m, _ := newTestModel(t, 40, 40)
 	send(m, start("a"), event.ToolEnd{CallID: "a", IsError: true, Summary: "exit code 1", Output: "boom\nbang", Body: "boom\nbang"})
+	press(m, ctrlO)
 	title := rowWith(t, m, "• a.go")
 
 	cmd := dragBetween(m, 0, title, 39, rowWith(t, m, "      bang"))
@@ -1230,6 +1231,28 @@ func TestDragOverAToolRowCopiesWithoutItsGutter(t *testing.T) {
 	lit := reverseVideo.FindStringIndex(strings.Split(m.View().Content, "\n")[title])
 	require.NotNil(t, lit)
 	assert.Equal(t, "• ", ansi.Strip(strings.Split(m.View().Content, "\n")[title][:lit[0]]), "the glyph is not lit")
+}
+
+func TestWrappedMixedGroupKeepsCopyTextAndFoldHits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, minWidth, 30)
+		send(m, start("a"), ok("a", "1 line"), start("é"),
+			event.ToolEnd{CallID: "é", IsError: true, Summary: "failed while opening 世界", Body: "output"}, event.TextDelta{Text: "Done."})
+		top := rowWith(t, m, "▸ Read 1 file")
+		assertCopied(t, m, dragBetween(m, 0, top, minWidth-1, top+1), "Read 1 file, 1 failed")
+		assert.Contains(t, screen(m)[top], "▸")
+
+		clickRow(m, top+1)
+		assert.Contains(t, screen(m)[top], "▾")
+		first, last := rowWith(t, m, "é.go"), rowWith(t, m, "世界")
+		require.Greater(t, last, first)
+		m.clip = &fakeClipboard{}
+		assertCopied(t, m, dragBetween(m, 0, first, minWidth-1, last), "é.go · failed while opening 世界")
+		assert.NotContains(t, body(m), "      output")
+
+		clickRow(m, last)
+		assert.Contains(t, body(m), "      output")
+	})
 }
 
 func TestTripleClickTakesTheWholeLineAcrossWraps(t *testing.T) {
