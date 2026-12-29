@@ -290,8 +290,11 @@ func (m *model) autoScroll() tea.Cmd {
 func (m *model) release() tea.Cmd {
 	d := m.ptr.drag
 	if d.region == regionTranscript && d.count == 1 && !d.moved && d.at.Y < m.transcriptHeight() && d.hit.kind != hitNone && !m.view().folds.all {
-		v := m.view()
-		m.foldAt(m.clickTop(d), func() { v.folds.click(d.hit) })
+		var reveal hit
+		if m.view().folds.click(d.hit) && m.canReveal(d) {
+			reveal = d.hit
+		}
+		m.foldAt(d.top, reveal)
 		return nil
 	}
 	m.ptr.drag = drag{}
@@ -326,21 +329,14 @@ func (m *model) release() tea.Cmd {
 	return nil
 }
 
-// clickTop is how far the viewport may move when opening the final item.
-// Use the held lines to find its title, and don't reveal an already clipped title.
-func (m *model) clickTop(d drag) int {
+// canReveal checks the held view: only the final item with a visible title
+// can move the top, and only while following.
+func (m *model) canReveal(d drag) bool {
 	v := m.view()
-	if !v.follow || v.folds.opened(d.hit) {
-		return d.top
-	}
-	at := d.press.line
-	if slices.ContainsFunc(v.lines[at+1:], func(l line) bool { return l.itemStart }) {
-		return d.top
-	}
-	for at > d.top && !v.lines[at].itemStart {
-		at--
-	}
-	return at
+	startsItem := func(l line) bool { return l.itemStart }
+	return v.follow &&
+		!slices.ContainsFunc(v.lines[d.press.line+1:], startsItem) &&
+		slices.ContainsFunc(v.lines[d.top:d.press.line+1], startsItem)
 }
 
 // copy puts text on the clipboard both through the terminal (OSC 52, which

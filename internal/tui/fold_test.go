@@ -307,6 +307,52 @@ func TestClickFinalGroupMemberRevealsItsOutput(t *testing.T) {
 	})
 }
 
+func TestClickFinalMemberUsesItsTitleAfterLivePreviewShrinks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)},
+			event.ToolOutput{CallID: "a", Text: strings.Repeat("preview\n", 5)},
+			start("b"), okOut("b", "30 lines", linesOf(30)))
+		const title = "  ↳ b.go · 30 lines"
+		require.True(t, m.view().follow)
+		require.Contains(t, screen(m), "      preview")
+		row := rowOf(t, m, title)
+		pressAt(m, 4, row)
+		send(m, event.ToolOutput{CallID: "a", Text: "short preview"})
+		require.Equal(t, title, screen(m)[row])
+
+		releaseAt(m, 4, row)
+
+		assert.Equal(t, title, screen(m)[0])
+		assert.Contains(t, screen(m), "      line 0")
+		assert.False(t, m.view().follow)
+	})
+}
+
+func TestClickCollapseKeepsTopWhenNoticesArrive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := newTestModel(t, 40, 20)
+		notices(m, 10)
+		send(m, start("a"), okOut("a", "3 lines", linesOf(3)))
+		clickText(t, m, "• a.go")
+		require.True(t, m.view().follow)
+		require.Contains(t, screen(m), "      line 0")
+		top := m.top()
+		row := rowOf(t, m, "• a.go")
+		time.Sleep(time.Second)
+		pressAt(m, 4, row)
+		notices(m, 4)
+
+		releaseAt(m, 4, row)
+
+		assert.NotContains(t, body(m), "      line 0")
+		assert.Equal(t, top, m.top())
+		assert.Greater(t, m.maxOffset(), top)
+		assert.False(t, m.view().follow)
+	})
+}
+
 func TestClickFinalRowStopsAtItsWrappedTitle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := newTestModel(t, 32, 20)

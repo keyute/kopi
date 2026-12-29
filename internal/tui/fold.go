@@ -70,25 +70,17 @@ func (f *folds) settle(blocks []transcript.Block) {
 	}
 }
 
-// opened reports the manual fold state of what h names.
-func (f *folds) opened(h hit) bool {
-	switch h.kind {
-	case hitHandle:
-		return f.open[h.id]
-	case hitOutput:
-		return f.expanded[h.id]
-	}
-	return false
-}
-
-// click toggles what h names.
-func (f *folds) click(h hit) {
+// click toggles what h names and reports whether it opened.
+func (f *folds) click(h hit) bool {
 	switch h.kind {
 	case hitHandle:
 		f.open[h.id] = !f.open[h.id]
+		return f.open[h.id]
 	case hitOutput:
 		f.expanded[h.id] = !f.expanded[h.id]
+		return f.expanded[h.id]
 	}
+	return false
 }
 
 // toggleAll flips show-all; turning it off clears every expansion.

@@ -804,16 +804,26 @@ func (m *model) turnEnded(v *view, id string, ev event.TurnEnd) *view {
 // holdTop applies a fold change without moving the first visible line unless
 // the transcript shrinks past it.
 func (m *model) holdTop(change func()) {
-	m.foldAt(m.top(), change)
+	top := m.top()
+	change()
+	m.foldAt(top, hit{})
 }
 
-// foldAt applies a fold change and moves the top toward the new bottom no
-// further than top. Following stops unless the view reaches the bottom.
-func (m *model) foldAt(top int, change func()) {
+// foldAt redraws after a fold change, capping scroll at top or the revealed
+// fold's title. Following stops unless the view reaches the bottom.
+func (m *model) foldAt(top int, reveal hit) {
 	v := m.view()
 	m.ptr.clearSelection()
-	change()
 	m.relayout()
+	if reveal.kind != hitNone {
+		at := slices.IndexFunc(v.lines, func(l line) bool { return l.hit == reveal })
+		for ; at >= 0; at-- {
+			if v.lines[at].itemStart {
+				top = at
+				break
+			}
+		}
+	}
 	bottom := m.maxOffset()
 	v.offset = min(top, bottom)
 	v.follow = v.offset == bottom
