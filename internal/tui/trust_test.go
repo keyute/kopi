@@ -234,26 +234,22 @@ func TestTrustRowsScrollBack(t *testing.T) {
 	assert.Equal(t, top, trustScreen(m))
 }
 
-func TestTrustRowsWithNoRoomForTheBodyShowOnlyTheOptions(t *testing.T) {
-	m := newTrustTestModel(trustReq)
-	m.Update(tea.WindowSizeMsg{Width: 60, Height: 9})
-	rule := strings.Repeat("─", 60)
-	want := []string{
-		rule,
-		"  Do you trust this folder?",
-		"",
-		"❭ 1. Yes, trust this folder",
-		"  2. Yes, for this run only",
-		"  3. No, don't trust",
-		"",
-		"  enter to choose · esc to decide later",
-		rule,
+func TestTrustRowsKeepTheFolderAndPagingAtShortHeights(t *testing.T) {
+	for _, height := range []int{9, 10} {
+		m := newTrustTestModel(trustReq)
+		m.Update(tea.WindowSizeMsg{Width: 60, Height: height})
+		rows := trustScreen(m)
+		rule := strings.Repeat("─", 60)
+		assert.Len(t, rows, height)
+		assert.Equal(t, rule, rows[0])
+		assert.Equal(t, rule, rows[len(rows)-1])
+		assert.Contains(t, rows, "  /w/proj")
+		assert.Contains(t, rows, "❭ 1. Yes, trust this folder")
+		assert.Contains(t, rows, "  2. Yes, for this run only")
+		assert.Contains(t, rows, "  3. No, don't trust")
+		assert.Contains(t, strings.Join(rows, "\n"), scrollHint(&m.keys))
+		assert.Positive(t, m.dialog.scroll.visible)
 	}
-	assert.Equal(t, want, trustScreen(m))
-
-	trustPress(m, tea.KeyPressMsg{Code: tea.KeyPgDown})
-
-	assert.Equal(t, want, trustScreen(m))
 }
 
 func TestTrustRowsShowTheScrollHintOnlyWhileCut(t *testing.T) {
@@ -261,15 +257,6 @@ func TestTrustRowsShowTheScrollHintOnlyWhileCut(t *testing.T) {
 	assert.NotContains(t, strings.Join(trustScreen(m), "\n"), "to scroll")
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
 	assert.Contains(t, strings.Join(trustScreen(m), "\n"), scrollHint(&m.keys))
-}
-
-func TestTrustRowsKeepTheMarkerWithoutTheHintWhenTheHintWouldStarveTheLists(t *testing.T) {
-	req := app.TrustRequest{Folder: "/w/proj", Instructions: []string{"/w/proj/AGENTS.md"}, Servers: []string{"a: a-mcp", "b: b-mcp", "c: c-mcp"}, Saved: true}
-	m := newTrustTestModel(req)
-	m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
-	screen := strings.Join(trustScreen(m), "\n")
-	assert.Contains(t, screen, "  … 14 more lines")
-	assert.NotContains(t, screen, scrollHint(&m.keys))
 }
 
 func TestTrustRowsScrollWrappedInstructionPaths(t *testing.T) {
@@ -511,23 +498,60 @@ func TestTrustPagingReachesTheLastServerAndReturns(t *testing.T) {
 }
 
 func TestTrustPagingShowsContentAtShortNarrowSizes(t *testing.T) {
-	req := app.TrustRequest{Folder: "/w/proj", Servers: []string{"docs: docs-mcp"}, Saved: true}
-	for _, height := range []int{14, 15, 16} {
-		t.Run(fmt.Sprintf("28x%d", height), func(t *testing.T) {
-			m := newTrustTestModel(req)
-			m.Update(tea.WindowSizeMsg{Width: 28, Height: height})
-			top := trustScreen(m)
-			assert.Contains(t, top, "  /w/proj")
-			assert.Contains(t, top, "  "+scrollHint(&m.keys))
+	req := app.TrustRequest{Folder: "/w/proj", Servers: []string{"docs-mcp", "agent-mcp"}, Instructions: []string{"/w/AGENTS.md"}, Skills: []string{"/w/skills"}, Saved: true}
+	for _, width := range []int{minWidth, 28, 29} {
+		full := newTrustTestModel(req)
+		full.Update(tea.WindowSizeMsg{Width: width, Height: 100})
+		preferred := len(full.rows())
+		require.False(t, full.dialog.scroll.cut(), "the preferred layout fits the entire body at width %d", width)
+		body := plainRows(texts(shift(full.body, dialogInset)))
+		rule := strings.Repeat("─", width)
+		for height := 4; height <= preferred; height++ {
+			t.Run(fmt.Sprintf("%dx%d", width, height), func(t *testing.T) {
+				m := newTrustTestModel(req)
+				m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+				top := trustScreen(m)
+				require.Len(t, top, height)
+				assert.Contains(t, top, "  /w/proj")
+				assert.True(t, slices.ContainsFunc(top, func(row string) bool { return strings.HasPrefix(row, "❭ 1. ") }))
+				if width == 28 && height >= 13 && height <= 16 {
+					assert.Contains(t, top, "  "+scrollHint(&m.keys))
+					if height == 13 {
+						assert.NotContains(t, top, "", "the folder and hints take the space of the gaps")
+						require.False(t, trustPress(m, pgDown))
+						next := trustScreen(m)
+						assert.Contains(t, next, body[2], "the first Page Down crosses the spacer after the folder")
+						assert.NotContains(t, next, "", "the page has real content")
+						require.False(t, trustPress(m, tea.KeyPressMsg{Code: tea.KeyPgUp}))
+						assert.Equal(t, top, trustScreen(m))
+					}
+				}
 
-			assert.True(t, slices.Contains(trustReach(m), "    docs: docs-mcp"), "Page Down reaches the declared server")
-			assert.Contains(t, trustScreen(m), "  later.", "Page Down reaches the final line")
-			for range len(m.body) {
-				assert.False(t, trustPress(m, tea.KeyPressMsg{Code: tea.KeyPgUp}))
-				trustScreen(m)
-			}
-			assert.Equal(t, top, trustScreen(m), "Page Up returns to the folder")
-		})
+				page := top
+				for _, k := range []tea.KeyPressMsg{pgDown, {Code: tea.KeyPgUp}} {
+					seen := make(map[string]bool)
+					for range len(body) + 1 {
+						first := slices.Index(page, rule)
+						require.GreaterOrEqual(t, first, 0)
+						assert.Equal(t, rule, page[len(page)-1])
+						for _, row := range page[first+1:] {
+							seen[row] = true
+						}
+						require.False(t, trustPress(m, k))
+						page = trustScreen(m)
+					}
+					for _, row := range body {
+						if row != "" {
+							assert.True(t, seen[row], "%s never showed %q", k, row)
+						}
+					}
+					if k.Code == tea.KeyPgDown {
+						assert.Contains(t, page, body[len(body)-1], "Page Down reaches the final line")
+					}
+				}
+				assert.Equal(t, top, page, "Page Up returns to the folder")
+			})
+		}
 	}
 }
 
@@ -551,7 +575,7 @@ func TestTrustRowsKeepBothRulesWhenTheFixedRowsDoNotFit(t *testing.T) {
 		m.Update(tea.WindowSizeMsg{Width: 60, Height: 4})
 		rows := trustScreen(m)
 		rule := strings.Repeat("─", 60)
-		assert.Equal(t, []string{rule, "❭ 1. Yes, trust this folder", "  1 of 3", rule}, rows)
+		assert.Equal(t, []string{rule, "  /w/proj", "❭ 1. Yes, trust this folder", rule}, rows)
 	}
 }
 

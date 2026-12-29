@@ -235,9 +235,9 @@ func (q *questionDialog) dialog(width int, th theme) *dialog {
 	if at := [2]int{q.tab, d.sel}; at != q.scrollAt {
 		d.scroll.off, q.scrollAt = 0, at
 	}
-	d.head = nil
+	d.head, d.headGap = nil, false
 	if strip := q.strip(dialogRowWidth(width), th); strip != "" {
-		d.head = []line{inset(strip, dialogInset), blank()}
+		d.head, d.headGap = []line{inset(strip, dialogInset)}, true
 	}
 	if q.tab == len(q.qs) {
 		q.fillReview(width, th)

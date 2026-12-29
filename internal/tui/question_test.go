@@ -750,6 +750,77 @@ func TestQuestionPageKeysScrollACutPreview(t *testing.T) {
 	assert.NotContains(t, strings.Join(screen(m), "\n"), "earlier lines")
 }
 
+func TestQuestionPagesThroughShortPreviewsInBothDirections(t *testing.T) {
+	var tokens []string
+	for i := range 12 {
+		tokens = append(tokens, fmt.Sprintf("item-%02d!", i))
+	}
+	qs := previewQuestion("```\n" + strings.Join(tokens, "\n") + "\n```")
+	for _, w := range []struct{ width, minimum int }{{40, 6}, {80, 5}} {
+		for height := w.minimum; height <= w.minimum+4; height++ {
+			t.Run(fmt.Sprintf("%dx%d", w.width, height), func(t *testing.T) {
+				m, _ := newTestModel(t, w.width, height)
+				send(m, event.QuestionRequested{Token: 7, Questions: qs})
+				top := screen(m)
+				assert.Contains(t, strings.Join(top, "\n"), tokens[0])
+				for _, k := range []tea.KeyPressMsg{pgDown, {Code: tea.KeyPgUp}} {
+					var seen strings.Builder
+					for range len(tokens) {
+						rows := screen(m)
+						require.Len(t, rows, height)
+						page := strings.Join(rows, "\n")
+						assert.Contains(t, page, "❭ 1. Postgres")
+						assert.Contains(t, page, "┌")
+						assert.Contains(t, page, "└")
+						seen.WriteString(page)
+						press(m, k)
+					}
+					for _, token := range tokens {
+						assert.Contains(t, seen.String(), token, "paging with %s", k)
+					}
+				}
+				assert.Equal(t, top, screen(m), "Page Up returns to the start")
+			})
+		}
+	}
+}
+
+func TestQuestionTabGapYieldsToThePreview(t *testing.T) {
+	qs := append(previewQuestion("preview text"), choice("other", false, "A", "B"))
+	rows := plainQuestionRows(qs, 0, 80, 5, 6)
+	assert.Len(t, rows, 6)
+	assert.Contains(t, rows[1], "db")
+	assert.Contains(t, rows[2], "❭ 1. Postgres")
+	assert.Contains(t, rows[3], "preview text")
+}
+
+func TestQuestionKeepsTheNoteEditorAndPreviewBeforeDetail(t *testing.T) {
+	qs := previewQuestion("preview text")
+	qs[0].Options[0].Description = strings.Repeat("option detail ", 12)
+	for _, w := range []struct{ width, minimum int }{{40, 7}, {80, 5}} {
+		t.Run(fmt.Sprint(w.width), func(t *testing.T) {
+			m, _ := newTestModel(t, w.width, 30)
+			send(m, event.QuestionRequested{Token: 7, Questions: qs})
+			press(m, tab)
+			pasteText(m, "first draft row\nediting here")
+			for _, height := range []int{3, 4, w.minimum, w.minimum + 2} {
+				m.Update(tea.WindowSizeMsg{Width: w.width, Height: height})
+				rows := strings.Join(screen(m), "\n")
+				assert.Contains(t, rows, "❭ 1. Postgres")
+				if height >= 4 {
+					d := questionOf(m).current()
+					require.Len(t, d.areas, 1)
+					assert.Contains(t, ansi.Strip(m.prompt[d.areas[0].y].text), "editing here")
+					assert.Equal(t, "first draft row\nediting here", d.text())
+				}
+				if height >= w.minimum {
+					assert.Contains(t, rows, "preview text")
+				}
+			}
+		})
+	}
+}
+
 func TestQuestionFieldAreasMatchTheScreen(t *testing.T) {
 	m, _ := openQuestion(t, choice("one", false, "A", "B"), choice("two", false, "C", "D"))
 	press(m, digit('3'))

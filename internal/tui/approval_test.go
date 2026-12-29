@@ -270,7 +270,7 @@ func TestApprovalRowsKeepBothRulesAndTheSelectionWhenTheOptionsDoNotFit(t *testi
 	}
 	km := newKeyMap(config.DefaultKeys())
 	rows := plainRows(newApprovalDialog(&a, &km, mocha()).dialog(40, mocha()).rows(40, 4, 10, mocha()))
-	assert.Equal(t, []string{rule40, "❭ 1. Yes", "  1 of 3", rule40}, rows)
+	assert.Equal(t, []string{rule40, "  - old", "❭ 1. Yes", rule40}, rows)
 }
 
 func TestApprovalRowsPlaceAreasOnTheDrawnRows(t *testing.T) {
@@ -288,8 +288,9 @@ func TestApprovalRowsPlaceAreasOnTheDrawnRows(t *testing.T) {
 	assert.Equal(t, []fieldArea{{c: f, x: 9, y: 7, h: 1}}, d.areas)
 
 	d.move(2)
-	p.dialog(40, mocha()).rows(40, 4, 10, mocha())
-	assert.Equal(t, []fieldArea{{c: f, x: 9, y: 1, h: 1}}, d.areas, "the selected option's row is all that fits")
+	rows := plainRows(p.dialog(40, mocha()).rows(40, 4, 10, mocha()))
+	require.Equal(t, []fieldArea{{c: f, x: 9, y: 2, h: 1}}, d.areas)
+	assert.Contains(t, rows[2], "What should change?")
 
 	require.Equal(t, []string{rule40}, plainRows(p.dialog(40, mocha()).rows(40, 1, 10, mocha())))
 	assert.Empty(t, d.areas, "a field that is not drawn is dropped")
@@ -306,6 +307,16 @@ func TestApprovalRowsKeepTheFieldWithATallDraft(t *testing.T) {
 			d.paste("one\ntwo\nthree\nfour\nfive")
 			rows := plainRows(p.dialog(40, mocha()).rows(40, maxRows, 3, mocha()))
 			assert.LessOrEqual(t, len(rows), maxRows)
+			assert.Equal(t, rule40, rows[0])
+			assert.Equal(t, rule40, rows[len(rows)-1])
+			assert.Contains(t, rows, "  + x")
+			if maxRows == 6 {
+				// Four rows between the rules cannot hold three options, the field and the preview.
+				assert.Contains(t, rows, "❭ 3. No")
+				require.Len(t, d.areas, 1)
+				assert.Equal(t, "  five", rows[d.areas[0].y])
+				return
+			}
 			at := slices.Index(rows, "  1. Yes")
 			require.GreaterOrEqual(t, at, 0, "%q", rows)
 			assert.Equal(t, []string{"  1. Yes", "  2. Yes, allow all edits this session", "❭ 3. No"}, rows[at:at+3])
@@ -314,10 +325,9 @@ func TestApprovalRowsKeepTheFieldWithATallDraft(t *testing.T) {
 				field = field[:gap]
 			}
 			field = slices.DeleteFunc(field, func(r string) bool { return strings.Contains(r, " to reject") })
-			assert.NotEmpty(t, field)
+			require.NotEmpty(t, field)
 			assert.LessOrEqual(t, len(field), 3)
 			assert.Equal(t, "  five", field[len(field)-1])
-			assert.Equal(t, rule40, rows[len(rows)-1])
 		})
 	}
 
@@ -331,7 +341,7 @@ func TestApprovalRowsKeepTheFieldWithATallDraft(t *testing.T) {
 	d = p.d
 	d.move(2)
 	d.paste("one\ntwo\nthree\nfour\nfive")
-	assert.Equal(t, []string{rule40, "❭ 3. No", "  five", "  3 of 3", rule40}, plainRows(p.dialog(40, mocha()).rows(40, 5, 3, mocha())), "the selected field keeps one row")
+	assert.Equal(t, []string{rule40, "  + x", "❭ 3. No", "  five", rule40}, plainRows(p.dialog(40, mocha()).rows(40, 5, 3, mocha())), "the selected field keeps one row")
 }
 
 func TestApprovalRowsDropAnUnselectedFieldBeforeAnOption(t *testing.T) {

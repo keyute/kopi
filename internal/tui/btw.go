@@ -83,8 +83,7 @@ func (b *btwDialog) dialog(width int, th theme) *dialog {
 // rows is the question, then the answer or error separated by a blank row.
 func (b *btwDialog) rows(width int, th theme) []line {
 	muted := fg(th.muted)
-	rows := []line{blank()}
-	rows = append(rows, hangLines("", muted, b.question, muted, width)...)
+	rows := append([]line{blank()}, hangLines("", muted, b.question, muted, width)...)
 	if !b.ended {
 		return rows
 	}

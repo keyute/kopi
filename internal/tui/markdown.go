@@ -209,8 +209,8 @@ func (md *markdown) children(n ast.Node, src []byte, width int, st lipgloss.Styl
 	return out
 }
 
-// blank is an empty line of text.
-func blank() line { return line{spans: []span{{}}} }
+// blank separates rendered rows and copies as an empty line.
+func blank() line { return line{spans: []span{{}}, spacer: true} }
 
 // prefixed puts first before the first row and rest before the others. A
 // quote's bar is decoration; a list's marker and indent, which belong to the
@@ -231,6 +231,7 @@ func prefixed(st lipgloss.Style, first, rest string, rows []line, text bool) []l
 			r.spans = slices.Insert(r.spans, 0, span{to: pw})
 		}
 		r.text = st.Render(p) + r.text
+		r.spacer = r.spacer && p == ""
 		out[i] = r
 	}
 	return out

@@ -321,6 +321,33 @@ func TestUsageDrawsAWarningWindowInTheWarningColour(t *testing.T) {
 	})
 }
 
+func TestUsageLeadingGapSharesTheBodyCap(t *testing.T) {
+	m, _ := usageModel(t, 60, nil)
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	before := openUsage(t, m)
+	require.Len(t, before, 11)
+	assert.Empty(t, before[2])
+	body := usageOpen(t, m).body
+	assert.True(t, body[0].spacer, "leading spacer")
+	assert.True(t, body[4].spacer, "spacer between the bars and context categories")
+	assert.Contains(t, before[9], "to scroll")
+
+	press(m, pgDown)
+	after := dialogRows(t, m)
+	require.Len(t, after, 11)
+	assert.Equal(t, "  … 4 earlier lines", after[2])
+	press(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	assert.Equal(t, before, dialogRows(t, m))
+}
+
+func TestUsageKeepsTheFirstFactWhenSqueezed(t *testing.T) {
+	m, _ := usageModel(t, minWidth, &app.Usage{SessionID: "demo"})
+	openUsage(t, m)
+	rule := strings.Repeat("─", minWidth)
+	m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 3})
+	assert.Equal(t, []string{rule, "  Session  demo", rule}, dialogRows(t, m))
+}
+
 func TestUsageShowsAlignedPercentagesOnNarrowTerminals(t *testing.T) {
 	for _, width := range []int{20, 24, 32, 34} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {

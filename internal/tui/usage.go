@@ -79,7 +79,7 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 	now := time.Now()
 	expired := !u.u.Cache.Expires.IsZero() && !now.Before(u.u.Cache.Expires)
 	if u.bodyWidth != width || u.bodyTheme != th || u.expired != expired {
-		u.body, u.bodyWidth, u.bodyTheme, u.expired = plain(usageBody(u.u, dialogContentWidth(width), th, now)), width, th, expired
+		u.body, u.bodyWidth, u.bodyTheme, u.expired = usageBody(u.u, dialogContentWidth(width), th, now), width, th, expired
 	}
 	u.d.body, u.d.hints = u.body, []string{binding(u.km.dismiss, "close")}
 	return u.d
@@ -87,7 +87,7 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 
 // usageBody is the dialog's rows for width: the bars, the context's categories,
 // the models, the split of their cost and the facts, a group with no rows left out.
-func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
+func usageBody(u app.Usage, width int, th theme, now time.Time) []line {
 	bars := usageBars(u)
 	facts := usageFacts(u, th, now)
 	col, pctWidth := 0, 0
@@ -122,18 +122,17 @@ func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
 	for _, f := range facts {
 		fact = append(fact, label(f.label, col)+f.value)
 	}
-	body := []string{""}
+	body := []line{blank()}
 	for _, group := range [][]string{bar, usageContext(u, width, th), usageModels(u, width, th), usageSplit(u, width, th), fact} {
 		if len(group) == 0 {
 			continue
 		}
 		if len(body) > 1 {
-			body = append(body, "")
+			body = append(body, blank())
 		}
-		body = append(body, group...)
-	}
-	for i, row := range body {
-		body[i] = cut(row, width)
+		for _, row := range group {
+			body = append(body, inset(cut(row, width), 0))
+		}
 	}
 	return body
 }
