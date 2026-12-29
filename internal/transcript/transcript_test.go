@@ -143,15 +143,21 @@ func TestRestore(t *testing.T) {
 			want:    []Block{group("a", true, "a", "b")},
 		},
 		{
-			name:    "history ending on a running member leaves it unfinished and ungrouped",
+			name:    "history ending on a running member leaves it unfinished in a sealed group",
 			history: []event.Event{start("a"), end("a"), start("b")},
-			want:    []Block{row("a", OK), row("b", Unfinished)},
+			want:    []Block{groupOf("a", true, call("a", OK), call("b", Unfinished))},
 		},
 		{
 			name:    "live call does not join a historical group",
 			history: []event.Event{start("a"), end("a"), start("b"), end("b")},
 			live:    []event.Event{start("c"), end("c"), start("d"), end("d")},
 			want:    []Block{group("a", true, "a", "b"), group("c", false, "c", "d")},
+		},
+		{
+			name:    "the history boundary keeps adjacent single calls separate",
+			history: []event.Event{start("a"), fail("a")},
+			live:    []event.Event{start("b")},
+			want:    []Block{row("a", Failed), row("b", Running)},
 		},
 		{
 			name:    "history ending mid-call is unfinished",
@@ -263,8 +269,23 @@ func TestToolEndSwapsTitleOnSuccessOnly(t *testing.T) {
 	started.CallID = "b"
 	tr.Apply(started)
 	tr.Apply(event.ToolEnd{CallID: "b", Output: "boom\nbang", IsError: true, Summary: "failed", Body: "boom\nbang"})
-	row := tr.Blocks()[1].(Row)
-	assert.Equal(t, Call{ID: "b", Title: "Write a.go", Summary: "failed", Body: "boom\nbang", State: Failed}, row.Call)
+	failed := tr.Blocks()[0].(Group).Calls[1]
+	assert.Equal(t, Call{ID: "b", Title: "Write a.go", Summary: "failed", Body: "boom\nbang", State: Failed}, failed)
+}
+
+func TestUnfinishedCallDropsItsPreview(t *testing.T) {
+	started := event.ToolStart{
+		CallID: "a", Name: "Write", Title: "Write a.go",
+		Preview: []tool.PreviewLine{{Kind: tool.Added, Text: "x"}},
+	}
+	var live, restored Transcript
+	live.Apply(started)
+	live.Apply(event.TurnEnd{Outcome: event.Outcome{Status: event.Interrupted}})
+	restored.Restore([]event.Event{started})
+
+	want := Row{Call: Call{ID: "a", Title: "Write a.go", State: Unfinished}}
+	assert.Equal(t, want, live.Blocks()[0], "turn end")
+	assert.Equal(t, want, restored.Blocks()[0], "history restore")
 }
 
 func TestToolEndOutcomeOverridesTheStartOnSuccessOnly(t *testing.T) {
@@ -377,13 +398,9 @@ func TestGroupCountsTheSubjectsOfItsCalls(t *testing.T) {
 	restored.Restore(events)
 
 	for _, tr := range []Transcript{live, restored} {
-		var sentences []string
-		for _, b := range tr.Blocks() {
-			if g, ok := b.(Group); ok {
-				sentences = append(sentences, g.Sentence())
-			}
-		}
-		assert.Equal(t, []string{"Edited 2 files"}, sentences)
+		blocks := tr.Blocks()
+		require.Len(t, blocks, 2)
+		assert.Equal(t, []Part{{Text: "Edited 2 files", State: OK}}, blocks[1].(Group).Parts())
 	}
 }
 
@@ -598,9 +615,9 @@ func TestToolProgressReplacesOnlyItsCallsStage(t *testing.T) {
 	tr.Apply(event.ToolProgress{CallID: "b", Text: "searching"})
 	tr.Apply(event.ToolProgress{CallID: "a", Text: "extracting page text"})
 
-	blocks := tr.Blocks()
-	require.Len(t, blocks, 2)
-	a, b := blocks[0].(Row).Call, blocks[1].(Row).Call
+	calls := tr.Blocks()[0].(Group).Calls
+	require.Len(t, calls, 2)
+	a, b := calls[0], calls[1]
 	assert.Equal(t, "extracting page text", a.Progress)
 	assert.Equal(t, "x", a.Live)
 	assert.Equal(t, t0, a.ActiveSince)
@@ -609,7 +626,7 @@ func TestToolProgressReplacesOnlyItsCallsStage(t *testing.T) {
 	assert.Zero(t, b.ActiveSince)
 
 	tr.Apply(event.ToolOutput{CallID: "a", Text: ""})
-	a = tr.Blocks()[0].(Row).Call
+	a = tr.Blocks()[0].(Group).Calls[0]
 	assert.Empty(t, a.Live)
 	assert.Equal(t, "extracting page text", a.Progress)
 }

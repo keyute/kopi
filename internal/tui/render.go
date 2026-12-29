@@ -209,6 +209,45 @@ func (o *outline) title(glyph string, gs lipgloss.Style, text string, ts lipglos
 	o.col = lipgloss.Width(glyph)
 }
 
+type styledText struct {
+	text  string
+	style lipgloss.Style
+}
+
+// styled wraps the joined plain text before applying colours, so wraps and
+// spans do not depend on where a style changes.
+func (o *outline) styled(glyph string, gs lipgloss.Style, h hit, parts ...styledText) {
+	var text strings.Builder
+	ends := make([]int, 0, len(parts))
+	for _, part := range parts {
+		text.WriteString(clean(part.text))
+		ends = append(ends, text.Len())
+	}
+	pw := lipgloss.Width(glyph)
+	plain := text.String()
+	rows := wrapLines(plain, o.width-pw)
+	cursor, part := 0, 0
+	for i, row := range rows {
+		_, from, to := joinAt(plain, cursor, row.text, i == 0)
+		cursor = to
+		if from < 0 {
+			continue
+		}
+		var styled strings.Builder
+		for at := from; at < to; {
+			for ends[part] <= at {
+				part++
+			}
+			end := min(ends[part], to)
+			styled.WriteString(parts[part].style.Render(plain[at:end]))
+			at = end
+		}
+		rows[i].text = styled.String()
+	}
+	o.rows = append(o.rows, hitRows(h, hangRows(glyph, gs, rows))...)
+	o.col = pw
+}
+
 // under draws a line below the text above, led by marker, which is one column
 // wide: ↳, or a spinner frame while the operation shows as running.
 func (o *outline) under(marker, text string, style lipgloss.Style, h hit) {
@@ -325,34 +364,45 @@ func renderRow(c transcript.Call, f blockFolds, bg string, timing renderTime, wi
 	return o
 }
 
-// renderGroup draws a live group, or a sealed one closed behind ▸ or open
-// behind ▾; live and open groups list their members, each as a row's line and
-// body. body draws a member's rows.
+// renderGroup draws a summary and, unless it is folded, the member rows.
 func renderGroup(g transcript.Group, f blockFolds, bg string, timing renderTime, width int, th theme, body func(transcript.Call, bool, time.Time, int, theme) []line) []line {
 	o := &outline{width: width}
-	text := fg(th.text)
-	switch {
-	case !g.Sealed:
-		bullet := fg(th.success)
-		if slices.ContainsFunc(g.Calls, func(c transcript.Call) bool { return c.State == transcript.Running }) {
-			bullet = fg(th.muted)
+	text, dim := fg(th.text), fg(th.dim)
+	glyph, marker, neutral, h := "• ", fg(th.muted), text, hit{}
+	if g.Sealed {
+		h = hit{kind: hitHandle, id: g.Key()}
+		if f.open {
+			glyph, marker = "▾ ", text
+		} else {
+			glyph, marker, neutral = "▸ ", dim, dim
 		}
-		o.title("• ", bullet, g.Sentence(), text, hit{})
-	case f.open:
-		o.title("▾ ", text, g.Sentence(), text, hit{kind: hitHandle, id: g.Key()})
-	default:
-		o.title("▸ ", fg(th.dim), g.Sentence(), fg(th.dim), hit{kind: hitHandle, id: g.Key()})
+	}
+	parts := g.Parts()
+	label := make([]styledText, 0, 2*len(parts))
+	for i, part := range parts {
+		if i > 0 {
+			label = append(label, styledText{", ", neutral})
+		}
+		style := neutral
+		if part.State != transcript.OK {
+			_, style = callTone(transcript.Call{State: part.State}).styles(th)
+		}
+		label = append(label, styledText{part.Text, style})
+	}
+	o.styled(glyph, marker, h, label...)
+	if g.Sealed && !f.open {
 		return o.rows
 	}
 	for i, c := range g.Calls {
-		label := c.Title
-		line, h := callLine(c, bg, timing.now)
-		if line != "" {
-			label += " · " + line
-		}
+		hint, h := callLine(c, bg, timing.now)
 		t := callTone(c)
 		_, style := t.styles(th)
-		o.under(t.marker("↳", timing.frame), label, style, h)
+		prefix := strings.Repeat(" ", step) + t.marker("↳", timing.frame) + " "
+		if hint == "" {
+			o.title(prefix, style, c.Title, text, h)
+		} else {
+			o.styled(prefix, style, h, styledText{c.Title, text}, styledText{" · ", dim}, styledText{hint, style})
+		}
 		o.body(body(c, f.expanded[i], timing.now, o.bodyWidth(), th))
 	}
 	return o.rows
@@ -393,23 +443,16 @@ func callLine(c transcript.Call, bg string, now time.Time) (string, hit) {
 			return text, hit{}
 		}
 		return "queued", hit{}
-	case transcript.OK:
-		return c.Summary, openHit(c)
-	case transcript.Failed:
-		return c.Summary, failedHit(c)
 	case transcript.Unfinished:
-		return "interrupted", failedHit(c)
+		return "interrupted", openHit(c)
 	}
-	return c.Summary, commandHit(c)
+	return c.Summary, openHit(c)
 }
 
-// callBody is the rows under a call's line, drawn flush left. A running call
-// shows its newest output once its line shows; a call that did not succeed
-// shows the end of its output, and when opened the whole of it after the
-// command the title cut.
+// callBody is flush left. A running call shows its latest output once its
+// hint shows; a settled call shows its details only when opened.
 func callBody(c transcript.Call, expanded bool, now time.Time, width int, th theme) []line {
-	switch c.State {
-	case transcript.Running:
+	if c.State == transcript.Running {
 		if text, _ := callLine(c, "", now); text == "" {
 			return nil
 		}
@@ -417,27 +460,16 @@ func callBody(c transcript.Call, expanded bool, now time.Time, width int, th the
 			return shellOutput(c.Live, true).tailRows(liveRows, width, th)
 		}
 		return tailRows(bodyText(c.Live), liveRows, width, th)
-	case transcript.OK:
-		if expanded {
-			return opened(c, width, th)
-		}
+	}
+	if !expanded {
 		return nil
 	}
-	var out []line
-	if expanded {
-		out = commandLines(c, width, th)
+	out := commandLines(c, width, th)
+	if len(c.Preview) > 0 {
+		return append(out, previewLines(c.Preview, width, th)...)
 	}
-	switch {
-	case c.State == transcript.Denied:
-		return out
-	case c.State == transcript.Rejected:
-		return append(out, bodyLines(bodyText(c.Body), fg(th.muted), width)...)
-	case expanded:
-		return append(out, outputBody(c.Body, c.Bash, width, th)...)
-	case c.Bash:
-		return shellOutput(c.Body, true).tailRows(liveRows, width, th)
-	}
-	return tailRows(bodyText(c.Body), liveRows, width, th)
+	// Rejection feedback is not shell output, even on a Bash call.
+	return append(out, outputBody(c.Body, c.Bash && c.State != transcript.Rejected, width, th)...)
 }
 
 func tailRows(text string, n, width int, th theme) []line {
@@ -464,47 +496,18 @@ func renderRetry(b transcript.Retry, now time.Time, width int, th theme) []line 
 	return hangLines("κ ", fg(th.muted), text, fg(th.muted), width)
 }
 
-// openHit makes a successful call's line toggle what it opens to; a call that
-// opens to nothing has nothing to toggle.
+// openHit names the fold of a call with details to show.
 func openHit(c transcript.Call) hit {
-	if len(c.Preview) == 0 && bodyText(c.Body) == "" {
-		return commandHit(c)
-	}
-	return hit{kind: hitOutput, id: c.ID}
-}
-
-// commandHit makes a refused or interrupted call's line toggle its command, or
-// its plan; a call with neither has nothing to toggle.
-func commandHit(c transcript.Call) hit {
-	if c.Command == "" && c.Plan == "" {
-		return hit{}
-	}
-	return hit{kind: hitOutput, id: c.ID}
-}
-
-// failedHit makes the line of a call that did not succeed toggle its whole
-// output, or what commandHit does when it printed none.
-func failedHit(c transcript.Call) hit {
-	if bodyText(c.Body) != "" {
+	if c.Command != "" || c.Plan != "" || len(c.Preview) > 0 || bodyText(c.Body) != "" {
 		return hit{kind: hitOutput, id: c.ID}
 	}
-	return commandHit(c)
+	return hit{}
 }
 
 // underLines is the line below a row: its marker sits step in, and wrapped text
 // hangs under the text.
 func underLines(marker, text string, style lipgloss.Style, width int) []line {
 	return hangLines(strings.Repeat(" ", step)+marker+" ", style, text, style, width)
-}
-
-// opened is what a successful call opens to, drawn flush left: its command when
-// the title cut it, then a file change's lines, else its body in full.
-func opened(c transcript.Call, width int, th theme) []line {
-	out := commandLines(c, width, th)
-	if len(c.Preview) == 0 {
-		return append(out, outputBody(c.Body, c.Bash, width, th)...)
-	}
-	return append(out, previewLines(c.Preview, width, th)...)
 }
 
 // commandLines is the whole command after a "$", nil when the title shows it
@@ -723,19 +726,25 @@ func formatDuration(d time.Duration) string {
 // hangLines wraps text after prefix, aligning continuation lines under the
 // text. The prefix and the indent are decoration.
 func hangLines(prefix string, ps lipgloss.Style, text string, ts lipgloss.Style, width int) []line {
+	rows := wrapLines(text, width-lipgloss.Width(prefix))
+	for i := range rows {
+		rows[i].text = ts.Render(rows[i].text)
+	}
+	return hangRows(prefix, ps, rows)
+}
+
+func hangRows(prefix string, ps lipgloss.Style, rows []line) []line {
 	pw := lipgloss.Width(prefix)
 	indent := strings.Repeat(" ", pw)
-	segs := wrapLines(text, width-pw)
-	out := make([]line, len(segs))
-	for i, s := range segs {
+	for i, row := range rows {
 		p := indent
 		if i == 0 {
 			p = ps.Render(prefix)
 		}
-		s.text = p + ts.Render(s.text)
-		out[i] = shiftLine(s, pw)
+		row.text = p + row.text
+		rows[i] = shiftLine(row, pw)
 	}
-	return out
+	return rows
 }
 
 // shadedLines is a shaded box: a blank shaded row, prefix and the wrapped text

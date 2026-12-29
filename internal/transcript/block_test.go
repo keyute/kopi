@@ -43,10 +43,10 @@ func endKind(id string, kind event.EndKind) event.ToolEnd {
 	return event.ToolEnd{CallID: id, Name: "Read", Output: "err " + id, IsError: true, Kind: kind, Summary: "err " + id}
 }
 
-func interrupted(id string) Row {
-	r := row(id, Unfinished)
-	r.Call.Summary = "err " + id
-	return r
+func interrupted(id string) Call {
+	c := call(id, Unfinished)
+	c.Summary = "err " + id
+	return c
 }
 
 func soloStart(id string) event.ToolStart {
@@ -138,19 +138,19 @@ func TestBlocks(t *testing.T) {
 			want:   []Block{group("a", false, "a", "b", "c")},
 		},
 		{
-			name:   "running member fails and leaves the group",
-			events: []event.Event{start("a"), end("a"), start("b"), end("b"), start("c"), fail("c")},
-			want:   []Block{group("a", true, "a", "b"), row("c", Failed)},
+			name:   "member fails in place and the group seals below text",
+			events: []event.Event{start("a"), end("a"), start("b"), event.TextDelta{Text: "done"}, fail("b")},
+			want:   []Block{groupOf("a", true, call("a", OK), call("b", Failed)), Assistant{key: "item:2", Text: "done"}},
 		},
 		{
-			name:   "member fails with one other call and the group is a row again",
-			events: []event.Event{start("a"), end("a"), start("b"), fail("b")},
-			want:   []Block{row("a", OK), row("b", Failed)},
-		},
-		{
-			name:   "two running calls with none finished are two rows",
+			name:   "two running calls group before either settles",
 			events: []event.Event{start("a"), start("b")},
-			want:   []Block{row("a", Running), row("b", Running)},
+			want:   []Block{groupOf("a", false, call("a", Running), call("b", Running))},
+		},
+		{
+			name:   "failed and running calls group without a success",
+			events: []event.Event{start("a"), fail("a"), start("b")},
+			want:   []Block{groupOf("a", false, call("a", Failed), call("b", Running))},
 		},
 		{
 			name:   "member waiting for approval stays in the group",
@@ -195,17 +195,17 @@ func TestBlocks(t *testing.T) {
 			},
 		},
 		{
-			name:   "running call joins the group on success",
+			name:   "calls starting after earlier successes stay in the group",
 			events: []event.Event{start("a"), end("a"), start("b"), end("b"), start("c"), end("c")},
 			want:   []Block{group("a", false, "a", "b", "c")},
 		},
 		{
-			name:   "failed call is its own row and splits the stretch",
-			events: []event.Event{start("a"), end("a"), start("b"), end("b"), start("c"), fail("c"), start("d"), end("d")},
-			want:   []Block{group("a", true, "a", "b"), row("c", Failed), row("d", OK)},
+			name:   "failed calls alone can form a group",
+			events: []event.Event{start("a"), fail("a"), start("b"), fail("b")},
+			want:   []Block{groupOf("a", false, call("a", Failed), call("b", Failed))},
 		},
 		{
-			name: "denied, rejected and interrupted calls are own rows and split the stretch",
+			name: "denied, rejected and interrupted calls do not split the group",
 			events: []event.Event{
 				start("a"), end("a"), start("b"), end("b"),
 				start("c"), endKind("c", event.EndDenied),
@@ -213,7 +213,7 @@ func TestBlocks(t *testing.T) {
 				start("e"), endKind("e", event.EndInterrupted),
 				start("f"), end("f"),
 			},
-			want: []Block{group("a", true, "a", "b"), row("c", Denied), row("d", Rejected), interrupted("e"), row("f", OK)},
+			want: []Block{groupOf("a", false, call("a", OK), call("b", OK), call("c", Denied), call("d", Rejected), interrupted("e"), call("f", OK))},
 		},
 		{
 			name: "solo call is its own row in any state and splits the stretch",
@@ -357,7 +357,7 @@ func TestBlockKeysStable(t *testing.T) {
 	for key := range itemKeys {
 		assert.True(t, final[key], "lost key %s", key)
 	}
-	for _, key := range []string{"item:0", "item:1", "group:a", "call:c", "item:5", "call:d", "item:7", "item:8", "item:9", "call:e"} {
+	for _, key := range []string{"item:0", "item:1", "group:a", "item:5", "call:d", "item:7", "item:8", "item:9", "call:e"} {
 		assert.True(t, final[key], "missing key %s", key)
 	}
 }
