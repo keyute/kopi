@@ -175,7 +175,7 @@ An input that starts with `!` runs the rest as a shell command of yours; a leadi
 
 ## Mouse
 
-Click a folded group, or a row that opens, on its title or `↳` line to open or close it. Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line. A copy leaves out Kopi's frame (bullets, quote bars, table rules) and does not restore markdown marks; [`/copy`](#copy) gives a reply's source. The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
+Click a folded group, or a row that opens, on its title or `↳` line to open or close it. At the bottom of the transcript, opening the last item reveals as much as fits without scrolling its title off the top. If the expansion doesn't fit, scroll to the bottom to resume following new output. Drag in the transcript or the input to select text; it is copied on release, to the terminal (OSC 52) and the system clipboard. Double-click selects a word, triple-click a line. A copy leaves out Kopi's frame (bullets, quote bars, table rules) and does not restore markdown marks; [`/copy`](#copy) gives a reply's source. The terminal's modifier-drag selection (Shift, or Option in some terminals) still works.
 
 ## Paste and images
 
