@@ -212,7 +212,7 @@ func (m *model) openWorkflow(id string) bool {
 
 func (w *workflowDialog) dialog(width int, th theme) *dialog {
 	if w.watching {
-		w.hint.note = cut("watching "+w.watchWhat, width-2)
+		w.hint.note = cut("watching "+w.watchWhat, dialogContentWidth(width))
 		return w.hint
 	}
 	w.sync(width, th)
@@ -340,7 +340,7 @@ func (w *workflowDialog) build(now time.Time) {
 	add := func(i int, heading string) {
 		starts = append(starts, len(w.rows))
 		if heading != "" {
-			w.rows = append(w.rows, inset(heading, 2))
+			w.rows = append(w.rows, inset(heading, dialogInset))
 		}
 		a := w.agents[i]
 		if a.State == tool.TaskRunning {
@@ -409,10 +409,11 @@ func (w *workflowDialog) header(elapsed time.Duration) {
 	total := workflowCalls(run)
 	reserved := barCells + 2 + 2*len(strconv.Itoa(total)) + 1 + ansi.StringWidth(failedSuffix(total)) +
 		2*ansi.StringWidth(sep) + max(len(tool.TaskFailed), len(tool.TaskStopped)) + max(len(commonClock), len(clock))
-	room := w.width - 2 - ansi.StringWidth(title) - minFlushGap
+	rowWidth := dialogRowWidth(w.width)
+	room := dialogContentWidth(w.width) - ansi.StringWidth(title) - minFlushGap
 	if room-reserved >= min(ansi.StringWidth(desc), descriptionFloor) {
-		left := inset("  "+text.Bold(true).Render(title+cut(desc, room-ansi.StringWidth(progress))), 2)
-		if row, ok := flushRight(left, progress, w.width); ok {
+		left := inset(dialogGutter+text.Bold(true).Render(title+cut(desc, room-ansi.StringWidth(progress))), dialogInset)
+		if row, ok := flushRight(left, progress, rowWidth); ok {
 			w.head[0], w.d.head = row, w.head[:1]
 			return
 		}
@@ -421,27 +422,27 @@ func (w *workflowDialog) header(elapsed time.Duration) {
 	if run.Ended.IsZero() {
 		clockWidth = max(clockWidth, len(commonClock))
 	}
-	summaryWidth := 2 + ansi.StringWidth(summary)
+	summaryWidth := dialogInset + ansi.StringWidth(summary)
 	fullWidth := summaryWidth + ansi.StringWidth(sep) + clockWidth
 	stacked := counts
 	switch {
-	case fullWidth+barCells+2 <= w.width:
+	case fullWidth+barCells+2 <= rowWidth:
 		stacked = progress
-	case fullWidth <= w.width:
+	case fullWidth <= rowWidth:
 		stacked = summary + clockPart
-	case summaryWidth <= w.width:
+	case summaryWidth <= rowWidth:
 		stacked = summary
 	}
-	w.head[0] = inset("  "+text.Bold(true).Render(cut(title+desc, w.width-2)), 2)
-	w.head[1] = inset(ansi.Truncate("  "+stacked, w.width, ""), 2)
+	w.head[0] = inset(dialogGutter+text.Bold(true).Render(cut(title+desc, dialogContentWidth(w.width))), dialogInset)
+	w.head[1] = inset(ansi.Truncate(dialogGutter+stacked, rowWidth, ""), dialogInset)
 	w.d.head = w.head[:]
 }
 
 func (w *workflowDialog) heading(phase string, done, total int) string {
 	suffix := fmt.Sprintf(" · %d/%d", done, total)
-	name := cut(oneLine(phase), w.width-2-ansi.StringWidth(suffix))
-	row := "  " + fg(w.th.text).Bold(true).Render(name) + fg(w.th.muted).Render(suffix)
-	return ansi.Truncate(row, w.width, "…")
+	name := cut(oneLine(phase), dialogContentWidth(w.width)-ansi.StringWidth(suffix))
+	row := dialogGutter + fg(w.th.text).Bold(true).Render(name) + fg(w.th.muted).Render(suffix)
+	return ansi.Truncate(row, dialogRowWidth(w.width), "…")
 }
 
 // agentWhat is what agent a is: "reviewer › label", or "reviewer #3" without a label.
@@ -464,7 +465,7 @@ func stateBullet(state tool.TaskStatus, frame string, th theme) string {
 // drawAgent is agent a's row: its bullet in the colour of its state, what it
 // is, and flush right its state, elapsed time and context.
 func (w *workflowDialog) drawAgent(a app.WorkflowAgent, elapsed time.Duration) line {
-	indent := 2
+	indent := dialogInset
 	if a.Phase != "" {
 		indent = 4
 	}
@@ -480,7 +481,7 @@ func (w *workflowDialog) drawAgent(a app.WorkflowAgent, elapsed time.Duration) l
 		meta = append(meta, compactCount(a.ContextTokens))
 	}
 	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.frame, w.th) + " "
-	return stateRow(lead, what, strings.Join(meta, " · "), w.width, w.th)
+	return stateRow(lead, what, strings.Join(meta, " · "), dialogRowWidth(w.width), w.th)
 }
 
 // selected is the selected agent, false without agents.

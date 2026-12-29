@@ -235,9 +235,9 @@ func (q *questionDialog) dialog(width int, th theme) *dialog {
 	if at := [2]int{q.tab, d.sel}; at != q.scrollAt {
 		d.scroll.off, q.scrollAt = 0, at
 	}
-	d.head = nil
-	if strip := q.strip(width, th); strip != "" {
-		d.head = []line{inset(strip, 2), blank()}
+	d.head, d.headGap = nil, false
+	if strip := q.strip(dialogRowWidth(width), th); strip != "" {
+		d.head, d.headGap = []line{inset(strip, dialogInset)}, true
 	}
 	if q.tab == len(q.qs) {
 		q.fillReview(width, th)
@@ -257,15 +257,17 @@ func (q *questionDialog) fillPage(width int, th theme) {
 	d.title, d.note, d.body, d.pane = qu.Question, "", nil, nil
 	preview := !qu.MultiSelect && slices.ContainsFunc(qu.Options, func(o tool.QuestionOption) bool { return o.Preview != "" })
 	beside := preview && width >= besideWidth
-	listWidth := width
+	rowWidth := dialogRowWidth(width)
+	listWidth := rowWidth
 	if beside {
-		q.label(p, qu, width, th)
+		q.label(p, qu, rowWidth, th)
+		// Keep the preview's start column: only its right edge is inset.
 		listWidth = min(naturalWidth(d), (width-previewGap)/2)
 	}
 	q.label(p, qu, listWidth, th)
 	switch {
 	case beside:
-		textWidth := width - listWidth - previewGap - 4
+		textWidth := rowWidth - listWidth - previewGap - 4
 		d.pane = &pane{lines: q.previewLines(d.sel, textWidth, th), list: listWidth}
 		// Every option's preview is measured so the box keeps its width as focus moves.
 		if len(d.pane.lines) > 0 {
@@ -283,7 +285,7 @@ func (q *questionDialog) fillPage(width int, th theme) {
 			d.pane.width, d.pane.most = size[0], size[1]
 		}
 	case preview:
-		d.pane = &pane{lines: q.previewLines(d.sel, width-6, th)}
+		d.pane = &pane{lines: q.previewLines(d.sel, dialogContentWidth(width)-4, th)}
 	}
 }
 
@@ -295,12 +297,12 @@ func naturalWidth(d *dialog) int {
 		if o.label == "" {
 			head = fmt.Sprintf("%d. %s", i+1, o.mark)
 		}
-		w = max(w, 2+ansi.StringWidth(head))
+		w = max(w, dialogInset+ansi.StringWidth(head))
 		for _, r := range o.detail {
-			w = max(w, 2+ansi.StringWidth(r.text))
+			w = max(w, dialogInset+ansi.StringWidth(r.text))
 		}
 		if o.field != nil {
-			indent := 2
+			indent := dialogInset
 			switch {
 			case o.fieldPrefix != "":
 				indent += ansi.StringWidth(o.fieldPrefix)
@@ -350,13 +352,13 @@ func (q *questionDialog) label(p *questionPage, qu tool.Question, width int, th 
 		d := &p.d.options[i]
 		d.label, d.chosen, d.detail, d.fieldPrefix = label, on, nil, ""
 		if o.Description != "" {
-			d.detail = hangLines("", muted, o.Description, muted, width-2)
+			d.detail = hangLines("", muted, o.Description, muted, width-dialogInset)
 		}
 		switch {
 		case p.noting == i:
 			d.fieldPrefix = "↳ note: "
 		case p.notes[i] != "":
-			d.detail = append(d.detail, hangLines("", muted, "↳ note: "+p.notes[i], muted, width-2)...)
+			d.detail = append(d.detail, hangLines("", muted, "↳ note: "+p.notes[i], muted, width-dialogInset)...)
 		}
 	}
 	c := &p.d.options[len(qu.Options)]
@@ -377,15 +379,16 @@ func (q *questionDialog) fillReview(width int, th theme) {
 		return
 	}
 	q.reviewWidth, q.reviewTheme = width, th
+	contentWidth := dialogContentWidth(width)
 	d.body = nil
 	muted := fg(th.muted)
 	for i, qu := range q.qs {
-		d.body = append(d.body, hangLines("", muted, fmt.Sprintf("%d. %s", i+1, qu.Question), fg(th.text).Bold(true), width-2)...)
+		d.body = append(d.body, hangLines("", muted, fmt.Sprintf("%d. %s", i+1, qu.Question), fg(th.text).Bold(true), contentWidth)...)
 		if !q.answered(i) {
-			d.body = append(d.body, hangLines("", fg(th.warning), "↳ Answer required", fg(th.warning), width-2)...)
+			d.body = append(d.body, hangLines("", fg(th.warning), "↳ Answer required", fg(th.warning), contentWidth)...)
 			continue
 		}
-		d.body = append(d.body, hangLines("", muted, "↳ "+q.pages[i].summary(qu), muted, width-2)...)
+		d.body = append(d.body, hangLines("", muted, "↳ "+q.pages[i].summary(qu), muted, contentWidth)...)
 	}
 }
 

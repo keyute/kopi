@@ -79,7 +79,7 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 	now := time.Now()
 	expired := !u.u.Cache.Expires.IsZero() && !now.Before(u.u.Cache.Expires)
 	if u.bodyWidth != width || u.bodyTheme != th || u.expired != expired {
-		u.body, u.bodyWidth, u.bodyTheme, u.expired = plain(usageBody(u.u, width-2, th, now)), width, th, expired
+		u.body, u.bodyWidth, u.bodyTheme, u.expired = usageBody(u.u, dialogContentWidth(width), th, now), width, th, expired
 	}
 	u.d.body, u.d.hints = u.body, []string{binding(u.km.dismiss, "close")}
 	return u.d
@@ -87,7 +87,7 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 
 // usageBody is the dialog's rows for width: the bars, the context's categories,
 // the models, the split of their cost and the facts, a group with no rows left out.
-func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
+func usageBody(u app.Usage, width int, th theme, now time.Time) []line {
 	bars := usageBars(u)
 	facts := usageFacts(u, th, now)
 	col, pctWidth := 0, 0
@@ -122,18 +122,17 @@ func usageBody(u app.Usage, width int, th theme, now time.Time) []string {
 	for _, f := range facts {
 		fact = append(fact, label(f.label, col)+f.value)
 	}
-	body := []string{""}
+	body := []line{blank()}
 	for _, group := range [][]string{bar, usageContext(u, width, th), usageModels(u, width, th), usageSplit(u, width, th), fact} {
 		if len(group) == 0 {
 			continue
 		}
 		if len(body) > 1 {
-			body = append(body, "")
+			body = append(body, blank())
 		}
-		body = append(body, group...)
-	}
-	for i, row := range body {
-		body[i] = cut(row, width)
+		for _, row := range group {
+			body = append(body, inset(cut(row, width), 0))
+		}
 	}
 	return body
 }
@@ -293,12 +292,17 @@ func usageColumns(rows [][3]string, width int, name lipgloss.Style, th theme) []
 	for _, r := range rows {
 		w, a, b = max(w, lipgloss.Width(r[0])), max(a, lipgloss.Width(r[1])), max(b, lipgloss.Width(r[2]))
 	}
-	w = min(w, max(1, width-a-b-6))
+	room := width - a - b
+	gaps := 2 * max(1, min(2, (room-1)/2))
+	// Widen the gaps one cell at a time after reserving a cell and an ellipsis for the label.
+	gaps = min(6, max(gaps, room-min(w, 2)))
+	w = min(w, max(1, room-gaps))
+	left, right := strings.Repeat(" ", (gaps+1)/2), strings.Repeat(" ", gaps/2)
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
 		n := cut(r[0], w)
 		out = append(out, name.Render(n)+strings.Repeat(" ", w-lipgloss.Width(n))+
-			fg(th.text).Render("   "+fmt.Sprintf("%*s", a, r[1])+"   "+fmt.Sprintf("%*s", b, r[2])))
+			fg(th.text).Render(left+fmt.Sprintf("%*s", a, r[1])+right+fmt.Sprintf("%*s", b, r[2])))
 	}
 	return out
 }

@@ -202,7 +202,7 @@ func (t *taskDialog) setOptions() {
 	d.options = d.options[:0]
 	now := time.Now()
 	if t.open != "" {
-		d.title = cut(taskLine(t.info, now), t.width-2)
+		d.title = cut(taskLine(t.info, now), dialogContentWidth(t.width))
 		if t.stoppable() {
 			d.options = append(d.options, option{label: "Stop"})
 		}
@@ -214,9 +214,9 @@ func (t *taskDialog) setOptions() {
 			var rows []line
 			running := info.Status == tool.TaskRunning
 			if !running && (i == 0 || t.list[i-1].Status == tool.TaskRunning) {
-				rows = append(rows, inset("  "+fg(t.th.muted).Render("Finished"), 2))
+				rows = append(rows, inset(dialogGutter+fg(t.th.muted).Render("Finished"), dialogInset))
 			}
-			d.options = append(d.options, option{drawn: append(rows, taskRow(info, now, frame, t.width, t.th))})
+			d.options = append(d.options, option{drawn: append(rows, taskRow(info, now, frame, dialogRowWidth(t.width), t.th))})
 		}
 	}
 	d.sel = min(d.sel, len(d.options)-1)
@@ -231,7 +231,7 @@ func (t *taskDialog) dialog(width int, th theme) *dialog {
 	}
 	t.d.body, t.d.tail = nil, t.open != ""
 	if t.open != "" {
-		t.d.body, t.d.hints = t.wrapped(width-2, th), []string{binding(t.km.submit, "choose"), binding(t.km.dismiss, "go back")}
+		t.d.body, t.d.hints = t.wrapped(dialogContentWidth(width), th), []string{binding(t.km.submit, "choose"), binding(t.km.dismiss, "go back")}
 		return t.d
 	}
 	t.d.hints = []string{binding(t.km.submit, "view")}
@@ -297,5 +297,5 @@ func taskRow(info tool.TaskInfo, now time.Time, frame string, width int, th them
 	if info.Status == tool.TaskFailed || info.Status == tool.TaskStopped {
 		meta = string(info.Status) + " · " + meta
 	}
-	return stateRow("  "+stateBullet(info.Status, frame, th)+" ", taskWhat(info), meta, width, th)
+	return stateRow(dialogGutter+stateBullet(info.Status, frame, th)+" ", taskWhat(info), meta, width, th)
 }

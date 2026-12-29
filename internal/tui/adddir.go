@@ -38,7 +38,7 @@ type dirDialog struct {
 // dialog is d with its body drawn for width and th.
 func (a *dirDialog) dialog(width int, th theme) *dialog {
 	if a.body == nil || a.bodyWidth != width || a.bodyTheme != th {
-		a.body, a.bodyWidth, a.bodyTheme = a.lines(width-2, th), width, th
+		a.body, a.bodyWidth, a.bodyTheme = a.lines(dialogContentWidth(width), th), width, th
 	}
 	a.d.body = a.body
 	return a.d

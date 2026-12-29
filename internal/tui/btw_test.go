@@ -28,7 +28,7 @@ func TestBtwOpensOnAskedAndAnswersInPlace(t *testing.T) {
 	const title, status = "  Side question", "Answering…"
 	assert.Equal(t, []string{
 		rule,
-		title + strings.Repeat(" ", 72-lipgloss.Width(title+status)) + status,
+		title + strings.Repeat(" ", 70-lipgloss.Width(title+status)) + status,
 		"",
 		"  what was the name of that config file again?",
 		"",
@@ -53,7 +53,7 @@ func TestBtwOpensOnAskedAndAnswersInPlace(t *testing.T) {
 }
 
 func TestBtwPendingHeaderResizesAtTheFitThreshold(t *testing.T) {
-	const exact = 27 // 15 cells for the indented title, 2 for the gap and 10 for the status.
+	const exact = 29 // 15 for the indented title, 2 for the gap, 10 for the status, 2 for the margin.
 	m, _ := newTestModel(t, exact, 30)
 	asked(m, 1, "why?")
 	rule := strings.Repeat("─", exact)
@@ -68,15 +68,15 @@ func TestBtwPendingHeaderResizesAtTheFitThreshold(t *testing.T) {
 	assert.Equal(t, wide, dialogRows(t, m))
 }
 
-func TestBtwPendingHeaderKeepsTheTitleWhenSqueezed(t *testing.T) {
+func TestBtwKeepsTheQuestionWhenSqueezed(t *testing.T) {
 	m, _ := newTestModel(t, minWidth, 30)
 	asked(m, 1, "why?")
 	rule := strings.Repeat("─", minWidth)
 
 	m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 4})
-	assert.Equal(t, []string{rule, "  Side question", "  Answering…", rule}, dialogRows(t, m))
+	assert.Equal(t, []string{rule, "  Side question", "  why?", rule}, dialogRows(t, m))
 	m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 3})
-	assert.Equal(t, []string{rule, "  Side question", rule}, dialogRows(t, m))
+	assert.Equal(t, []string{rule, "  why?", rule}, dialogRows(t, m))
 }
 
 func TestBtwPendingHeaderCopyOmitsPadding(t *testing.T) {
@@ -85,7 +85,7 @@ func TestBtwPendingHeaderCopyOmitsPadding(t *testing.T) {
 		width int
 		want  string
 	}{
-		{"combined", 72, "Side question Answering…"},
+		{"combined", 80, "Side question Answering…"},
 		{"stacked", minWidth, "Side question\nAnswering…"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,12 +223,31 @@ func TestBtwScrollsALongAnswer(t *testing.T) {
 	}
 	send(m, event.SideQuestionEnded{ID: 1, Answer: strings.Join(lines, "\n")})
 	require.True(t, btwOf(m).d.scroll.cut())
-	assert.Contains(t, strings.Join(dialogRows(t, m), "\n"), "to scroll")
+	before := dialogRows(t, m)
+	require.Len(t, before, 11, "the leading gap shares the six-row body cap")
+	assert.Empty(t, before[2])
+	assert.Contains(t, before[9], "to scroll")
 
-	before := strings.Join(dialogRows(t, m), "\n")
 	press(m, pgDown)
+	after := dialogRows(t, m)
+	require.Len(t, after, 11)
+	assert.Equal(t, "  … 4 earlier lines", after[2])
+	press(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	assert.Equal(t, before, dialogRows(t, m))
+}
 
-	assert.NotEqual(t, before, strings.Join(dialogRows(t, m), "\n"))
+func TestBtwResizeKeepsContentWhenTheSeparatorWouldBeAlone(t *testing.T) {
+	m, _ := newTestModel(t, 60, 8)
+	asked(m, 1, "list them")
+	send(m, event.SideQuestionEnded{ID: 1, Answer: "```\nfirst answer\nsecond answer\nthird answer\n```"})
+	press(m, pgDown)
+	require.Equal(t, 2, btwOf(m).d.scroll.off)
+	require.Contains(t, dialogRows(t, m), "  first answer")
+
+	for _, height := range []int{9, 8} {
+		m.Update(tea.WindowSizeMsg{Width: 60, Height: height})
+		assert.Contains(t, dialogRows(t, m), "  first answer", "height %d", height)
+	}
 }
 
 func TestBtwCachesItsRowsByWidthAndTheme(t *testing.T) {

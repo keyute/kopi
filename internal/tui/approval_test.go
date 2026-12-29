@@ -136,7 +136,7 @@ func TestApprovalRowsReachTheEndOfALongLine(t *testing.T) {
 		}
 		d.scroll.off += d.scroll.visible
 	}
-	assert.Contains(t, rows, "  0123456789END")
+	assert.Contains(t, rows, "  01234567890123456789END")
 	assert.NotContains(t, strings.Join(rows, "\n"), "more line")
 }
 
@@ -168,7 +168,7 @@ func TestApprovalRowsKeepTheOffsetAcrossAWidthChange(t *testing.T) {
 
 	for _, width := range []int{24, 80} {
 		rows := plainRows(p.dialog(width, mocha()).rows(width, 100, 4, mocha()))
-		assert.Equal(t, width, p.preview.width+2)
+		assert.Equal(t, width, p.preview.width+4)
 		assert.Equal(t, "  … 30 earlier lines", ansi.Strip(rows[2]), "width %d", width)
 	}
 }
@@ -270,7 +270,7 @@ func TestApprovalRowsKeepBothRulesAndTheSelectionWhenTheOptionsDoNotFit(t *testi
 	}
 	km := newKeyMap(config.DefaultKeys())
 	rows := plainRows(newApprovalDialog(&a, &km, mocha()).dialog(40, mocha()).rows(40, 4, 10, mocha()))
-	assert.Equal(t, []string{rule40, "❭ 1. Yes", "  1 of 3", rule40}, rows)
+	assert.Equal(t, []string{rule40, "  - old", "❭ 1. Yes", rule40}, rows)
 }
 
 func TestApprovalRowsPlaceAreasOnTheDrawnRows(t *testing.T) {
@@ -288,8 +288,9 @@ func TestApprovalRowsPlaceAreasOnTheDrawnRows(t *testing.T) {
 	assert.Equal(t, []fieldArea{{c: f, x: 9, y: 7, h: 1}}, d.areas)
 
 	d.move(2)
-	p.dialog(40, mocha()).rows(40, 4, 10, mocha())
-	assert.Equal(t, []fieldArea{{c: f, x: 9, y: 1, h: 1}}, d.areas, "the selected option's row is all that fits")
+	rows := plainRows(p.dialog(40, mocha()).rows(40, 4, 10, mocha()))
+	require.Equal(t, []fieldArea{{c: f, x: 9, y: 2, h: 1}}, d.areas)
+	assert.Contains(t, rows[2], "What should change?")
 
 	require.Equal(t, []string{rule40}, plainRows(p.dialog(40, mocha()).rows(40, 1, 10, mocha())))
 	assert.Empty(t, d.areas, "a field that is not drawn is dropped")
@@ -306,6 +307,16 @@ func TestApprovalRowsKeepTheFieldWithATallDraft(t *testing.T) {
 			d.paste("one\ntwo\nthree\nfour\nfive")
 			rows := plainRows(p.dialog(40, mocha()).rows(40, maxRows, 3, mocha()))
 			assert.LessOrEqual(t, len(rows), maxRows)
+			assert.Equal(t, rule40, rows[0])
+			assert.Equal(t, rule40, rows[len(rows)-1])
+			assert.Contains(t, rows, "  + x")
+			if maxRows == 6 {
+				// Four rows between the rules cannot hold three options, the field and the preview.
+				assert.Contains(t, rows, "❭ 3. No")
+				require.Len(t, d.areas, 1)
+				assert.Equal(t, "  five", rows[d.areas[0].y])
+				return
+			}
 			at := slices.Index(rows, "  1. Yes")
 			require.GreaterOrEqual(t, at, 0, "%q", rows)
 			assert.Equal(t, []string{"  1. Yes", "  2. Yes, allow all edits this session", "❭ 3. No"}, rows[at:at+3])
@@ -314,10 +325,9 @@ func TestApprovalRowsKeepTheFieldWithATallDraft(t *testing.T) {
 				field = field[:gap]
 			}
 			field = slices.DeleteFunc(field, func(r string) bool { return strings.Contains(r, " to reject") })
-			assert.NotEmpty(t, field)
+			require.NotEmpty(t, field)
 			assert.LessOrEqual(t, len(field), 3)
 			assert.Equal(t, "  five", field[len(field)-1])
-			assert.Equal(t, rule40, rows[len(rows)-1])
 		})
 	}
 
@@ -331,7 +341,7 @@ func TestApprovalRowsKeepTheFieldWithATallDraft(t *testing.T) {
 	d = p.d
 	d.move(2)
 	d.paste("one\ntwo\nthree\nfour\nfive")
-	assert.Equal(t, []string{rule40, "❭ 3. No", "  five", "  3 of 3", rule40}, plainRows(p.dialog(40, mocha()).rows(40, 5, 3, mocha())), "the selected field keeps one row")
+	assert.Equal(t, []string{rule40, "  + x", "❭ 3. No", "  five", rule40}, plainRows(p.dialog(40, mocha()).rows(40, 5, 3, mocha())), "the selected field keeps one row")
 }
 
 func TestApprovalRowsDropAnUnselectedFieldBeforeAnOption(t *testing.T) {
@@ -439,10 +449,10 @@ func TestApprovalBodyCarriesThePreviewSpans(t *testing.T) {
 	a := editApproval()
 	a.Preview = append(a.Preview, tool.PreviewLine{Kind: tool.Context, Text: "keep this line that wraps"})
 	p := newApprovalDialog(&a, &km, mocha())
-	body := p.dialog(14, mocha()).body
+	body := p.dialog(20, mocha()).body
 
-	assert.Equal(t, [][]string{{"old"}, {"new"}, {"keep this"}, {"line that"}, {"wraps"}}, spanTexts(body), "the sign column is not text")
-	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace, joinSpace}, []join{body[0].spans[0].join, body[1].spans[0].join, body[2].spans[0].join, body[3].spans[0].join, body[4].spans[0].join})
+	assert.Equal(t, [][]string{{"old"}, {"new"}, {"keep this line"}, {"that wraps"}}, spanTexts(body), "the sign column is not text")
+	assert.Equal(t, []join{joinLine, joinLine, joinLine, joinSpace}, []join{body[0].spans[0].join, body[1].spans[0].join, body[2].spans[0].join, body[3].spans[0].join})
 }
 
 // argumentPreview is the lines of an arguments preview: plain values, a block,

@@ -29,6 +29,8 @@ type line struct {
 	// decoration, which is never selected or copied. A row with none is
 	// decoration.
 	spans []span
+	// spacer is layout spacing, not an empty row from the source text.
+	spacer bool
 }
 
 // span is cells [from, to) of a row; an empty one is an empty line of text.
@@ -936,11 +938,11 @@ func (r row) fit(width int) string {
 }
 
 // inset is s with its text from col on, to the end of the row; a col past the
-// end gives an empty one there. An empty s is blank.
+// end gives an empty one there.
 func inset(s string, col int) line {
 	w := lipgloss.Width(s)
 	if w == 0 {
-		return blank()
+		s = ""
 	}
 	return line{text: s, spans: []span{{from: min(col, w), to: w}}}
 }
