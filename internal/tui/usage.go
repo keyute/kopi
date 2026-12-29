@@ -293,12 +293,15 @@ func usageColumns(rows [][3]string, width int, name lipgloss.Style, th theme) []
 	for _, r := range rows {
 		w, a, b = max(w, lipgloss.Width(r[0])), max(a, lipgloss.Width(r[1])), max(b, lipgloss.Width(r[2]))
 	}
-	w = min(w, max(1, width-a-b-6))
+	room := width - a - b
+	gap := max(1, min(3, (room-1)/2))
+	w = min(w, max(1, room-2*gap))
+	space := strings.Repeat(" ", gap)
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
 		n := cut(r[0], w)
 		out = append(out, name.Render(n)+strings.Repeat(" ", w-lipgloss.Width(n))+
-			fg(th.text).Render("   "+fmt.Sprintf("%*s", a, r[1])+"   "+fmt.Sprintf("%*s", b, r[2])))
+			fg(th.text).Render(space+fmt.Sprintf("%*s", a, r[1])+space+fmt.Sprintf("%*s", b, r[2])))
 	}
 	return out
 }

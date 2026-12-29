@@ -463,17 +463,36 @@ func TestUsageWakeTicksAtTheExpiry(t *testing.T) {
 }
 
 func TestUsageCutsTheModelNameAndKeepsTheNumbers(t *testing.T) {
-	usageBubble(t, func(t *testing.T) {
-		m, _ := usageModel(t, 40, nil)
-
-		rows := openUsage(t, m)
-
-		assert.Equal(t, []string{
+	for _, tc := range []struct {
+		width int
+		want  []string
+	}{
+		{20, []string{
+			"  …    1.2m  $3.90",
+			"  …  310.0k  $0.41",
+			"  …    1.5m  $4.31",
+		}},
+		{21, []string{
+			"  o…    1.2m  $3.90",
+			"  o…  310.0k  $0.41",
+			"  T…    1.5m  $4.31",
+		}},
+		{40, []string{
 			"  openai-codex/gpt-5…     1.2m   $3.90",
 			"  openai-codex/gpt-5…   310.0k   $0.41",
 			"  Total cost              1.5m   $4.31",
-		}, rows[15:18])
-	})
+		}},
+	} {
+		t.Run(strconv.Itoa(tc.width), func(t *testing.T) {
+			usageBubble(t, func(t *testing.T) {
+				m, _ := usageModel(t, tc.width, nil)
+
+				rows := openUsage(t, m)
+
+				assert.Equal(t, tc.want, rows[15:18])
+			})
+		})
+	}
 }
 
 func TestUsageReadsAgainOnWhatChangesIt(t *testing.T) {
