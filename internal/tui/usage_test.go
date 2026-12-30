@@ -57,7 +57,7 @@ func usageBubble(t *testing.T, f func(t *testing.T)) {
 }
 
 // usageRows is a screen tall enough to show the whole fixture unscrolled.
-const usageRows = 90
+const usageRows = 210
 
 // usageModel has /usage ready to open on u, or on usageFixture when u is nil.
 func usageModel(t *testing.T, width int, u *app.Usage) (*model, *fakeController) {
@@ -79,7 +79,16 @@ func clock(d time.Duration, layout string) string {
 func openUsage(t *testing.T, m *model) []string {
 	t.Helper()
 	submitText(m, "/usage")
-	return dialogRows(t, m)
+	return receiptRows(m)
+}
+
+func receiptRows(m *model) []string {
+	return screen(m)[m.height-len(m.prompt):]
+}
+
+func usageText(rows []line, width int) string {
+	copy := selection{anchor: point{0, 0}, head: point{len(rows) - 1, width}}
+	return strings.Join(strings.Fields(copy.text(rows)), " ")
 }
 
 func usageOpen(t *testing.T, m *model) *usageDialog {
@@ -101,47 +110,55 @@ func TestUsageShowsEveryRow(t *testing.T) {
 		typeText(m, "/usage")
 		assert.NotNil(t, press(m, enter), "the cache's wake")
 
-		rule := strings.Repeat("─", 70)
+		var got []string
+		for _, row := range receiptRows(m) {
+			got = append(got, strings.Join(strings.Fields(row), " "))
+		}
 		assert.Equal(t, []string{
-			rule,
-			"  Usage",
+			strings.Repeat("╱╲", 24),
+			"K O P I",
+			"Session usage",
+			"Context 84.2k / 1.0m 8%",
+			"5h resets " + resets + " 23%",
+			"wk resets " + week + " 52%",
+			"Cache hit warm until " + warm + " 91%",
+			"2 misses $0.42",
+			"Compaction next at 983.6k",
+			"2 done · last 152.0k → 3.1k",
 			"",
-			"  Context     ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱   8%  84.2k / 1.0m",
-			"  5h          ▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱  23%  resets " + resets,
-			"  wk          ▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱  52%  resets " + week,
+			"System prompt 1.9k 0.2%",
+			"Tools 8.1k 0.8%",
+			"Instructions 6.2k 0.6%",
+			"Skills 1.8k 0.2%",
+			"Agents 1.3k 0.1%",
+			"MCP 3.0k 0.3%",
+			"Messages 61.9k 6.2%",
 			"",
-			"  System prompt    1.9k   0.2%",
-			"  Tools            8.1k   0.8%",
-			"  Instructions     6.2k   0.6%",
-			"  Skills           1.8k   0.2%",
-			"  Agents           1.3k   0.1%",
-			"  MCP              3.0k   0.3%",
-			"  Messages        61.9k   6.2%",
+			"openai-codex/gpt-5-codex 1.2m $3.90",
+			"openai-codex/gpt-5-mini 310.0k $0.41",
+			"─────────────",
+			"Est. at list prices 1.5m $4.31",
 			"",
-			"  openai-codex/gpt-5-codex     1.2m   $3.90",
-			"  openai-codex/gpt-5-mini    310.0k   $0.41",
-			"  Total cost                   1.5m   $4.31",
+			"Main $3.15 73%",
+			"Agents $0.80 19%",
+			"Classifier $0.21 5%",
+			"Web $0.12 3%",
+			"Other $0.03 1%",
 			"",
-			"  Main         $3.15   73%",
-			"  Agents       $0.80   19%",
-			"  Classifier   $0.21    5%",
-			"  Web          $0.12    3%",
-			"  Other        $0.03    1%",
-			"",
-			"  Tokens      502.0k in · 58.0k out · 940.0k read · 12.0k write",
-			"  Cache       91% hit · warm until " + warm + " · 2 misses $0.42",
-			"  Compaction  2 done · last 152.0k → 3.1k · next at 983.6k",
-			"  Time        12m 40s model · 3m 5s tools",
-			"  Session     0195c2d4 · 42 messages · 128 tool calls",
-			"",
-			"  esc to close",
-			rule,
-		}, dialogRows(t, m))
+			"Tokens 502.0k in · 58.0k out",
+			"940.0k read · 12.0k write",
+			"Time 12m 40s model · 3m 5s tools",
+			"Session 0195c2d4",
+			"42 messages · 128 tool calls",
+			strings.Repeat("╲╱", 24),
+			"esc to close",
+		}, got)
 		assert.Empty(t, m.composer.value(), "the draft is accepted")
 		assert.Equal(t, 1, c.usageReads)
 		s := screen(m)
 		assert.Len(t, s, usageRows)
-		assert.Equal(t, rule, s[len(s)-1], "the status line is hidden")
+		assert.Equal(t, strings.Repeat(" ", 29)+"esc to close", s[len(s)-1], "the hint is centered and the status line is hidden")
+		assert.Equal(t, strings.Repeat(" ", 11)+strings.Repeat("╱╲", 24), receiptRows(m)[0])
 	})
 }
 
@@ -152,7 +169,7 @@ func TestUsageLeavesOutWhatItHasNothingFor(t *testing.T) {
 	}{
 		"no context window":          {func(u *app.Usage) { u.ContextWindow = 0 }, []string{"Context", "System prompt", "Messages"}},
 		"limits of another provider": {func(u *app.Usage) { u.Limits.Provider = "xai" }, []string{"5h ", "wk "}},
-		"no models":                  {func(u *app.Usage) { u.Models = nil }, []string{"Total", "gpt-5"}},
+		"no models":                  {func(u *app.Usage) { u.Models = nil }, []string{"Est. at list prices", "gpt-5"}},
 		"no tokens":                  {func(u *app.Usage) { u.Tokens = app.Tokens{} }, []string{"Tokens"}},
 		"no cache parts":             {func(u *app.Usage) { u.Cache = app.Cache{} }, []string{"Cache"}},
 		"zero counts":                {func(u *app.Usage) { u.Messages, u.ToolCalls = 0, 0 }, []string{"messages", "tool calls"}},
@@ -184,8 +201,15 @@ func TestUsageWithNothingUsedShowsTheSession(t *testing.T) {
 	usageBubble(t, func(t *testing.T) {
 		m, _ := usageModel(t, 60, &app.Usage{SessionID: "0195c2d4", Model: "openai-codex/gpt-5-codex"})
 
-		rule := strings.Repeat("─", 60)
-		assert.Equal(t, []string{rule, "  Usage", "", "  Session  0195c2d4", "", "  esc to close", rule}, openUsage(t, m))
+		rows := openUsage(t, m)
+		assert.Equal(t, []string{
+			"      " + strings.Repeat("╱╲", 24),
+			strings.Repeat(" ", 26) + "K O P I",
+			strings.Repeat(" ", 23) + "Session usage",
+			"        Session" + strings.Repeat(" ", 29) + "0195c2d4",
+			"      " + strings.Repeat("╲╱", 24),
+			strings.Repeat(" ", 24) + "esc to close",
+		}, rows)
 	})
 }
 
@@ -199,26 +223,19 @@ func TestUsageWithoutLimitsOrCacheLifetime(t *testing.T) {
 		u.CompactedFrom, u.Summary = 0, 0
 		m, _ := usageModel(t, 62, &u)
 
-		rule := strings.Repeat("─", 62)
-		assert.Equal(t, []string{
-			rule,
-			"  Usage",
-			"",
-			"  Context  ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱   8%  84.2k / 1.0m",
-			"",
-			"  Messages   84.2k   8.4%",
-			"",
-			"  mock/model-1   1.5k   <$0.01",
-			"  summaries        20        —",
-			"  Total cost     1.5k   <$0.01",
-			"",
-			"  Tokens   502.0k in · 58.0k out · 940.0k read · 12.0k write",
-			"  Cache    91% hit · 2 misses $0.42",
-			"  Session  0195c2d4 · 42 messages · 128 tool calls",
-			"",
-			"  esc to close",
-			rule,
-		}, openUsage(t, m))
+		openUsage(t, m)
+		text := usageText(m.prompt, m.width)
+		for _, want := range []string{
+			"Context 84.2k / 1.0m 8%", "Cache hit 2 misses $0.42 91%", "Messages 84.2k 8.4%",
+			"mock/model-1 1.5k <$0.01", "summaries 20 —", "Est. at list prices 1.5k <$0.01",
+			"Cost excludes unpriced models.", "Tokens 502.0k in · 58.0k out 940.0k read · 12.0k write",
+			"Session 0195c2d4 42 messages · 128 tool calls",
+		} {
+			assert.Contains(t, text, want)
+		}
+		for _, absent := range []string{"resets", "warm until", "expired", "Compaction", "Time", "Classifier"} {
+			assert.NotContains(t, text, absent)
+		}
 	})
 }
 
@@ -228,16 +245,9 @@ func TestUsageSplitTableNamesOnlyWhatWasSpent(t *testing.T) {
 		u.Split = app.Split{Classifier: 0.21, Other: 0.004}
 		m, _ := usageModel(t, 80, &u)
 
-		rows := openUsage(t, m)
-
-		assert.Equal(t, []string{
-			"  Total cost                   1.5m   $4.31",
-			"",
-			"  Main          $4.10   95%",
-			"  Classifier    $0.21    5%",
-			"  Other        <$0.01   <1%",
-			"",
-		}, rows[17:23])
+		openUsage(t, m)
+		text := usageText(m.prompt, m.width)
+		assert.Contains(t, text, "Est. at list prices 1.5m $4.31 Main $4.10 95% Classifier $0.21 5% Other <$0.01 <1% Tokens")
 	})
 }
 
@@ -261,7 +271,7 @@ func TestUsageWindowOmitsAnUnknownReset(t *testing.T) {
 		u.Limits.Windows[0].ResetsAt = time.Time{}
 		m, _ := usageModel(t, 60, &u)
 
-		assert.Equal(t, "  5h          ▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱  23%", openUsage(t, m)[4])
+		assert.Equal(t, "5h 23%", strings.Join(strings.Fields(openUsage(t, m)[4]), " "))
 	})
 }
 
@@ -269,38 +279,34 @@ func TestUsageContextShowsATinyShareAsUnderATenth(t *testing.T) {
 	u := app.Usage{ContextTokens: 84_200, ContextWindow: 1_000_000, Context: app.Context{Agents: 400, Messages: 83_800}}
 	rows := usageContext(u, 60, mocha())
 	require.Len(t, rows, 2)
-	assert.Equal(t, "Agents       400   <0.1%", ansi.Strip(rows[0]))
-	assert.Equal(t, "Messages   83.8k    8.4%", ansi.Strip(rows[1]))
+	assert.Equal(t, "Agents 400 <0.1% Messages 83.8k 8.4%", usageText(rows, 60))
 }
 
-func TestPercentBarWarnsWhenAsked(t *testing.T) {
+func TestUsagePercentWarnsWhenAsked(t *testing.T) {
 	th := mocha()
-	cells := func(n int) string { return strings.Repeat("▰", n) }
-
-	assert.True(t, strings.HasPrefix(percentBar(89.5, false, th), fg(th.text).Render(cells(14))))
-	assert.True(t, strings.HasPrefix(percentBar(89.5, true, th), fg(th.warning).Render(cells(14))))
-	assert.Contains(t, percentBar(95, true, th), fg(th.warning).Render(" 95%"))
-	assert.Contains(t, percentBar(80, false, th), fg(th.text).Render(" 80%"))
-	assert.Equal(t, fg(th.warning).Render(cells(barCells))+fg(th.dim).Render("")+" "+fg(th.warning).Render("150%"), percentBar(150, true, th), "over 100 fills the bar")
-	assert.Equal(t, fg(th.text).Render("")+fg(th.dim).Render(strings.Repeat("▱", barCells))+" "+fg(th.text).Render("  0%"), percentBar(0, false, th))
+	assert.Equal(t, fg(th.text).Render("90%"), usagePercent(89.5, false, th))
+	assert.Equal(t, fg(th.warning).Render("90%"), usagePercent(89.5, true, th))
+	assert.Equal(t, fg(th.warning).Render("150%"), usagePercent(150, true, th))
+	assert.Equal(t, fg(th.text).Render("0%"), usagePercent(0, false, th))
 }
 
-func TestUsageBarsWarnAsTheFooterDoes(t *testing.T) {
+func TestUsagePercentagesWarnAsTheFooterDoes(t *testing.T) {
 	u := usageFixture()
 	u.ContextTokens, u.ContextWindow, u.CompactAt = 899, 1000, 1000
 	u.Limits.Windows[0].UsedPercent = 89.4
 	u.Limits.Windows[1].UsedPercent = 89.5
+	th := mocha()
+	draw := func() []string { return texts(usageCapacity(u, 44, th, time.Now())) }
 
-	bars := usageBars(u)
-	require.Len(t, bars, 3)
-	assert.False(t, bars[0].warn, "899 is under 90% of 1000, the compaction point")
-	assert.False(t, bars[1].warn, "89.4% rounds to 89%")
-	assert.True(t, bars[2].warn, "89.5% rounds to 90%, as limitSegment does")
+	rows := draw()
+	assert.Contains(t, rows[0], fg(th.text).Render("90%"), "899 is under 90% of the compaction point")
+	assert.Contains(t, rows[1], fg(th.text).Render("89%"), "89.4% rounds to 89%")
+	assert.Contains(t, rows[2], fg(th.warning).Render("90%"), "89.5% rounds to 90%, as limitSegment does")
 
 	u.ContextTokens = 900
-	assert.True(t, usageBars(u)[0].warn, "context warns from 90% of the compaction point")
+	assert.Contains(t, draw()[0], fg(th.warning).Render("90%"), "context warns from 90% of the compaction point")
 	u.CompactAt = 0
-	assert.False(t, usageBars(u)[0].warn, "and never while the point is unknown")
+	assert.Contains(t, draw()[0], fg(th.text).Render("90%"), "and never while the point is unknown")
 }
 
 func TestUsageDrawsAWarningWindowInTheWarningColour(t *testing.T) {
@@ -317,95 +323,114 @@ func TestUsageDrawsAWarningWindowInTheWarningColour(t *testing.T) {
 				wk = r
 			}
 		}
-		assert.Contains(t, wk, fg(m.th.warning).Render(" 91%"))
+		assert.Contains(t, wk, fg(m.th.warning).Render("91%"))
 	})
 }
 
-func TestUsageLeadingGapSharesTheBodyCap(t *testing.T) {
+func TestUsagePagesBetweenItsFacts(t *testing.T) {
 	m, _ := usageModel(t, 60, nil)
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 	before := openUsage(t, m)
-	require.Len(t, before, 11)
-	assert.Empty(t, before[2])
-	body := usageOpen(t, m).body
-	assert.True(t, body[0].spacer, "leading spacer")
-	assert.True(t, body[4].spacer, "spacer between the bars and context categories")
-	assert.Contains(t, before[9], "to scroll")
+	assert.Contains(t, before[3], "Context")
+	assert.Contains(t, before[len(before)-1], "to scroll")
+	assert.Contains(t, before[len(before)-1], "esc to close")
+	assert.Contains(t, before[len(before)-2], "╲╱")
 
 	press(m, pgDown)
-	after := dialogRows(t, m)
-	require.Len(t, after, 11)
-	assert.Equal(t, "  … 4 earlier lines", after[2])
+	after := receiptRows(m)
+	assert.Len(t, after, len(before))
+	assert.Contains(t, after[3], "… 8 earlier lines")
 	press(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
-	assert.Equal(t, before, dialogRows(t, m))
+	assert.Equal(t, before, receiptRows(m))
+
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: m.width / 2, Y: m.geo.composerTop})
+	assert.Contains(t, receiptRows(m)[3], "earlier")
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp, X: m.width / 2, Y: m.geo.composerTop})
+	assert.Equal(t, before, receiptRows(m))
+}
+
+func TestUsageShowsASingleModelEstimateOnTheFirstPageAt80x24(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		u := usageFixture()
+		u.Context = app.Context{Messages: u.ContextTokens}
+		u.Limits = quota.Limits{}
+		u.Cache.Misses, u.Cache.MissedCost = 0, 0
+		u.Compactions, u.CompactedFrom, u.Summary = 0, 0, 0
+		u.Models, u.Split = u.Models[:1], app.Split{}
+		m, _ := usageModel(t, 80, &u)
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+
+		openUsage(t, m)
+		first := usageText(m.prompt, m.width)
+		assert.Contains(t, first, "Context 84.2k / 1.0m 8% Cache hit warm until 15:42 91% Compaction next at 983.6k")
+		assert.Contains(t, first, "Messages 84.2k 8.4% openai-codex/gpt-5-codex 1.2m $3.90 Est. at list prices 1.2m $3.90")
+		assert.Contains(t, first, "Tokens")
+		assert.NotContains(t, first, "0195c2d4")
+
+		press(m, pgDown)
+		second := usageText(m.prompt, m.width)
+		assert.Contains(t, second, "Time 12m 40s model · 3m 5s tools Session 0195c2d4 42 messages · 128 tool calls")
+		press(m, pgDown)
+		assert.Equal(t, second, usageText(m.prompt, m.width), "two pages reach the end")
+	})
 }
 
 func TestUsageKeepsTheFirstFactWhenSqueezed(t *testing.T) {
 	m, _ := usageModel(t, minWidth, &app.Usage{SessionID: "demo"})
 	openUsage(t, m)
-	rule := strings.Repeat("─", minWidth)
 	m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 3})
-	assert.Equal(t, []string{rule, "  Session  demo", rule}, dialogRows(t, m))
+	assert.Equal(t, []string{strings.Repeat("╱╲", 10), "  Session     demo", strings.Repeat("╲╱", 10)}, receiptRows(m))
 }
 
-func TestUsageShowsAlignedPercentagesOnNarrowTerminals(t *testing.T) {
-	for _, width := range []int{20, 24, 32, 34} {
+func TestUsagePagesPastTheUnderlineWhenOnlyOneBodyRowFits(t *testing.T) {
+	u := app.Usage{Models: []app.ModelUsage{{Model: "provider/model", Tokens: 128, Cost: 0.01}}}
+	m, _ := usageModel(t, 60, &u)
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 3})
+	first := openUsage(t, m)
+	require.Len(t, first, 3)
+	assert.Contains(t, first[1], "provider/model")
+
+	press(m, pgDown)
+	second := receiptRows(m)
+	require.Len(t, second, 3)
+	assert.Contains(t, second[1], "Est. at list prices")
+	press(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	assert.Equal(t, first, receiptRows(m))
+}
+
+func TestUsageReflowsCapacityAndAlignsPercentages(t *testing.T) {
+	for _, width := range []int{20, 24, 32, 34, 47, 48, 80} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			usageBubble(t, func(t *testing.T) {
 				u := usageFixture()
+				longLabel := strings.Repeat("週", 20)
+				u.Limits.Windows[0].Label = longLabel
 				u.Limits.Windows[0].UsedPercent, u.Limits.Windows[1].UsedPercent = 89.5, 100
 				m, _ := usageModel(t, width, &u)
 
 				rows := openUsage(t, m)
-
-				want := []string{"  Context       8%", "  5h           90%", "  wk          100%"}
-				if width == 34 {
-					want[0] += "  84.2k / 1.0m"
-					want[1] += "  resets 15:40"
-				}
-				assert.Equal(t, want, rows[3:6])
+				body := usageOpen(t, m).body
+				text := usageText(body, width)
+				assert.Contains(t, text, "Context 84.2k / 1.0m 8%")
+				assert.Contains(t, text, longLabel+" resets 15:40 90%")
+				assert.Contains(t, text, "wk resets "+clock(4*24*time.Hour+21*time.Hour, "Mon 15:04")+" 100%")
+				assert.Contains(t, text, "Cache hit warm until 15:42 91%")
 				for _, row := range rows {
 					assert.LessOrEqual(t, lipgloss.Width(row), width, row)
 				}
-				barRows := usageOpen(t, m).body[1:4]
-				assert.Contains(t, barRows[0].text, fg(m.th.text).Render("  8%"))
-				assert.Contains(t, barRows[1].text, fg(m.th.warning).Render(" 90%"))
-				assert.Contains(t, barRows[2].text, fg(m.th.warning).Render("100%"))
+				for _, pct := range []string{fg(m.th.text).Render("8%"), fg(m.th.warning).Render("90%"), fg(m.th.warning).Render("100%"), fg(m.th.text).Render("91%")} {
+					found := false
+					for _, row := range body {
+						if strings.HasSuffix(row.text, pct) {
+							assert.Equal(t, dialogContentWidth(min(width, 48)), lipgloss.Width(row.text))
+							found = true
+						}
+					}
+					assert.True(t, found, "percentage %q", ansi.Strip(pct))
+				}
 			})
 		})
 	}
-}
-
-func TestUsageShowsBarsAtTheExactThreshold(t *testing.T) {
-	usageBubble(t, func(t *testing.T) {
-		m, _ := usageModel(t, 36, nil)
-		assert.Equal(t, "  Context       8%  84.2k / 1.0m", openUsage(t, m)[3])
-
-		for _, width := range []int{37, 40} {
-			m.Update(tea.WindowSizeMsg{Width: width, Height: usageRows})
-
-			assert.Equal(t, []string{
-				"  Context     ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱   8%",
-				"  5h          ▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱  23%",
-				"  wk          ▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱  52%",
-			}, dialogRows(t, m)[3:6], "width %d leaves no room for the tails", width)
-		}
-	})
-}
-
-func TestUsageCutsLongBarLabelsBeforePercentages(t *testing.T) {
-	usageBubble(t, func(t *testing.T) {
-		u := usageFixture()
-		u.Limits.Windows[0].Label = strings.Repeat("週", 20)
-		u.Limits.Windows[0].UsedPercent = 100
-		m, _ := usageModel(t, 20, &u)
-
-		rows := openUsage(t, m)
-
-		assert.Equal(t, "  "+strings.Repeat("週", 4)+"…   100%", rows[4])
-		assert.Equal(t, "  Context       8%", rows[3])
-		assert.Equal(t, "  wk           52%", rows[5])
-	})
 }
 
 func TestUsageCacheRow(t *testing.T) {
@@ -413,23 +438,23 @@ func TestUsageCacheRow(t *testing.T) {
 		cache func(now time.Time) app.Cache
 		want  string
 	}{
-		"warm":        {func(now time.Time) app.Cache { return app.Cache{Expires: now.Add(time.Minute)} }, "  Cache    warm until 12:01"},
-		"expired":     {func(now time.Time) app.Cache { return app.Cache{Expires: now.Add(-2 * time.Minute)} }, "  Cache    expired 11:58"},
-		"no lifetime": {func(time.Time) app.Cache { return app.Cache{Reported: true, Hit: 40.4} }, "  Cache    40% hit"},
-		"one miss":    {func(time.Time) app.Cache { return app.Cache{Misses: 1, MissedCost: 1.234} }, "  Cache    1 miss $1.23"},
-		"two misses":  {func(time.Time) app.Cache { return app.Cache{Misses: 2, MissedCost: 0.5} }, "  Cache    2 misses $0.50"},
+		"warm":        {func(now time.Time) app.Cache { return app.Cache{Expires: now.Add(time.Minute)} }, "Cache warm until 12:01"},
+		"expired":     {func(now time.Time) app.Cache { return app.Cache{Expires: now.Add(-2 * time.Minute)} }, "Cache expired 11:58"},
+		"no lifetime": {func(time.Time) app.Cache { return app.Cache{Reported: true, Hit: 40.4} }, "Cache hit 40%"},
+		"one miss":    {func(time.Time) app.Cache { return app.Cache{Misses: 1, MissedCost: 1.234} }, "Cache 1 miss $1.23"},
+		"two misses":  {func(time.Time) app.Cache { return app.Cache{Misses: 2, MissedCost: 0.5} }, "Cache 2 misses $0.50"},
 		"hit and no misses": {func(now time.Time) app.Cache {
 			return app.Cache{Reported: true, Hit: 100, Expires: now.Add(time.Minute)}
-		}, "  Cache    100% hit · warm until 12:01"},
+		}, "Cache hit warm until 12:01 100%"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			usageBubble(t, func(t *testing.T) {
 				u := app.Usage{SessionID: "s", Cache: tc.cache(time.Now())}
 				m, _ := usageModel(t, 60, &u)
 
-				rows := openUsage(t, m)
+				openUsage(t, m)
 
-				assert.Contains(t, rows, tc.want)
+				assert.Contains(t, usageText(m.prompt, m.width), tc.want)
 			})
 		})
 	}
@@ -440,7 +465,8 @@ func TestUsageCacheRowNamesTheDateWhenNotToday(t *testing.T) {
 		u := app.Usage{SessionID: "s", Cache: app.Cache{Expires: time.Now().Add(13 * time.Hour)}}
 		m, _ := usageModel(t, 60, &u)
 
-		assert.Contains(t, openUsage(t, m), "  Cache    warm until "+clock(13*time.Hour, "Jan 2")+" 01:00")
+		openUsage(t, m)
+		assert.Contains(t, usageText(m.prompt, m.width), "Cache warm until "+clock(13*time.Hour, "Jan 2")+" 01:00")
 	})
 }
 
@@ -448,14 +474,16 @@ func TestUsageCacheTurnsExpiredWithTheClock(t *testing.T) {
 	usageBubble(t, func(t *testing.T) {
 		u := app.Usage{SessionID: "s", Cache: app.Cache{Expires: time.Now().Add(time.Minute)}}
 		m, c := usageModel(t, 60, &u)
-		assert.Contains(t, openUsage(t, m), "  Cache    warm until 12:01")
+		openUsage(t, m)
+		assert.Contains(t, usageText(m.prompt, m.width), "Cache warm until 12:01")
 		assert.Equal(t, u.Cache.Expires, usageOpen(t, m).wakeAt, "opening arms the wake")
 		assert.Nil(t, m.usageWake(), "one wake per expiry")
 
 		time.Sleep(2 * time.Minute)
 		m.Update(usageWakeMsg{})
 
-		assert.Contains(t, dialogRows(t, m), "  Cache    expired 12:01")
+		assert.Contains(t, usageText(m.prompt, m.width), "Cache expired 12:01")
+		assert.Contains(t, strings.Join(texts(m.prompt), "\n"), fg(m.th.warning).Render("expired 12:01"))
 		assert.Equal(t, 1, c.usageReads, "the clock alone reads nothing")
 		assert.Nil(t, m.usageWake(), "an expired cache arms nothing")
 	})
@@ -489,40 +517,19 @@ func TestUsageWakeTicksAtTheExpiry(t *testing.T) {
 	})
 }
 
-func TestUsageCutsTheModelNameAndKeepsTheNumbers(t *testing.T) {
-	for _, tc := range []struct {
-		width int
-		want  []string
-	}{
-		{20, []string{
-			"  …    1.2m  $3.90",
-			"  …  310.0k  $0.41",
-			"  …    1.5m  $4.31",
-		}},
-		{21, []string{
-			"  o…    1.2m  $3.90",
-			"  o…  310.0k  $0.41",
-			"  T…    1.5m  $4.31",
-		}},
-		{22, []string{
-			"  o…     1.2m  $3.90",
-			"  o…   310.0k  $0.41",
-			"  T…     1.5m  $4.31",
-		}},
-		{40, []string{
-			"  openai-codex/gpt-5…     1.2m   $3.90",
-			"  openai-codex/gpt-5…   310.0k   $0.41",
-			"  Total cost              1.5m   $4.31",
-		}},
-	} {
-		t.Run(strconv.Itoa(tc.width), func(t *testing.T) {
-			usageBubble(t, func(t *testing.T) {
-				m, _ := usageModel(t, tc.width, nil)
-
-				rows := openUsage(t, m)
-
-				assert.Equal(t, tc.want, rows[15:18])
-			})
+func TestUsageWrapsModelNamesAndLargeNumbers(t *testing.T) {
+	for _, width := range []int{20, 21, 22, 40, 48} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			u := usageFixture()
+			u.Models[0] = app.ModelUsage{Model: "a-provider/" + strings.Repeat("界", 30) + "-large-model-name", Tokens: 9_123_456_789_000, Cost: 1e20}
+			m, _ := usageModel(t, width, &u)
+			for _, row := range openUsage(t, m) {
+				assert.LessOrEqual(t, lipgloss.Width(row), width, row)
+			}
+			text := usageText(m.prompt, width)
+			assert.Contains(t, text, u.Models[0].Model+" 9123456.8m "+dollars(1e20))
+			assert.Contains(t, text, "openai-codex/gpt-5-mini 310.0k $0.41")
+			assert.Contains(t, text, "Est. at list prices 9123457.1m "+dollars(1e20))
 		})
 	}
 }
@@ -541,9 +548,9 @@ func TestUsageReadsAgainOnWhatChangesIt(t *testing.T) {
 
 			assert.NotNil(t, usageOf(m), "%T keeps it open", ev)
 			assert.Equal(t, i+2, c.usageReads)
-			assert.Contains(t, strings.Join(dialogRows(t, m), "\n"), compactCount(1_000*(i+1))+" in")
+			assert.Contains(t, strings.Join(receiptRows(m), "\n"), compactCount(1_000*(i+1))+" in")
 		}
-		assert.Contains(t, strings.Join(dialogRows(t, m), "\n"), "  5h          ▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱  23%  resets 15:40")
+		assert.Contains(t, usageText(m.prompt, m.width), "5h resets 15:40 23%")
 	})
 }
 
@@ -555,15 +562,28 @@ func TestUsageKeys(t *testing.T) {
 		for _, k := range []tea.KeyPressMsg{enter, {Code: 'x'}, {Code: tea.KeyDown}, {Code: '1'}} {
 			press(m, k)
 			assert.NotNil(t, usageOf(m), "%v is swallowed", k)
-			assert.Equal(t, rows, dialogRows(t, m))
+			assert.Equal(t, rows, receiptRows(m))
 		}
 		assert.Empty(t, m.composer.value())
 
 		press(m, escape)
 
 		assert.Nil(t, usageOf(m))
-		assert.NotContains(t, screen(m), "  Usage")
+		assert.NotContains(t, strings.Join(screen(m), "\n"), "Session usage")
 	})
+}
+
+func TestUsageHintUsesTheDismissBinding(t *testing.T) {
+	m, _ := usageModel(t, 60, &app.Usage{SessionID: "demo"})
+	m.keys.dismiss.SetKeys("x")
+	rows := openUsage(t, m)
+	assert.Equal(t, "x to close", strings.TrimSpace(rows[len(rows)-1]))
+	assert.Equal(t, strings.Repeat("╲╱", 24), strings.TrimSpace(rows[len(rows)-2]))
+
+	press(m, escape)
+	assert.NotNil(t, usageOf(m))
+	press(m, digit('x'))
+	assert.Nil(t, usageOf(m))
 }
 
 func TestSessionChangeClosesUsage(t *testing.T) {
@@ -574,7 +594,7 @@ func TestSessionChangeClosesUsage(t *testing.T) {
 		send(m, event.SessionChanged{SessionID: "s2"})
 
 		assert.Nil(t, usageOf(m))
-		assert.NotContains(t, screen(m), "  Usage")
+		assert.NotContains(t, strings.Join(screen(m), "\n"), "Session usage")
 	})
 }
 
@@ -590,19 +610,24 @@ func TestUsageYieldsToAnApproval(t *testing.T) {
 	})
 }
 
-func TestUsageCutsEveryRowToTheWidth(t *testing.T) {
+func TestUsageWrapsSessionDetailsAndLeavesDecorationOutOfSelection(t *testing.T) {
 	usageBubble(t, func(t *testing.T) {
 		u := usageFixture()
 		u.SessionID = "0195c2d4-7a3e-7b1c-9d2f-4e5a6b7c8d9e"
-		m, _ := usageModel(t, 40, &u)
+		m, _ := usageModel(t, 20, &u)
 
 		rows := openUsage(t, m)
-
 		for _, r := range rows {
-			assert.LessOrEqual(t, lipgloss.Width(r), 40, r)
+			assert.LessOrEqual(t, lipgloss.Width(r), 20, r)
 		}
-		assert.True(t, strings.HasSuffix(rows[len(rows)-4], "…"), "the session row is cut")
-		assert.Contains(t, rows, "  openai-codex/gpt-5…     1.2m   $3.90")
-		assert.Contains(t, rows, "  Total cost              1.5m   $4.31")
+		assertSpansInside(t, m.prompt, "narrow receipt")
+		text := usageText(m.prompt, m.width)
+		assert.Contains(t, text, "Session "+u.SessionID+" 42 messages · 128 tool calls")
+		assert.Contains(t, text, "openai-codex/gpt-5-codex 1.2m $3.90")
+		assert.Contains(t, text, "Est. at list prices 1.5m $4.31")
+		assert.NotContains(t, text, "╱")
+		assert.NotContains(t, text, "╲")
+		assert.NotContains(t, text, "─")
+		assert.NotContains(t, text, "K O P I")
 	})
 }

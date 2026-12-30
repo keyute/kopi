@@ -2365,8 +2365,21 @@ func TestScreenProperties(t *testing.T) {
 			}
 		} else {
 			if height >= 2 {
-				if len(m.prompt) < 2 || !rule(m.prompt[0].text, width) || !rule(m.prompt[len(m.prompt)-1].text, width) || !rule(rows[height-1], width) {
-					found = append(found, "the dialog's rules are not its first row and the screen's last")
+				if d.presentation == nil {
+					if len(m.prompt) < 2 || !rule(m.prompt[0].text, width) || !rule(m.prompt[len(m.prompt)-1].text, width) || !rule(rows[height-1], width) {
+						found = append(found, "the dialog's rules are not its first row and the screen's last")
+					}
+				} else {
+					w := min(width, 48)
+					pad := strings.Repeat(" ", (width-w)/2)
+					top := pad + ansi.Truncate(strings.Repeat("╱╲", (w+1)/2), w, "")
+					bottom := pad + ansi.Truncate(strings.Repeat("╲╱", (w+1)/2), w, "")
+					if len(m.prompt) < 2 || ansi.Strip(m.prompt[0].text) != top || !slices.ContainsFunc(m.prompt[1:], func(r line) bool { return ansi.Strip(r.text) == bottom }) {
+						found = append(found, "the receipt is missing its centered edges")
+					}
+					if len(m.prompt) > 0 && rows[height-1] != m.prompt[len(m.prompt)-1].text {
+						found = append(found, "the screen does not end with the receipt")
+					}
 				}
 			}
 			if height >= 3 && len(d.options) > 0 && !slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(ansi.Strip(r), cursorMark) }) {

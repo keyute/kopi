@@ -76,6 +76,34 @@ func TestDialogReservesTwoCellsOnEachSideBetweenFullWidthRules(t *testing.T) {
 	assert.Empty(t, rows[len(rows)-1].spans)
 }
 
+func TestDialogPresentationCentersItsFrameAndPutsTheHintsOutside(t *testing.T) {
+	th := mocha()
+	d := dialog{
+		presentation: &dialogPresentation{maxWidth: 24, top: "╱╲", bottom: "╲╱"},
+		body:         plain([]string{"one", "two", "three", "four", "five", "six"}),
+		scrollHint:   "pgup to scroll", hints: []string{"esc to close"},
+	}
+	rows := d.lines(40, 10, 2, th)
+	assert.Equal(t, []string{
+		"        " + strings.Repeat("╱╲", 12),
+		"          one", "          two", "          three", "          four", "          … 2 more lines",
+		"        " + strings.Repeat("╲╱", 12),
+		"             pgup to scroll", "              esc to close",
+	}, plainRows(texts(rows)))
+	assert.Equal(t, "        "+fg(th.frame).Faint(true).Render(strings.Repeat("╱╲", 12)), rows[0].text)
+	assert.Equal(t, [][]string{nil, {"one"}, {"two"}, {"three"}, {"four"}, {"… 2 more lines"}, nil, {"pgup to scroll"}, {"esc to close"}}, spanTexts(rows))
+	assert.Equal(t, []span{{from: 10, to: 13}}, rows[1].spans)
+	assert.Equal(t, []span{{from: 14, to: 26}}, rows[len(rows)-1].spans)
+	assert.Equal(t, []span{{to: 3}}, d.body[0].spans, "the cached span stays in body coordinates")
+
+	assert.Contains(t, plainRows(d.rows(40, 10, 6, th)), "          six", "a larger limit still applies")
+	assert.NotContains(t, plainRows(d.rows(40, 10, 0, th)), "          one", "an explicit zero still hides the body")
+
+	rows = d.lines(21, 2, 2, th)
+	assert.Equal(t, []string{strings.Repeat("╱╲", 10) + "╱", strings.Repeat("╲╱", 10) + "╲"}, plainRows(texts(rows)))
+	assert.False(t, d.scroll.cut())
+}
+
 func TestDialogRowsDrawPlainTextInTheTextColour(t *testing.T) {
 	th := mocha()
 	d := dialog{title: "Pick", options: []option{{label: "Yes"}, {label: "No"}}}
