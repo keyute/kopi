@@ -16,7 +16,7 @@ import (
 	"github.com/keyute/kopi/internal/event"
 )
 
-// usageDialog is the /usage dialog, drawn in the composer's slot.
+// usageDialog renders the session usage report.
 type usageDialog struct {
 	d  *dialog
 	km *keyMap
@@ -33,7 +33,7 @@ type usageDialog struct {
 
 // showUsage opens the dialog on what the session has used.
 func (m *model) showUsage() tea.Cmd {
-	d := &dialog{presentation: &dialogPresentation{maxWidth: 60, top: "╱╲", bottom: "╲╱"}}
+	d := &dialog{presentation: receiptPresentation}
 	m.open(promptUsage, &usageDialog{d: d, km: &m.keys, u: m.c.Usage()})
 	return nil
 }
@@ -79,27 +79,26 @@ func (u *usageDialog) seen(m *model, msg tea.Msg) bool {
 }
 
 func (u *usageDialog) dialog(width int, th theme) *dialog {
-	p := u.d.presentation
-	width = p.width(width)
+	width = u.d.dimensions(width).contentWidth
 	now := time.Now()
 	expired := !u.u.Cache.Expires.IsZero() && !now.Before(u.u.Cache.Expires)
 	if u.bodyWidth != width || u.bodyTheme != th || u.expired != expired {
-		_, contentWidth := p.bodyLayout(width)
-		u.body, p.breaks = usageBody(u.u, contentWidth, th, now)
-		p.overflow, p.overflowBreaks = nil, nil
+		u.body, u.d.bodyBreaks = usageBody(u.u, width, th, now)
+		compact := &u.d.compactBody
+		compact.rows, compact.breaks = nil, nil
 		if at := slices.IndexFunc(u.body, func(r line) bool { return r.spacer && r.text != "" }); at >= 0 {
-			p.overflow = slices.Concat(u.body[:at], u.body[at+1:])
-			for _, start := range p.breaks {
+			compact.rows = slices.Concat(u.body[:at], u.body[at+1:])
+			for _, start := range u.d.bodyBreaks {
 				if start > at {
 					start--
 				}
-				p.overflowBreaks = append(p.overflowBreaks, start)
+				compact.breaks = append(compact.breaks, start)
 			}
 		}
 		u.bodyWidth, u.bodyTheme, u.expired = width, th, expired
 		u.d.head = []line{
-			centerDialogRow(line{text: fg(th.accent).Bold(true).Render("K O P I")}, 0, width),
-			centerDialogRow(inset(fg(th.muted).Render("Session usage"), 0), 0, width),
+			{text: fg(th.accent).Bold(true).Render("K O P I")},
+			inset(fg(th.muted).Render("Session usage"), 0),
 		}
 	}
 	u.d.body, u.d.hints = u.body, []string{binding(u.km.dismiss, "close")}

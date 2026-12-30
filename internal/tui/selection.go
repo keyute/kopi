@@ -19,7 +19,8 @@ const multiClick = 400 * time.Millisecond
 // the shown view's lines and a cell column; indices rather than screen rows keep a
 // selection on its text while the view scrolls. In the lower rows it is an
 // index into model.below and a cell column, in a dialog's preview beside its
-// options an index into model.side. In the composer it is a logical
+// options an index into model.side. In a floating dialog it is a row and
+// column relative to the dialog's bounds. In the composer it is a logical
 // line and a rune index into it.
 type point struct{ line, col int }
 

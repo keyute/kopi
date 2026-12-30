@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,8 +85,12 @@ func openUsage(t *testing.T, m *model) []string {
 }
 
 func receiptRows(m *model) []string {
-	start := m.geo.composerTop - 1
-	return screen(m)[start : start+len(m.prompt)]
+	box := m.geo.floating
+	rows := screen(m)[box.Min.Y:box.Max.Y]
+	for i, row := range rows {
+		rows[i] = strings.TrimRight(ansi.Cut(row, box.Min.X, box.Max.X), " ")
+	}
+	return rows
 }
 
 func receiptText(rows []string) string {
@@ -165,26 +170,27 @@ func TestUsageShowsEveryRow(t *testing.T) {
 			"Tool time 3m 5s Tool calls 128",
 			c.usage.SessionID,
 			"",
-			strings.Repeat("╲╱", 30),
 			"esc to close",
+			strings.Repeat("╲╱", 30),
 		}, got)
 		assert.Empty(t, m.composer.value(), "the draft is accepted")
 		assert.Equal(t, 1, c.usageReads)
 		s := screen(m)
 		assert.Len(t, s, usageRows)
-		assert.Equal(t, strings.Repeat(" ", 29)+"esc to close", rows[len(rows)-1], "the hint is centered outside the frame")
-		assert.Equal(t, strings.Repeat(" ", 5)+strings.Repeat("╱╲", 30), rows[0])
-		assert.NotContains(t, strings.Join(s, "\n"), "mock/model-1", "the status line is hidden")
+		assert.Equal(t, "│"+strings.Repeat(" ", 25)+"K O P I"+strings.Repeat(" ", 26)+"│", rows[2])
+		assert.Equal(t, "│"+strings.Repeat(" ", 23)+"esc to close"+strings.Repeat(" ", 23)+"│", rows[len(rows)-2], "the hint is centered inside the frame")
+		assert.Equal(t, strings.Repeat(" ", 5)+strings.Repeat("╱╲", 30), s[m.geo.floating.Min.Y])
+		assert.Contains(t, s[len(s)-1], "model-1", "the status line still shows")
 		for _, row := range m.prompt[len(rows)-8 : len(rows)-4] {
 			require.Len(t, row.spans, 7)
-			assert.Equal(t, 9, row.spans[0].from, "left labels align")
-			assert.Equal(t, 33, row.spans[2].to, "left values align")
-			assert.Equal(t, 37, row.spans[4].from, "right labels align")
-			assert.Equal(t, 61, row.spans[6].to, "right values align")
+			assert.Equal(t, 4, row.spans[0].from, "left labels align")
+			assert.Equal(t, 28, row.spans[2].to, "left values align")
+			assert.Equal(t, 32, row.spans[4].from, "right labels align")
+			assert.Equal(t, 56, row.spans[6].to, "right values align")
 		}
 		id := m.prompt[len(rows)-4]
 		assert.Contains(t, id.text, fg(m.th.dim).Render(c.usage.SessionID))
-		assert.Equal(t, []span{{from: 17, to: 53}}, id.spans, "the full session ID is centered and selectable")
+		assert.Equal(t, []span{{from: 12, to: 48}}, id.spans, "the full session ID is centered and selectable")
 	})
 }
 
@@ -231,7 +237,7 @@ func TestUsageWithNothingUsedShowsTheSession(t *testing.T) {
 		rows := openUsage(t, m)
 		assert.Equal(t, []string{
 			strings.Repeat("╱╲", 29), "", "K O P I", "Session usage", "0195c2d4", "",
-			strings.Repeat("╲╱", 29), "esc to close",
+			"esc to close", strings.Repeat("╲╱", 29),
 		}, strings.Split(receiptText(rows), "\n"))
 	})
 }
@@ -353,11 +359,14 @@ func TestUsageDrawsAWarningWindowInTheWarningColour(t *testing.T) {
 func TestUsagePagesBetweenItsFacts(t *testing.T) {
 	m, _ := usageModel(t, 60, nil)
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	reply(m, strings.Repeat("earlier answer\n\n", 40))
 	before := openUsage(t, m)
+	top := m.top()
+	require.Greater(t, top, wheelStep)
 	assert.Contains(t, before[3], "Context")
-	assert.Contains(t, before[len(before)-1], "to scroll")
-	assert.Contains(t, before[len(before)-1], "esc to close")
-	assert.Contains(t, before[len(before)-2], "╲╱")
+	assert.Contains(t, before[len(before)-2], "to scroll")
+	assert.Contains(t, before[len(before)-2], "esc to close")
+	assert.Contains(t, before[len(before)-1], "╲╱")
 
 	press(m, pgDown)
 	after := receiptRows(m)
@@ -366,10 +375,100 @@ func TestUsagePagesBetweenItsFacts(t *testing.T) {
 	press(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
 	assert.Equal(t, before, receiptRows(m))
 
-	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: m.width / 2, Y: m.geo.composerTop})
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: m.width / 2, Y: m.geo.floating.Min.Y})
 	assert.Contains(t, receiptRows(m)[3], "earlier")
-	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp, X: m.width / 2, Y: m.geo.composerTop})
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp, X: m.width / 2, Y: m.geo.floating.Min.Y})
 	assert.Equal(t, before, receiptRows(m))
+	assert.Equal(t, top, m.top(), "paging and wheeling inside leave the transcript in place")
+
+	outside := tea.MouseWheelMsg{Button: tea.MouseWheelUp, X: m.geo.floating.Min.X - 1, Y: m.geo.floating.Min.Y}
+	m.Update(outside)
+	assert.Equal(t, top, m.top(), "wheeling beside the receipt does not scroll the background")
+	assert.Equal(t, before, receiptRows(m), "wheeling beside the receipt does not scroll the receipt")
+	press(m, escape)
+	assert.Equal(t, top, m.top(), "dismissing keeps the background scroll position")
+	m.Update(outside)
+	assert.Equal(t, top-wheelStep, m.top(), "wheeling scrolls the transcript again once dismissed")
+}
+
+func TestUnscrollableUsageBlocksBackgroundInput(t *testing.T) {
+	m, _ := usageModel(t, 80, &app.Usage{SessionID: "demo"})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	paragraphs := strings.Repeat("conversation\n\n", 30)
+	reply(m, paragraphs)
+	send(m, sealedGroup()...)
+	send(m, event.TurnEnd{})
+	reply(m, paragraphs)
+	openUsage(t, m)
+	require.False(t, usageOpen(t, m).d.scroll.cut())
+	box := m.geo.floating
+	const group = "▸ Read 2 files"
+	idx := slices.IndexFunc(m.view().lines, func(r line) bool { return strings.Contains(ansi.Strip(r.text), group) })
+	y := box.Min.Y + 1
+	top := idx - y
+	require.Positive(t, top)
+	m.scroll(top - m.top())
+	require.Equal(t, top, m.top())
+	require.NotContains(t, screen(m)[y], group, "the receipt hides the folded row")
+
+	pressAt(m, box.Min.X, y)
+	require.Equal(t, regionFloating, m.ptr.drag.region)
+	assert.Nil(t, releaseAt(m, box.Min.X, y))
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp, X: box.Max.X - 1, Y: y})
+	press(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	press(m, pgDown)
+	assert.Equal(t, top, m.top(), "no scroll through an unscrollable receipt")
+
+	x := box.Min.X - 1
+	for range 3 {
+		pressAt(m, x, y)
+		assert.Nil(t, releaseAt(m, x, y), "outside clicks cannot fold or select the background")
+	}
+	pressAt(m, x, y)
+	assert.Equal(t, regionNone, m.ptr.drag.region)
+	assert.Nil(t, moveTo(m, box.Max.X-1, 0), "an outside drag cannot arm transcript auto-scroll")
+	assert.Nil(t, releaseAt(m, box.Max.X-1, 0), "an outside drag cannot copy covered rows")
+	assert.Equal(t, regionNone, m.ptr.selIn)
+	assert.Equal(t, top, m.top())
+
+	press(m, ctrlC)
+	assert.Contains(t, screen(m)[y], group, "the covered fold did not open")
+}
+
+func TestUsageWithoutSidesStillCoversTheBackground(t *testing.T) {
+	m, _ := usageModel(t, 49, &app.Usage{SessionID: "demo"})
+	m.Update(tea.WindowSizeMsg{Width: 49, Height: 24})
+	openUsage(t, m)
+	box := m.geo.floating
+	require.Equal(t, 48, box.Dx())
+	y := box.Min.Y + 1
+	require.Empty(t, m.prompt[1].text, "the padding row has no side edges")
+	under := strings.Repeat("x", box.Dx()) + "!"
+	m.view().lines[m.top()+y] = line{text: under}
+
+	assert.Equal(t, strings.Repeat(" ", box.Dx())+"!", screen(m)[y])
+	press(m, escape)
+	assert.Equal(t, under, screen(m)[y])
+}
+
+func TestUsageClearsWideGlyphsCrossingItsEdgesWithoutShiftingStyledText(t *testing.T) {
+	m, _ := usageModel(t, 80, &app.Usage{SessionID: "demo"})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	openUsage(t, m)
+	box := m.geo.floating
+	y := box.Min.Y + 1 // the receipt's blank padding row
+	require.Less(t, y, m.transcriptHeight())
+	left, right := fg(m.th.warning).Bold(true), fg(m.th.accent).Underline(true)
+	prefix := "e\u0301漢" + strings.Repeat("l", box.Min.X-4)
+	suffix := "R" + strings.Repeat("r", m.width-box.Max.X-2)
+	under := left.Render(prefix+"界") + strings.Repeat("*", box.Dx()-2) + right.Render("🧪"+suffix)
+	require.Equal(t, m.width, ansi.StringWidth(under))
+	m.view().lines[m.top()+y] = line{text: under}
+
+	got := strings.Split(m.View().Content, "\n")[y]
+	want := left.Render(prefix+" ") + m.prompt[1].text + right.Render(" "+suffix)
+	assert.Equal(t, m.width, ansi.StringWidth(got))
+	assert.Equal(t, uv.NewStyledString(want).Lines(ansi.GraphemeWidth), uv.NewStyledString(got).Lines(ansi.GraphemeWidth))
 }
 
 func singleModelUsage() app.Usage {
@@ -499,7 +598,8 @@ func TestUsageReflowsCapacityAndAlignsPercentages(t *testing.T) {
 				rows := openUsage(t, m)
 				uDialog := usageOpen(t, m)
 				body := uDialog.body
-				_, bodyWidth := uDialog.d.presentation.bodyLayout(uDialog.bodyWidth)
+				bodyWidth := uDialog.d.dimensions(width).contentWidth
+				assert.Equal(t, bodyWidth, uDialog.bodyWidth)
 				text := usageText(body, width)
 				assert.Contains(t, text, "Context 84.2k / 1.0m 8%")
 				assert.Contains(t, text, longLabel+" resets 15:40 90%")
@@ -667,8 +767,8 @@ func TestUsageHintUsesTheDismissBinding(t *testing.T) {
 	m, _ := usageModel(t, 60, &app.Usage{SessionID: "demo"})
 	m.keys.dismiss.SetKeys("x")
 	rows := openUsage(t, m)
-	assert.Equal(t, "x to close", strings.TrimSpace(rows[len(rows)-1]))
-	assert.Equal(t, strings.Repeat("╲╱", 29), strings.TrimSpace(rows[len(rows)-2]))
+	assert.Equal(t, "x to close", strings.Trim(rows[len(rows)-2], " │"))
+	assert.Equal(t, strings.Repeat("╲╱", 29), strings.TrimSpace(rows[len(rows)-1]))
 
 	press(m, escape)
 	assert.NotNil(t, usageOf(m))
@@ -697,22 +797,54 @@ func TestUsageYieldsToAnApproval(t *testing.T) {
 
 		require.NotNil(t, approvalOf(m))
 		assert.NotNil(t, usageOf(m), "covered, not closed")
+		assert.True(t, m.geo.floating.Empty())
+		send(m, event.ApprovalEnded{Token: 1})
+		assert.False(t, m.geo.floating.Empty(), "the receipt returns when the approval closes")
 	})
+}
+
+func TestReturningUsageCancelsABackgroundDrag(t *testing.T) {
+	m, _ := usageModel(t, 80, &app.Usage{SessionID: "demo"})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	reply(m, strings.Repeat("conversation\n\n", 30))
+	openUsage(t, m)
+	send(m, event.ApprovalRequested{Token: 1, CallID: "c1", Title: "ls"})
+	require.True(t, m.geo.floating.Empty())
+	require.Positive(t, m.transcriptHeight())
+	pressAt(m, 3, 1)
+	require.Equal(t, regionTranscript, m.ptr.drag.region)
+	require.NotNil(t, moveTo(m, 8, 0), "the background drag arms auto-scroll")
+
+	send(m, event.ApprovalEnded{Token: 1})
+	require.False(t, m.geo.floating.Empty())
+	assert.Equal(t, regionNone, m.ptr.drag.region)
+	assert.Equal(t, regionNone, m.ptr.selIn)
+	top := m.top()
+	_, cmd := m.Update(autoScrollMsg{})
+	assert.Nil(t, cmd, "the pending tick does not rearm")
+	assert.Equal(t, top, m.top())
+	assert.Nil(t, releaseAt(m, 8, 0), "the old drag cannot copy once the receipt returns")
 }
 
 func TestUsageCopiesTheIDAfterResizingAScrolledReceipt(t *testing.T) {
 	m, c := usageModel(t, 20, nil)
-	c.usage.SessionID = "0195c2d4-7a3e-7b1c-9d2f-4e5a6b7c8d9e"
+	c.usage.SessionID = "界0195c2d4-7a3e-7b1c-9d2f-4e5a6b7c8d9e"
 	m.Update(tea.WindowSizeMsg{Width: 20, Height: 16})
 	openUsage(t, m)
 	press(m, pgDown)
 	require.Positive(t, usageOpen(t, m).d.scroll.off)
 
+	box := m.geo.floating
+	pressAt(m, box.Min.X+2, box.Min.Y+3)
+	moveTo(m, box.Max.X, box.Max.Y)
+	require.Equal(t, regionFloating, m.ptr.drag.region)
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 60})
+	assert.Nil(t, releaseAt(m, box.Max.X, box.Max.Y), "resize cancels the held drag")
+	assert.Equal(t, regionNone, m.ptr.selIn)
 	assert.False(t, usageOpen(t, m).d.scroll.cut())
 	idRow := slices.IndexFunc(screen(m), func(row string) bool { return strings.Contains(row, c.usage.SessionID) })
 	require.GreaterOrEqual(t, idRow, 0)
-	assertCopied(t, m, dragRow(m, 0, m.width-1, idRow), c.usage.SessionID)
+	assertCopied(t, m, dragRow(m, m.geo.floating.Min.X, m.width-1, idRow), c.usage.SessionID)
 }
 
 func TestUsageWrapsSessionDetailsAndLeavesDecorationOutOfSelection(t *testing.T) {

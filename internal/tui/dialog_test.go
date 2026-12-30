@@ -76,28 +76,28 @@ func TestDialogReservesTwoCellsOnEachSideBetweenFullWidthRules(t *testing.T) {
 	assert.Empty(t, rows[len(rows)-1].spans)
 }
 
-func TestDialogPresentationCentersItsFrameAndPutsTheHintsOutside(t *testing.T) {
+func TestReceiptPresentationFitsCenteredHintsInsideTheFrame(t *testing.T) {
 	th := mocha()
 	d := dialog{
-		presentation: &dialogPresentation{maxWidth: 24, top: "╱╲", bottom: "╲╱"},
+		presentation: receiptPresentation,
 		body:         plain([]string{"one", "two", "three", "four", "five", "six"}),
 		scrollHint:   "pgup to scroll", hints: []string{"esc to close"},
 	}
-	rows := d.lines(40, 10, 2, th)
+	rows := d.lines(24, 10, 2, th)
 	assert.Equal(t, []string{
-		"        " + strings.Repeat("╱╲", 12),
-		"          one", "          two", "          three", "          four", "          … 2 more lines",
-		"        " + strings.Repeat("╲╱", 12),
-		"             pgup to scroll", "              esc to close",
+		strings.Repeat("╱╲", 12),
+		"  one", "  two", "  three", "  four", "  … 2 more lines",
+		"", "     pgup to scroll", "      esc to close",
+		strings.Repeat("╲╱", 12),
 	}, plainRows(texts(rows)))
-	assert.Equal(t, "        "+fg(th.frame).Faint(true).Render(strings.Repeat("╱╲", 12)), rows[0].text)
-	assert.Equal(t, [][]string{nil, {"one"}, {"two"}, {"three"}, {"four"}, {"… 2 more lines"}, nil, {"pgup to scroll"}, {"esc to close"}}, spanTexts(rows))
-	assert.Equal(t, []span{{from: 10, to: 13}}, rows[1].spans)
-	assert.Equal(t, []span{{from: 14, to: 26}}, rows[len(rows)-1].spans)
+	assert.Equal(t, fg(th.frame).Faint(true).Render(strings.Repeat("╱╲", 12)), rows[0].text)
+	assert.Equal(t, [][]string{nil, {"one"}, {"two"}, {"three"}, {"four"}, {"… 2 more lines"}, nil, {"pgup to scroll"}, {"esc to close"}, nil}, spanTexts(rows))
+	assert.Equal(t, []span{{from: 2, to: 5}}, rows[1].spans)
+	assert.Equal(t, []span{{from: 6, to: 18}}, rows[len(rows)-2].spans)
 	assert.Equal(t, []span{{to: 3}}, d.body[0].spans, "the cached span stays in body coordinates")
 
-	assert.Contains(t, plainRows(d.rows(40, 10, 6, th)), "          six", "a larger limit still applies")
-	assert.NotContains(t, plainRows(d.rows(40, 10, 0, th)), "          one", "an explicit zero still hides the body")
+	assert.Contains(t, plainRows(d.rows(24, 10, 6, th)), "  six", "a larger limit still applies")
+	assert.NotContains(t, plainRows(d.rows(24, 10, 0, th)), "  one", "an explicit zero still hides the body")
 
 	rows = d.lines(21, 2, 2, th)
 	assert.Equal(t, []string{strings.Repeat("╱╲", 10) + "╱", strings.Repeat("╲╱", 10) + "╲"}, plainRows(texts(rows)))
@@ -105,11 +105,11 @@ func TestDialogPresentationCentersItsFrameAndPutsTheHintsOutside(t *testing.T) {
 }
 
 func TestReceiptContentWidthDoesNotShrinkAsPaddingAppears(t *testing.T) {
-	p := dialogPresentation{maxWidth: 60, top: "╱╲", bottom: "╲╱"}
-	_, last := p.bodyLayout(p.width(48))
+	d := dialog{presentation: receiptPresentation}
+	last := d.dimensions(48).contentWidth
 	for screen := 49; screen <= 62; screen++ {
-		width := p.width(screen)
-		left, content := p.bodyLayout(width)
+		dims := d.dimensions(screen)
+		width, left, content := dims.frameWidth, dims.bodyInset, dims.contentWidth
 		assert.GreaterOrEqual(t, content, last, "terminal width %d", screen)
 		if width >= wideReceipt {
 			assert.GreaterOrEqual(t, screen-width, 2, "outside the side edges")
@@ -124,27 +124,28 @@ func TestReceiptSidesFrameContentButAreNotSelectable(t *testing.T) {
 	th := mocha()
 	full := strings.Repeat("x", 52)
 	d := dialog{
-		presentation: &dialogPresentation{maxWidth: 60, top: "╱╲", bottom: "╲╱", breaks: []int{1}, spare: 3},
+		presentation: receiptPresentation,
 		body:         plain([]string{full, "second group"}),
+		bodyBreaks:   []int{1},
 		hints:        []string{"esc to close"},
 	}
 	rows := d.lines(62, 12, 4, th)
 	require.Len(t, rows, 8)
-	assert.Equal(t, " "+fg(th.frame).Faint(true).Render(strings.Repeat("╱╲", 30)), rows[0].text)
+	assert.Equal(t, fg(th.frame).Faint(true).Render(strings.Repeat("╱╲", 30)), rows[0].text)
 	edge := fg(th.frame).Faint(true).Render("│")
-	for _, row := range rows[1:6] {
-		assert.True(t, strings.HasPrefix(row.text, " "+edge), "left margin and edge: %q", row.text)
+	for _, row := range rows[1:7] {
+		assert.True(t, strings.HasPrefix(row.text, edge), "left edge: %q", row.text)
 		assert.True(t, strings.HasSuffix(row.text, edge), "right edge: %q", row.text)
-		assert.Equal(t, 61, ansi.StringWidth(row.text), "leave the final cell blank")
+		assert.Equal(t, 60, ansi.StringWidth(row.text))
 	}
-	assert.Equal(t, " "+edge+"   "+full+"   "+edge, rows[2].text)
-	assert.Equal(t, []span{{from: 5, to: 57}}, rows[2].spans)
+	assert.Equal(t, edge+"   "+full+"   "+edge, rows[2].text)
+	assert.Equal(t, []span{{from: 4, to: 56}}, rows[2].spans)
 	assert.Empty(t, rows[1].spans)
 	assert.Empty(t, rows[3].spans)
-	assert.Empty(t, rows[5].spans)
-	assert.Equal(t, " "+strings.Repeat("╲╱", 30), ansi.Strip(rows[6].text))
-	assert.Equal(t, "                         esc to close", ansi.Strip(rows[7].text))
-	assert.Equal(t, full+"\nsecond group", (selection{anchor: point{0, 0}, head: point{6, 62}}).text(rows))
+	assert.Empty(t, spanTexts(rows)[5])
+	assert.Equal(t, strings.Repeat("╲╱", 30), ansi.Strip(rows[7].text))
+	assert.Equal(t, "│"+strings.Repeat(" ", 23)+"esc to close"+strings.Repeat(" ", 23)+"│", ansi.Strip(rows[6].text))
+	assert.Equal(t, full+"\nsecond group", (selection{anchor: point{0, 0}, head: point{5, 60}}).text(rows))
 
 	tight := d.lines(62, 5, 4, th)
 	assert.Len(t, tight, 5)
@@ -530,7 +531,7 @@ func TestScrollerPagesPastASpacerButKeepsItInMultirowWindows(t *testing.T) {
 func TestDialogKeepsSourceBlanksInAOneRowWindow(t *testing.T) {
 	th := mocha()
 	d := &dialog{body: newMarkdown(40, th).rows("", "```\n\na\n\nb\n```")}
-	s := &shape{contentWidth: 40}
+	s := &shape{dialogDimensions: dialogDimensions{contentWidth: 40, bodyInset: dialogInset}}
 	for _, want := range []string{"", "  a", "", "  b"} {
 		rows, _ := d.bodyRows(s, 1, th)
 		assert.Equal(t, []string{want}, plainRows(texts(rows)))

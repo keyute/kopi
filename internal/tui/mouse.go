@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 const (
@@ -29,6 +30,8 @@ const (
 	// regionPane is a dialog's preview beside its options, which keeps its own
 	// selection.
 	regionPane
+	// regionFloating is a floating dialog's rows, selected by their spans.
+	regionFloating
 	// regionField is an editable text area, which keeps its own selection.
 	regionField
 )
@@ -72,7 +75,7 @@ type pointer struct {
 // transcript drag.
 func (p *pointer) clearSelection() {
 	p.sel, p.selIn = selection{}, regionNone
-	if p.drag.region == regionTranscript || p.drag.region == regionRows || p.drag.region == regionPane {
+	if p.drag.region == regionTranscript || p.drag.region == regionRows || p.drag.region == regionPane || p.drag.region == regionFloating {
 		p.drag = drag{}
 	}
 }
@@ -99,6 +102,8 @@ func (m *model) space(r region) (lines []line, shift int) {
 		return m.below, m.geo.transcript
 	case regionPane:
 		return m.side, m.geo.transcript
+	case regionFloating:
+		return m.prompt, m.geo.floating.Min.Y
 	}
 	return m.view().lines, -m.top()
 }
@@ -122,22 +127,26 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 	case tea.MouseReleaseMsg:
 		return m.release()
 	case tea.MouseWheelMsg:
-		if msg.Y >= m.geo.composerTop-1 && msg.Y < m.geo.composerTop-1+len(m.prompt) {
-			d := m.frontDialog()
-			switch {
-			case msg.Button == tea.MouseWheelUp && m.scrollFront(d, -wheelStep, false):
-				return nil
-			case msg.Button == tea.MouseWheelDown && m.scrollFront(d, wheelStep, false):
-				return nil
-			}
-		}
-		top := m.top()
+		var delta int
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.scroll(-wheelStep)
+			delta = -wheelStep
 		case tea.MouseWheelDown:
-			m.scroll(wheelStep)
+			delta = wheelStep
+		default:
+			return nil
 		}
+		if box := m.geo.floating; !box.Empty() {
+			if uv.Pos(msg.X, msg.Y).In(box) {
+				m.scrollFront(m.frontDialog(), delta, false)
+			}
+			return nil
+		}
+		if msg.Y >= m.geo.composerTop-1 && msg.Y < m.geo.composerTop-1+len(m.prompt) && m.scrollFront(m.frontDialog(), delta, false) {
+			return nil
+		}
+		top := m.top()
+		m.scroll(delta)
 		if m.top() != top && m.ptr.drag.region == regionTranscript {
 			switch {
 			case m.ptr.drag.count == 1 && !m.ptr.drag.moved:
@@ -150,11 +159,16 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 	return nil
 }
 
-// press starts a drag in a field, the transcript, the rows below it or the
-// preview beside a dialog's options; the preview takes the press first, then a
-// field. A double click selects the word under the pointer and a triple click
-// its line; in a field that is the logical line across soft wraps.
+// press starts a drag. A floating dialog takes presses only within its bounds;
+// otherwise a preview takes the press first, then a field, then the session
+// rows. A double click selects a word and a triple click its line; in a field
+// that is the logical line across soft wraps.
 func (m *model) press(mo tea.Mouse) tea.Cmd {
+	box := m.geo.floating
+	floating := !box.Empty()
+	if floating && !uv.Pos(mo.X, mo.Y).In(box) {
+		return nil
+	}
 	displayed := m.foldHit(mo)
 	m.deselect()
 	m.ptr.drag = drag{}
@@ -168,7 +182,7 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 	s := m.geo.side
 	inSide := mo.Y >= s.y && mo.Y < s.y+s.h && mo.X >= s.x
 	for _, a := range m.geo.fields {
-		if !inSide && mo.Y >= a.y && mo.Y < a.y+a.h && mo.X >= a.x {
+		if !floating && !inSide && mo.Y >= a.y && mo.Y < a.y+a.h && mo.X >= a.x {
 			if a.c == &m.composer {
 				m.rows.focus = agentFocus{}
 			}
@@ -181,8 +195,10 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 			return cmd
 		}
 	}
-	r := regionTranscript
+	r, x := regionTranscript, mo.X
 	switch {
+	case floating:
+		r, x = regionFloating, x-box.Min.X
 	case inSide:
 		r = regionPane
 	case mo.Y >= m.geo.transcript:
@@ -192,14 +208,14 @@ func (m *model) press(mo tea.Mouse) tea.Cmd {
 	if mo.Y < 0 || (r != regionTranscript && mo.Y-shift >= len(lines)) {
 		return nil
 	}
-	p := point{line: mo.Y - shift, col: mo.X}
+	p := point{line: mo.Y - shift, col: x}
 	unit := unitAt(lines, p, n)
 	m.ptr.sel, m.ptr.selIn = unit, r
 	h := m.foldHit(mo)
 	if h != displayed {
 		h = hit{}
 	}
-	m.ptr.drag = drag{region: r, at: mo, press: p, count: n, hit: h, unit: unit, x: mo.X, y: mo.Y, top: m.top()}
+	m.ptr.drag = drag{region: r, at: mo, press: p, count: n, hit: h, unit: unit, x: x, y: mo.Y, top: m.top()}
 	return nil
 }
 
@@ -210,7 +226,7 @@ func (m *model) holding() bool {
 }
 
 // motion extends the drag in the region it began in. In the transcript, the
-// lower rows or a preview's box the pointer is clamped to them; holding it on
+// lower rows, preview or floating dialog the pointer is clamped to them; holding it on
 // the transcript's top or bottom row scrolls.
 func (m *model) motion(mo tea.Mouse) tea.Cmd {
 	switch m.ptr.drag.region {
@@ -236,6 +252,10 @@ func (m *model) motion(mo tea.Mouse) tea.Cmd {
 		m.ptr.drag.x = max(0, mo.X)
 		s := m.geo.side
 		m.extend(min(max(s.y, mo.Y), s.y+s.h-1))
+	case regionFloating:
+		box := m.geo.floating
+		m.ptr.drag.x = min(max(0, mo.X-box.Min.X), box.Dx())
+		m.extend(min(max(box.Min.Y, mo.Y), box.Max.Y-1))
 	case regionField:
 		a, ok := m.area(m.ptr.drag.field)
 		if !ok {
@@ -308,7 +328,7 @@ func (m *model) release() tea.Cmd {
 			return nil
 		}
 		return m.copy(m.ptr.sel.text(m.view().lines))
-	case regionRows, regionPane:
+	case regionRows, regionPane, regionFloating:
 		if d.count == 1 && !d.moved {
 			m.ptr.clearSelection()
 			return nil
@@ -358,7 +378,7 @@ func (m *model) copy(text string) tea.Cmd {
 
 // foldHit identifies the fold displayed at the pointer.
 func (m *model) foldHit(mo tea.Mouse) hit {
-	if mo.Button != tea.MouseLeft || mo.Y < 0 || mo.Y >= m.transcriptHeight() {
+	if mo.Button != tea.MouseLeft || mo.Y < 0 || mo.Y >= m.transcriptHeight() || !m.geo.floating.Empty() {
 		return hit{}
 	}
 	i := m.top() + mo.Y

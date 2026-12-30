@@ -2121,38 +2121,34 @@ func TestOneSpinnerChainRunsAndOnlyTickStartsIt(t *testing.T) {
 	assert.True(t, m.spinning, "and starts again from the next update")
 }
 
-func TestUsageCentersInSpareRowsAfterTranscriptQueueAndWork(t *testing.T) {
-	m, _ := usageModel(t, 80, &app.Usage{SessionID: "demo"})
-	reply(m, "Previous answer.")
-	openUsage(t, m)
-	send(m, event.TurnStart{Prompt: "working now"}, event.QueueChanged{Pending: []event.Queued{{Text: "queued next"}}})
-	check := func() (above, below int) {
-		rows := screen(m)
-		top := m.geo.composerTop - 1
-		require.Equal(t, len(m.view().lines), m.transcriptHeight(), "the transcript is still fully visible")
+func TestUsageCentersOverTheNormalSession(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		m, _ := usageModel(t, 81, &app.Usage{SessionID: "demo"})
+		m.Update(tea.WindowSizeMsg{Width: 81, Height: 25})
+		check := func() {
+			before, geo := screen(m), m.geo
+			openUsage(t, m)
+			box := m.geo.floating
+			after := screen(m)
+			require.Equal(t, 60, box.Dx())
+			assert.InDelta(t, box.Min.X, m.width-box.Max.X, 1)
+			assert.InDelta(t, box.Min.Y, m.height-box.Max.Y, 1)
+			assert.Equal(t, geo.transcript, m.geo.transcript)
+			assert.Equal(t, geo.composerTop, m.geo.composerTop)
+			assert.Equal(t, geo.working, m.geo.working)
+			assert.Equal(t, before[:box.Min.Y], after[:box.Min.Y])
+			assert.Equal(t, before[box.Max.Y:], after[box.Max.Y:])
+			press(m, escape)
+			assert.Equal(t, before, screen(m))
+		}
+		check()
+
+		reply(m, strings.Repeat("Previous answer.\n\n", 30))
+		send(m, event.TurnStart{Prompt: "working now"}, event.QueueChanged{Pending: []event.Queued{{Text: "queued next"}}})
 		require.NotEmpty(t, m.pending)
 		require.GreaterOrEqual(t, m.geo.working, 0)
-		working := m.geo.transcript + m.geo.working
-		assert.Contains(t, strings.Join(rows[:working], "\n"), "Previous answer.")
-		assert.Contains(t, strings.Join(rows[:working], "\n"), "queued next")
-		assert.Contains(t, rows[working], fallbackVerb.ing)
-		require.Greater(t, top, working)
-		assert.Empty(t, rows[top-1], "a blank outer row separates the receipt from content above")
-		end := top + len(m.prompt)
-		assert.Empty(t, strings.Join(rows[end:], ""))
-		return top - working - busyRows, m.height - end
-	}
-	above, below := check()
-	assert.Positive(t, below)
-	assert.InDelta(t, above, below, 1)
-
-	// Fit the transcript, queue, working row and receipt, but not the inside gaps.
-	tight := m.transcriptHeight() + len(m.pending) + busyRows + 1 + len(m.prompt) - 2
-	m.Update(tea.WindowSizeMsg{Width: 80, Height: tight})
-	above, below = check()
-	assert.Zero(t, above)
-	assert.Zero(t, below)
-	assert.NotContains(t, receiptText(receiptRows(m)), "\n\n", "inside padding yields before content")
+		check()
+	})
 }
 
 func TestScreenProperties(t *testing.T) {
@@ -2398,27 +2394,29 @@ func TestScreenProperties(t *testing.T) {
 				found = append(found, fmt.Sprintf("row %d is not the composer's first text row: %q", top, ansi.Strip(rows[top])))
 			}
 		} else {
-			if height >= 2 {
-				if d.presentation == nil {
-					if len(m.prompt) < 2 || !rule(m.prompt[0].text, width) || !rule(m.prompt[len(m.prompt)-1].text, width) || !rule(rows[height-1], width) {
-						found = append(found, "the dialog's rules are not its first row and the screen's last")
+			if d.presentation == receiptPresentation {
+				box := m.geo.floating
+				w, h := box.Dx(), box.Dy()
+				inside("receipt", box.Min.Y, h)
+				switch {
+				case w <= 0 || w > maxReceiptWidth || box.Min.X < 0 || box.Max.X > width || h < 1 || h != len(m.prompt):
+					found = append(found, fmt.Sprintf("invalid receipt bounds %v", box))
+				case box.Min.X != (width-w)/2 || box.Min.Y != (height-h)/2:
+					found = append(found, "receipt is not centered")
+				default:
+					receipt := receiptRows(m)
+					top := ansi.Truncate(strings.Repeat("╱╲", (w+1)/2), w, "")
+					bottom := ansi.Truncate(strings.Repeat("╲╱", (w+1)/2), w, "")
+					if receipt[0] != top || h >= 2 && receipt[h-1] != bottom {
+						found = append(found, "the receipt is missing its torn edges")
 					}
-				} else {
-					w := d.presentation.width(width)
-					pad := strings.Repeat(" ", (width-w)/2)
-					top := pad + ansi.Truncate(strings.Repeat("╱╲", (w+1)/2), w, "")
-					bottom := pad + ansi.Truncate(strings.Repeat("╲╱", (w+1)/2), w, "")
-					if len(m.prompt) < 2 || ansi.Strip(m.prompt[0].text) != top || !slices.ContainsFunc(m.prompt[1:], func(r line) bool { return ansi.Strip(r.text) == bottom }) {
-						found = append(found, "the receipt is missing its centered edges")
+					if !slices.Equal(receipt, plainRows(texts(m.prompt))) {
+						found = append(found, "the receipt differs from its screen cells")
 					}
-					at, end := m.geo.composerTop-1, m.geo.composerTop-1+len(m.prompt)
-					inside("receipt", at, len(m.prompt))
-					if at >= 0 && end <= height && !slices.Equal(rows[at:end], texts(m.prompt)) {
-						found = append(found, "the receipt differs from its screen rows")
-					}
-					if end <= height && strings.Join(rows[end:], "") != "" {
-						found = append(found, "nonblank rows below the receipt")
-					}
+				}
+			} else if height >= 2 {
+				if len(m.prompt) < 2 || !rule(m.prompt[0].text, width) || !rule(m.prompt[len(m.prompt)-1].text, width) || !rule(rows[height-1], width) {
+					found = append(found, "the dialog's rules are not its first row and the screen's last")
 				}
 			}
 			if height >= 3 && len(d.options) > 0 && !slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(ansi.Strip(r), cursorMark) }) {

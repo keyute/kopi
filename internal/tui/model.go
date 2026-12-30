@@ -52,6 +52,8 @@ type geometry struct {
 	// side is the box of a preview beside a dialog's options, h 0 without one:
 	// its first screen row y, its rows h and its left column x.
 	side struct{ y, h, x int }
+	// floating is the floating dialog's screen rectangle, empty without one.
+	floating uv.Rectangle
 }
 
 // fieldArea is where an editable field is drawn: its first text row y and
@@ -148,7 +150,7 @@ type model struct {
 	exitArmed bool
 	pickVerb  func() verb
 	// prompts are the open prompts, the earliest first; prompt is the front
-	// one's rows, drawn in place of the composer.
+	// one's rows, drawn inline or within geo.floating.
 	prompts []held
 	prompt  []line
 	// drafting is set when a prompt that waits for an answer opens over a draft;
@@ -849,7 +851,8 @@ func (m *model) relayout() {
 	v.folds.settle(blocks)
 	spans := func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }
 	var bg string
-	if ks := m.keys.background.Keys(); m.shown == app.Main && m.front() == nil && len(ks) > 0 {
+	d := m.frontDialog()
+	if ks := m.keys.background.Keys(); m.shown == app.Main && (d == nil || d.presentation.floating()) && len(ks) > 0 {
 		bg = ks[0]
 	}
 	old := v.lines
@@ -881,21 +884,34 @@ func (m *model) relayout() {
 // A lower-row selection is dropped once the row count changes or the
 // selectable text or spans on a row it covers change.
 func (m *model) arrange() {
-	old, oldPane, wasSide := m.below, m.side, m.geo.side
+	old, oldPane, oldPrompt := m.below, m.side, m.prompt
+	wasSide, wasFloating := m.geo.side, m.geo.floating
 	m.place()
 	if m.ptr.drag.region == regionTranscript && m.transcriptHeight() == 0 {
 		m.ptr.clearSelection()
 	}
-	if m.ptr.selIn != regionRows && m.ptr.selIn != regionPane {
+	var lines []line
+	switch m.ptr.selIn {
+	case regionRows:
+		lines = m.below
+	case regionPane:
+		if m.geo.side != wasSide || len(m.side) == 0 {
+			m.ptr.clearSelection()
+			return
+		}
+		old, lines = oldPane, m.side
+	case regionFloating:
+		if m.geo.floating != wasFloating {
+			m.ptr.clearSelection()
+			return
+		}
+		old, lines = oldPrompt, m.prompt
+	default:
 		return
 	}
-	if len(old) != len(m.below) || (m.ptr.selIn == regionPane && (len(m.side) == 0 || m.geo.side != wasSide)) {
+	if len(old) != len(lines) {
 		m.ptr.clearSelection()
 		return
-	}
-	lines := m.below
-	if m.ptr.selIn == regionPane {
-		old, lines = oldPane, m.side
 	}
 	from, to := m.ptr.sel.ordered()
 	for i := from.line; i <= to.line; i++ {
@@ -911,6 +927,7 @@ func (m *model) arrange() {
 // can do without it, and the transcript takes the rest, so the rows always
 // total the height.
 func (m *model) place() {
+	hadFloating := !m.geo.floating.Empty()
 	m.geo, m.prompt, m.pending, m.below, m.side = geometry{working: -1}, nil, nil, nil, nil
 	if m.width <= 0 || m.height <= 0 {
 		return
@@ -930,15 +947,25 @@ func (m *model) place() {
 		return true
 	}
 	working, shown := m.workingText()
-	var d *dialog
+	d := m.frontDialog()
+	if d != nil {
+		d.scrollHint, d.notice = scrollHint(&m.keys), m.flashText
+		m.prompt = d.lines(m.width, m.height, max(2, m.height/3), m.th)
+		if d.presentation.floating() {
+			w, h := d.dimensions(m.width).frameWidth, len(m.prompt)
+			m.geo.floating = uv.Rect((m.width-w)/2, (m.height-h)/2, w, h)
+			if !hadFloating {
+				m.deselect()
+				m.ptr.drag = drag{}
+			}
+			d = nil // a floating dialog takes no rows away from the session
+		} else {
+			room -= len(m.prompt)
+		}
+	}
 	var input int
 	var status, framed bool
-	if front := m.front(); front != nil {
-		d = front.dialog(m.width, m.th)
-		d.scrollHint, d.notice = scrollHint(&m.keys), m.flashText
-		m.prompt = d.lines(m.width, room, max(2, m.height/3), m.th)
-		room -= len(m.prompt)
-	} else {
+	if d == nil {
 		input = take(m.composer.height())
 		status = whole(1)
 		framed = whole(2)
@@ -965,20 +992,6 @@ func (m *model) place() {
 		m.geo.agents = len(agentRows)
 		room -= m.geo.agents
 	}
-	var abovePrompt, belowPrompt int
-	if d != nil && d.presentation != nil {
-		spare := max(0, room-len(m.view().lines))
-		if spare > 0 && !d.scroll.cut() {
-			compact := len(m.prompt)
-			d.presentation.spare = spare
-			m.prompt = d.lines(m.width, m.height, max(2, m.height/3), m.th)
-			d.presentation.spare = 0
-			used := len(m.prompt) - compact
-			room, spare = room-used, spare-used
-		}
-		abovePrompt, belowPrompt = (spare+1)/2, spare/2
-		room -= spare
-	}
 	m.geo.transcript = room
 
 	var rows []line
@@ -993,14 +1006,12 @@ func (m *model) place() {
 			rows = append(rows, blank())
 		}
 	}
-	rows = append(rows, make([]line, abovePrompt)...)
 	// The screen row of the shaded row that the composer and the prompt both draw first.
 	top := m.geo.transcript + len(rows)
 	promptAt := len(rows)
 	if d != nil {
 		m.geo.composerTop = top + 1
 		rows = append(rows, m.prompt...)
-		rows = append(rows, make([]line, belowPrompt)...)
 		// The prompt's first row is the composer's top shaded row.
 		for _, fa := range d.areas {
 			// A secret is never selectable, so it has no area.
@@ -1025,7 +1036,11 @@ func (m *model) place() {
 		m.geo.fields = []fieldArea{{c: &m.composer, y: m.geo.composerTop, h: input}}
 	}
 	if status {
-		rows = append(rows, plain([]string{statusLine(m.statusInput(), m.layout, m.width, m.th)})...)
+		in := m.statusInput()
+		if !m.geo.floating.Empty() {
+			in.notice = "" // the floating dialog shows it with its hints
+		}
+		rows = append(rows, plain([]string{statusLine(in, m.layout, m.width, m.th)})...)
 	}
 	rows = append(rows, plain(agentRows)...)
 	m.below = rows
@@ -1144,6 +1159,26 @@ func (m *model) View() tea.View {
 	for i := range m.below {
 		rows = append(rows, m.selected(regionRows, i, litBelow))
 	}
+	if !m.geo.floating.Empty() {
+		m.drawFloatingDialog(rows)
+	}
 	v.SetContent(strings.Join(rows, "\n"))
 	return v
+}
+
+// drawFloatingDialog replaces the cells in its bounds, including spaces. Painting in
+// cells clears a glyph straddling either edge without shifting or restyling
+// the rest of the row.
+func (m *model) drawFloatingDialog(rows []string) {
+	box := m.geo.floating
+	buffer := uv.NewScreenBuffer(m.width, 1)
+	buffer.Method = ansi.GraphemeWidth
+	area := uv.Rect(box.Min.X, 0, box.Dx(), 1)
+	lit := m.lit(regionFloating)
+	for i := range m.prompt {
+		y := box.Min.Y + i
+		uv.NewStyledString(rows[y]).Draw(buffer, buffer.Bounds())
+		uv.NewStyledString(m.selected(regionFloating, i, lit)).Draw(buffer, area)
+		rows[y] = buffer.Lines[0].Render()
+	}
 }
