@@ -1236,13 +1236,14 @@ func TestDragOverAToolRowCopiesWithoutItsGutter(t *testing.T) {
 func TestWrappedMixedGroupKeepsCopyTextAndFoldHits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := newTestModel(t, minWidth, 30)
-		send(m, start("a"), ok("a", "1 line"), start("é"),
-			event.ToolEnd{CallID: "é", IsError: true, Summary: "failed while opening 世界", Body: "output"}, event.TextDelta{Text: "Done."})
-		top := rowWith(t, m, "▸ Read 1 file")
-		assertCopied(t, m, dragBetween(m, 0, top, minWidth-1, top+1), "Read 1 file, 1 failed")
+		send(m, overflowingGroup(false)...)
+		top, end := rowWith(t, m, "▸ Failed to read"), rowWith(t, m, "failed)")
+		require.Greater(t, end, top)
+		assertCopied(t, m, dragBetween(m, 0, top, minWidth-1, end),
+			"Failed to read 1 file, failed to run 1 command, failed to fetch 1 page, and 2 other calls (1 failed)")
 		assert.Contains(t, screen(m)[top], "▸")
 
-		clickRow(m, top+1)
+		clickRow(m, end)
 		assert.Contains(t, screen(m)[top], "▾")
 		first, last := rowWith(t, m, "é.go"), rowWith(t, m, "世界")
 		require.Greater(t, last, first)

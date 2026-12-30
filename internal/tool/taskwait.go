@@ -14,6 +14,7 @@ const taskWaiting = "Waiting."
 // waking reports whether the end of a running task would resume the model; with
 // none that would, the call does not end the turn.
 func NewTaskWait(waking func() bool) Tool {
+	pause := Verb{"Pause", "Paused"}
 	return Tool{
 		Name:        "TaskWait",
 		Label:       "TaskWait",
@@ -34,7 +35,7 @@ func NewTaskWait(waking func() bool) Tool {
 			return Result{Text: taskWaiting, EndTurn: true}, nil
 		},
 		Display: Display{
-			Phrase: func(json.RawMessage) Phrase { return Phrase{Verb{"Pause", "Paused"}, "for tasks"} },
+			Phrase: func(json.RawMessage) Phrase { return Phrase{pause, "for tasks"} },
 			Body:   func(string) string { return "" },
 			Summary: func(output string) string {
 				if output == taskWaiting {
@@ -42,7 +43,7 @@ func NewTaskWait(waking func() bool) Tool {
 				}
 				return "nothing to wait for"
 			},
-			Action: Action{Verb: "Paused", One: "for tasks"},
+			Action: Action{Verb: pause, One: "for tasks"},
 			Outcome: func(_ json.RawMessage, output string) Outcome {
 				return Outcome{Nothing: output != taskWaiting}
 			},

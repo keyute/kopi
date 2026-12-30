@@ -64,11 +64,11 @@ func NewWrite(ws *Workspace) Tool {
 			Phrase: func(raw json.RawMessage) Phrase {
 				return Phrase{Verb{"Write", "Wrote"}, pathObject(ws, raw)}
 			},
-			Change:  writeChange,
-			Preview: writePreview,
-			Action:  changeAction,
-			Outcome: ws.planOutcome,
-			Subject: ws.fileSubject,
+			Change:    writeChange,
+			Preview:   writePreview,
+			Action:    changeAction,
+			ActionFor: ws.planActionFor,
+			Subject:   ws.fileSubject,
 		},
 	}
 }

@@ -67,12 +67,12 @@ func TestRenderStripsUntrustedTerminalControls(t *testing.T) {
 			}
 			for _, sealed := range []bool{false, true} {
 				for _, open := range []bool{false, true} {
-					g := transcript.Group{Sealed: sealed, Calls: []transcript.Call{{ID: "call", State: transcript.OK, Title: clean, Summary: clean, Action: tool.Action{Verb: "Read", One: "file"}}}}
+					g := transcript.Group{Sealed: sealed, Calls: []transcript.Call{{ID: "call", State: transcript.OK, Title: clean, Summary: clean, Action: tool.Action{Verb: tool.Verb{Base: "Read", Past: "Read"}, One: "file"}}}}
 					fold := blockFolds{open: open, expanded: []bool{false}}
 					want := renderGroup(g, fold, "", renderTime{}, width, mocha(), callBody)
 					g.Calls[0].Title = attack + clean
 					g.Calls[0].Summary = attack + clean
-					g.Calls[0].Action.Verb = attack + "Read"
+					g.Calls[0].Action.Verb.Past = attack + "Read"
 					assert.Equal(t, want, renderGroup(g, fold, "", renderTime{}, width, mocha(), callBody))
 				}
 			}
@@ -462,7 +462,7 @@ func TestAgentTaskRowCutsALongDescription(t *testing.T) {
 }
 
 func agentStart(id, description string) event.ToolStart {
-	return event.ToolStart{CallID: id, Name: "Agent", Title: "explore › " + description, Action: tool.Action{Verb: "Launched", One: "agent", Many: "agents"}}
+	return event.ToolStart{CallID: id, Name: "Agent", Title: "explore › " + description, Action: tool.Action{Verb: tool.Verb{Base: "Launch", Past: "Launched"}, One: "agent", Many: "agents"}}
 }
 
 func agentEnd(id string) event.ToolEnd {
@@ -602,13 +602,13 @@ func TestPlanRowRewrapsWhenTheWidthChanges(t *testing.T) {
 
 func TestOKRowShowsItsDoneForm(t *testing.T) {
 	m, _ := newTestModel(t, 60, 20)
-	send(m, event.ToolStart{CallID: "a", Name: "Bash", Title: "Bash ls", Done: "Ran ls", Action: tool.Action{Verb: "Ran", One: "command", Many: "commands"}},
+	send(m, event.ToolStart{CallID: "a", Name: "Bash", Title: "Bash ls", Done: "Ran ls", Action: tool.Action{Verb: tool.Verb{Base: "Run", Past: "Ran"}, One: "command", Many: "commands"}},
 		event.ToolEnd{CallID: "a", Name: "Bash", Summary: "2 lines", Output: "a\nb", Body: "a\nb"})
 	assert.Equal(t, []string{"", "• Ran ls", "  ↳ 2 lines"}, body(m))
 }
 
 func TestGroupSummaryCountsUnsandboxedCalls(t *testing.T) {
-	bash := tool.Action{Verb: "Ran", One: "command", Many: "commands"}
+	bash := tool.Action{Verb: tool.Verb{Base: "Run", Past: "Ran"}, One: "command", Many: "commands"}
 	events := []event.Event{
 		event.ToolStart{CallID: "a", Name: "Bash", Title: "Bash a", Done: "Ran a", Action: bash},
 		event.ToolEnd{CallID: "a", Name: "Bash", Summary: "no output"},
@@ -624,7 +624,7 @@ func TestGroupSummaryCountsUnsandboxedCalls(t *testing.T) {
 }
 
 func TestOnlyRowsShowLoadedInstructionFiles(t *testing.T) {
-	read := tool.Action{Verb: "Read", One: "file", Many: "files"}
+	read := tool.Action{Verb: tool.Verb{Base: "Read", Past: "Read"}, One: "file", Many: "files"}
 	start := func(id, title string) event.Event {
 		return event.ToolStart{CallID: id, Name: "Read", Title: "Read " + title, Done: "Read " + title, Action: read}
 	}
@@ -644,11 +644,11 @@ func TestOnlyRowsShowLoadedInstructionFiles(t *testing.T) {
 }
 
 func TestGroupSummaryFollowsItsRowsVerbs(t *testing.T) {
-	read := tool.Action{Verb: "Read", One: "file", Many: "files"}
-	web := tool.Action{Verb: "Searched", One: "the web"}
-	shell := tool.Action{Verb: "Started", One: "shell", Many: "shells"}
-	agents := tool.Action{Verb: "Checked on", One: "agent", Many: "agents"}
-	task := tool.Action{Verb: "Stopped", One: "task", Many: "tasks"}
+	read := tool.Action{Verb: tool.Verb{Base: "Read", Past: "Read"}, One: "file", Many: "files"}
+	web := tool.Action{Verb: tool.Verb{Base: "Search", Past: "Searched"}, One: "the web"}
+	shell := tool.Action{Verb: tool.Verb{Base: "Start", Past: "Started"}, One: "shell", Many: "shells"}
+	agents := tool.Action{Verb: tool.Verb{Base: "Check on", Past: "Checked on"}, One: "agent", Many: "agents"}
+	task := tool.Action{Verb: tool.Verb{Base: "Stop", Past: "Stopped"}, One: "task", Many: "tasks"}
 	// The start carries the tool's static action; only the end's outcome names the shells and agents.
 	callAs := func(id, name, title string, static, outcome tool.Action) []event.Event {
 		return []event.Event{
@@ -685,7 +685,7 @@ func TestGroupSummaryFollowsItsRowsVerbs(t *testing.T) {
 
 func TestTaskStopRowWithoutANameLineReadsAsATask(t *testing.T) {
 	m, _ := newTestModel(t, 60, 20)
-	send(m, event.ToolStart{CallID: "a", Name: "TaskStop", Title: "TaskStop t3", Done: "Stopped task t3", Action: tool.Action{Verb: "Stopped", One: "task", Many: "tasks"}},
+	send(m, event.ToolStart{CallID: "a", Name: "TaskStop", Title: "TaskStop t3", Done: "Stopped task t3", Action: tool.Action{Verb: tool.Verb{Base: "Stop", Past: "Stopped"}, One: "task", Many: "tasks"}},
 		event.ToolEnd{CallID: "a", Name: "TaskStop", Output: "Task t3 stopped."})
 	assert.Equal(t, []string{"", "• Stopped task t3"}, body(m))
 }
@@ -931,7 +931,7 @@ func TestSoloRowBreaksAGroup(t *testing.T) {
 }
 
 func bashStart(id, command string) event.ToolStart {
-	return event.ToolStart{CallID: id, Name: "Bash", Title: "Bash first …", Command: command, Action: tool.Action{Verb: "Ran", One: "command", Many: "commands"}}
+	return event.ToolStart{CallID: id, Name: "Bash", Title: "Bash first …", Command: command, Action: tool.Action{Verb: tool.Verb{Base: "Run", Past: "Ran"}, One: "command", Many: "commands"}}
 }
 
 func TestOpenedBashRowShowsTheWholeCommandBeforeItsOutput(t *testing.T) {
@@ -1184,7 +1184,7 @@ var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 // goTest is a Bash call, "go test ./..." as typed.
 func goTest(id string) event.ToolStart {
-	return event.ToolStart{CallID: id, Name: "Bash", Title: "Bash go test ./...", Action: tool.Action{Verb: "Ran", One: "command", Many: "commands"}}
+	return event.ToolStart{CallID: id, Name: "Bash", Title: "Bash go test ./...", Action: tool.Action{Verb: tool.Verb{Base: "Run", Past: "Ran"}, One: "command", Many: "commands"}}
 }
 
 func numbered(n int) string {
@@ -1485,7 +1485,7 @@ func TestGroupColoursItsSummaryAndMemberStates(t *testing.T) {
 	th := mocha()
 	text, dim, warn, errc := fg(th.text), fg(th.dim), fg(th.warning), fg(th.error)
 	g := transcript.Group{Calls: []transcript.Call{
-		{ID: "a", State: transcript.Failed, Title: "a.go", Summary: "failed"},
+		{ID: "a", State: transcript.Failed, Title: "a.go", Summary: "failed", Action: readAction},
 		{ID: "b", State: transcript.OK, Title: "b.go", Summary: "3 lines", Action: readAction},
 		{ID: "c", State: transcript.Denied, Title: "c.go", Summary: "denied"},
 		{ID: "d", State: transcript.Rejected, Title: "d.go", Summary: "rejected"},
@@ -1504,7 +1504,7 @@ func TestGroupColoursItsSummaryAndMemberStates(t *testing.T) {
 		g.Sealed = tc.sealed
 		n := tc.neutral
 		rows := renderGroup(g, blockFolds{open: tc.open, expanded: make([]bool, len(g.Calls))}, "", renderTime{}, 80, th, callBody)
-		assert.Equal(t, tc.marker.Render(tc.glyph)+errc.Render("1 failed")+n.Render(", ")+n.Render("read 1 file")+n.Render(", ")+
+		assert.Equal(t, tc.marker.Render(tc.glyph)+errc.Render("Failed to read 1 file")+n.Render(", ")+n.Render("read 1 file")+n.Render(", ")+
 			warn.Render("1 denied")+n.Render(", ")+warn.Render("1 rejected")+n.Render(", ")+warn.Render("1 interrupted"), rows[0].text)
 		if tc.sealed {
 			assert.Equal(t, hit{kind: hitHandle, id: g.Key()}, rows[0].hit)
@@ -1524,6 +1524,48 @@ func TestGroupColoursItsSummaryAndMemberStates(t *testing.T) {
 		} {
 			assert.Equal(t, member.style.Render("  ↳ ")+text.Render(g.Calls[i].Title)+dim.Render(" · ")+member.style.Render(member.hint), rows[1+i].text)
 		}
+	}
+}
+
+func overflowingGroup(editFailed bool) []event.Event {
+	fetch := tool.Action{Verb: tool.Verb{Base: "Fetch", Past: "Fetched"}, One: "page", Many: "pages"}
+	list := tool.Action{Verb: tool.Verb{Base: "List", Past: "Listed"}, One: "directory", Many: "directories"}
+	change := tool.Action{Verb: tool.Verb{Base: "Change", Past: "Changed"}, One: "file", Many: "files", Changes: true}
+	return []event.Event{
+		start("é"),
+		event.ToolEnd{CallID: "é", IsError: true, Summary: "failed while opening 世界", Body: "output"},
+		goTest("b"),
+		event.ToolEnd{CallID: "b", IsError: true, Summary: "exit 1"},
+		event.ToolStart{CallID: "w", Name: "WebFetch", Title: "Fetch example.com", Action: fetch},
+		event.ToolEnd{CallID: "w", IsError: true},
+		event.ToolStart{CallID: "l", Name: "LS", Title: "List internal", Action: list},
+		event.ToolEnd{CallID: "l", IsError: true},
+		event.ToolStart{CallID: "e", Name: "Edit", Title: "Edit main.go", Done: "Edited main.go", Action: change},
+		event.ToolEnd{CallID: "e", IsError: editFailed},
+		event.TextDelta{Text: "Done."},
+	}
+}
+
+func TestGroupColoursOverflowByOutcome(t *testing.T) {
+	th := mocha()
+	dim, red := fg(th.dim), fg(th.error)
+	head := dim.Render("▸ ") + red.Render("Failed to read 1 file") + dim.Render(", ") + red.Render("failed to run 1 command") +
+		dim.Render(", ") + red.Render("failed to fetch 1 page") + dim.Render(", ")
+	for _, tc := range []struct {
+		name       string
+		editFailed bool
+		tail       string
+	}{
+		{"mixed", false, dim.Render("and 2 other calls") + red.Render(" (1 failed)")},
+		{"all failed", true, red.Render("and 2 other calls failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, _, _ := liveTranscript(overflowingGroup(tc.editFailed)...)
+			g := tr.Blocks()[0].(transcript.Group)
+			rows := renderGroup(g, blockFolds{}, "", renderTime{}, 120, th, callBody)
+			require.Len(t, rows, 1)
+			assert.Equal(t, head+tc.tail, rows[0].text)
+		})
 	}
 }
 
@@ -1574,14 +1616,14 @@ func TestGroupDrawsItsRunningMemberLikeARow(t *testing.T) {
 }
 
 func TestGroupMemberWaitingForApprovalAndFailing(t *testing.T) {
-	tr, c, f := liveTranscript(start("a"), okOut("a", "120 lines", "x"), event.ToolStart{CallID: "w", Name: "WebFetch", Title: "WebFetch https://example.com", Action: readAction},
+	tr, c, f := liveTranscript(start("a"), okOut("a", "120 lines", "x"), event.ToolStart{CallID: "w", Name: "WebFetch", Title: "WebFetch https://example.com", Action: tool.Action{Verb: tool.Verb{Base: "Fetch", Past: "Fetched"}, One: "page", Many: "pages"}},
 		event.ToolWaiting{CallID: "w", On: policy.WaitApproval, Since: t0})
 
 	assert.Equal(t, []string{"• Read 1 file, 1 running", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com · waiting for approval"}, shown(tr, c, f, t0.Add(3*time.Second)))
 	assert.Equal(t, []string{"• Read 1 file, 1 running", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com"}, shown(tr, c, f, t0.Add(time.Second)))
 
 	tr.Apply(event.ToolEnd{CallID: "w", Name: "WebFetch", IsError: true, Summary: "exit code 1", Body: "boom"})
-	assert.Equal(t, []string{"• Read 1 file, 1 failed", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com · exit code 1"}, shown(tr, c, f, t0.Add(4*time.Second)), "a failed call keeps its place, with no automatic output")
+	assert.Equal(t, []string{"• Read 1 file, failed to fetch 1 page", "  ↳ a.go · 120 lines", "  ↳ WebFetch https://example.com · exit code 1"}, shown(tr, c, f, t0.Add(4*time.Second)), "a failed call keeps its place, with no automatic output")
 }
 
 func TestRunningMemberIsNeverExpanded(t *testing.T) {
@@ -1822,7 +1864,7 @@ func TestRowSpansHoldOnlyText(t *testing.T) {
 	assert.Equal(t, []span{{from: 4, to: 10}}, rows[1].spans)
 	assert.Equal(t, []span{{from: 6, to: 6}}, rows[3].spans)
 
-	action := tool.Action{Verb: "Ran", One: "command", Many: "commands"}
+	action := tool.Action{Verb: tool.Verb{Base: "Run", Past: "Ran"}, One: "command", Many: "commands"}
 	g := transcript.Group{Sealed: true, Calls: []transcript.Call{
 		{ID: "a", State: transcript.OK, Title: "Bash x", Summary: "1 line", Body: "out\n\nmore", Action: action},
 		{ID: "b", State: transcript.OK, Title: "Bash y", Summary: "ok", Action: action},

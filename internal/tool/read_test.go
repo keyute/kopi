@@ -184,7 +184,7 @@ func TestReadRefusesOversizedImage(t *testing.T) {
 func TestReadDisplayTitle(t *testing.T) {
 	tool, _ := newReadTool(t)
 
-	assert.Equal(t, Action{Verb: "Read", One: "file", Many: "files"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Read", "Read"}, One: "file", Many: "files"}, tool.Display.Action)
 	for _, tc := range []struct {
 		name, args, want string
 	}{

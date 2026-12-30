@@ -87,13 +87,12 @@ func NewEdit(ws *Workspace) Tool {
 				}
 				return n
 			},
-			Preview: editPreview,
-			Action:  changeAction,
+			Preview:   editPreview,
+			Action:    changeAction,
+			ActionFor: ws.planActionFor,
 			// The done row drops "(replace all)".
-			Outcome: func(raw json.RawMessage, output string) Outcome {
-				o := ws.planOutcome(raw, output)
-				o.Phrase = editPhrase(ws, raw)
-				return o
+			Outcome: func(raw json.RawMessage, _ string) Outcome {
+				return Outcome{Phrase: editPhrase(ws, raw)}
 			},
 			Subject: ws.fileSubject,
 		},
@@ -102,7 +101,7 @@ func NewEdit(ws *Workspace) Tool {
 
 // editPhrase runs before the arguments are validated, so it decodes leniently.
 func editPhrase(ws *Workspace, raw json.RawMessage) Phrase {
-	return Phrase{Verb{"Edit", "Edited"}, pathObject(ws, raw)}
+	return Phrase{planAction.Verb, pathObject(ws, raw)}
 }
 
 func decodeEditArgs(raw json.RawMessage) (editArgs, error) {

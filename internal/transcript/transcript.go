@@ -141,6 +141,7 @@ func (t *Transcript) Apply(ev event.Event) {
 			c.State = Rejected
 		case ev.IsError:
 			c.State = Failed
+			c.Subject = ev.Subject
 		default:
 			c.State = OK
 			if ev.Done != "" {

@@ -358,7 +358,7 @@ func body(m *model) []string {
 	return out
 }
 
-var readAction = tool.Action{Verb: "Read", One: "file", Many: "files"}
+var readAction = tool.Action{Verb: tool.Verb{Base: "Read", Past: "Read"}, One: "file", Many: "files"}
 
 func start(id string) event.ToolStart {
 	return event.ToolStart{CallID: id, Name: "Read", Title: id + ".go", Action: readAction}
@@ -2303,6 +2303,9 @@ func TestScreenProperties(t *testing.T) {
 				pressAt(m, 4, row)
 				releaseAt(m, 4, row)
 			})
+		}},
+		{"group with mixed overflow", func(t *testing.T) *model {
+			return configured(t, func(m *model, _ *fakeController) { send(m, overflowingGroup(false)...) })
 		}},
 		{"opened calls with a preview and a plan", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {

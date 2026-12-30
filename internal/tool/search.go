@@ -189,6 +189,8 @@ func searchSubject(raw json.RawMessage, _ string) string {
 	return args.Pattern
 }
 
+var searchAction = Action{Verb: Verb{"Search for", "Searched for"}, One: "pattern", Many: "patterns"}
+
 // searchPhrase returns a Display.Phrase such as `Search for "TODO" in
 // internal`. It runs before the arguments are validated, so it decodes leniently.
 func searchPhrase(ws *Workspace) func(json.RawMessage) Phrase {
@@ -205,6 +207,6 @@ func searchPhrase(ws *Workspace) func(json.RawMessage) Phrase {
 		if args.Path != "" {
 			object += " in " + ws.shown(args.Path)
 		}
-		return Phrase{Verb{"Search for", "Searched for"}, object}
+		return Phrase{searchAction.Verb, object}
 	}
 }

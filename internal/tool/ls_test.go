@@ -175,7 +175,7 @@ func TestLSDisplay(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "many", fmt.Sprintf("f%03d", i)), "")
 	}
 
-	assert.Equal(t, Action{Verb: "Listed", One: "directory", Many: "directories"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"List", "Listed"}, One: "directory", Many: "directories"}, tool.Display.Action)
 	phrase := func(args string) Phrase { return tool.Display.Phrase(json.RawMessage(args)) }
 	assert.Equal(t, "List internal", phrase(`{"path":"internal"}`).Title())
 	assert.Equal(t, "List .", phrase(`{}`).Title())

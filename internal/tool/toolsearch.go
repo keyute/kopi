@@ -96,7 +96,7 @@ func NewToolSearch(deferred func() []Tool, connecting func() []string, rank func
 				}
 				return fmt.Sprintf("loaded %d tools", n)
 			},
-			Action: Action{Verb: "Searched", One: "tools"},
+			Action: Action{Verb: Verb{"Search", "Searched"}, One: "tools"},
 		},
 	}
 }

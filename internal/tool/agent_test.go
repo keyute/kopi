@@ -60,7 +60,7 @@ func TestAgentDescribesItself(t *testing.T) {
 	assert.Equal(t, policy.Read, tool.Capability)
 	assert.Nil(t, tool.Target)
 	assert.False(t, tool.Deferred)
-	assert.Equal(t, Action{Verb: "Launched", One: "agent", Many: "agents"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Launch", "Launched"}, One: "agent", Many: "agents"}, tool.Display.Action)
 }
 
 func TestAgentConstructsWithoutDefinitions(t *testing.T) {

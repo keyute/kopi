@@ -311,23 +311,20 @@ func (w *Workspace) isOutput(path string) bool {
 
 // The file tools share these, so that a group counts their calls together.
 var (
-	readAction   = Action{Verb: "Read", One: "file", Many: "files"}
-	changeAction = Action{Verb: "Changed", One: "file", Many: "files", Changes: true}
-	planAction   = Action{Verb: "Edited", One: "the plan", Changes: true}
+	readAction   = Action{Verb: Verb{"Read", "Read"}, One: "file", Many: "files"}
+	changeAction = Action{Verb: Verb{"Change", "Changed"}, One: "file", Many: "files", Changes: true}
+	planAction   = Action{Verb: Verb{"Edit", "Edited"}, One: "the plan", Changes: true}
 )
 
-// planOutcome is the Display.Outcome of a tool changing a file_path: a group
-// names the plan as such, any other path keeps the tool's own action. The row
-// is the tool's.
-func (w *Workspace) planOutcome(raw json.RawMessage, _ string) Outcome {
+func (w *Workspace) planActionFor(raw json.RawMessage) Action {
 	var args struct {
 		FilePath string `json:"file_path"`
 	}
 	_ = json.Unmarshal(raw, &args)
 	if w.isPlan(args.FilePath) {
-		return Outcome{Action: planAction}
+		return planAction
 	}
-	return Outcome{}
+	return Action{}
 }
 
 // fileSubject is the Display.Subject of a tool acting on a file_path: the file

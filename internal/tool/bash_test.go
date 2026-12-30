@@ -44,7 +44,7 @@ func TestBashDescribesItself(t *testing.T) {
 	background, ok := properties["run_in_background"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "boolean", background["type"])
-	assert.Equal(t, Action{Verb: "Ran", One: "command", Many: "commands"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Run", "Ran"}, One: "command", Many: "commands"}, tool.Display.Action)
 	_, err := json.Marshal(tool.Parameters)
 	require.NoError(t, err)
 	sandboxed := NewBash(NewShell(t.TempDir(), &sandbox.Sandbox{}), NewShell(t.TempDir(), &sandbox.Sandbox{}), NewTasks(), true, true)
@@ -288,7 +288,7 @@ func TestBashDisplayDone(t *testing.T) {
 
 func TestBashDisplayOutcome(t *testing.T) {
 	tool, _ := newBashTool(t)
-	started := Action{Verb: "Started", One: "shell", Many: "shells"}
+	started := Action{Verb: Verb{"Start", "Started"}, One: "shell", Many: "shells"}
 	moved := "Background task t1: the user moved this command to the background, where it keeps running" + BackgroundTail("/outputs/s1/a.txt", true)
 	timeout := "Background task t1: this command did not finish within its 2m0s timeout and keeps running in the background" + BackgroundTail("/outputs/s1/a.txt", true)
 

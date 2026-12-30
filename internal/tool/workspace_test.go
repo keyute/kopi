@@ -598,7 +598,7 @@ func newPlanWorkspace(t *testing.T, dir string) (ws *Workspace, plan, outputs st
 	return newWorkspace(t, dir, nil).WithPlans(plans).WithOutputs(saved), plans.Path(), outputDir
 }
 
-func TestWorkspacePlanOutcome(t *testing.T) {
+func TestWorkspacePlanActionFor(t *testing.T) {
 	dir := t.TempDir()
 	ws, plan, outputs := newPlanWorkspace(t, dir)
 	args := func(path string) json.RawMessage {
@@ -611,17 +611,17 @@ func TestWorkspacePlanOutcome(t *testing.T) {
 		name, path string
 		want       Action
 	}{
-		{"plan", plan, Action{Verb: "Edited", One: "the plan", Changes: true}},
+		{"plan", plan, Action{Verb: Verb{"Edit", "Edited"}, One: "the plan", Changes: true}},
 		{"output file", filepath.Join(outputs, "bash-1.txt"), Action{}},
 		{"workspace file", "a.go", Action{}},
 		{"workspace file named plan", "plan", Action{}},
 		{"workspace file named like an output", "output bash-1.txt", Action{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, Outcome{Action: tc.want}, ws.planOutcome(args(tc.path), ""))
+			assert.Equal(t, tc.want, ws.planActionFor(args(tc.path)))
 		})
 	}
-	assert.Equal(t, Outcome{}, ws.planOutcome(json.RawMessage(`{`), ""))
+	assert.Zero(t, ws.planActionFor(json.RawMessage(`{`)))
 }
 
 func TestWorkspaceFileSubject(t *testing.T) {

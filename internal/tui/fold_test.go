@@ -89,7 +89,7 @@ func TestMixedGroupDetailsOpenByClickAndCtrlO(t *testing.T) {
 		send(m, event.ToolEnd{CallID: "b", IsError: true, Summary: "failed", Body: "failure output"},
 			event.ToolEnd{CallID: "a", Kind: event.EndRejected, Summary: "rejected", Body: "use another file"},
 			start("c"), event.ToolEnd{CallID: "c", Kind: event.EndInterrupted, Body: "partial output"})
-		const summary = "1 rejected, 1 failed, 1 interrupted"
+		const summary = "1 rejected, failed to read 1 file, 1 interrupted"
 		members := []string{"  ↳ a.go · rejected", "  ↳ b.go · failed", "  ↳ c.go · interrupted"}
 		assert.Equal(t, append([]string{"", "• " + summary}, members...), body(m))
 

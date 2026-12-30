@@ -15,7 +15,7 @@ import (
 
 var (
 	fallbackVerb   = tool.Verb{Base: "Call", Past: "Called"}
-	fallbackAction = tool.Action{Verb: "Called", One: "tool", Many: "tools"}
+	fallbackAction = tool.Action{Verb: fallbackVerb, One: "tool", Many: "tools"}
 )
 
 // display fills the transcript fields of tool events from each tool's Display.
@@ -52,7 +52,7 @@ func (d *display) apply(ev event.Event) event.Event {
 		args := json.RawMessage(e.Args)
 		phrase := d.phrase(e.Name, args)
 		e.Title, e.Done = phrase.Title(), phrase.Done()
-		e.Action = d.action(e.Name)
+		e.Action = d.action(e.Name, args)
 		if t.Display.Change != nil {
 			e.Change, e.Preview = t.Display.Change(args)
 		}
@@ -74,8 +74,12 @@ func (d *display) apply(ev event.Event) event.Event {
 			}
 			return e
 		}
+		display := d.tool(e.Name).Display
 		if e.IsError {
 			e.Kind, e.Summary, e.Body = d.failure(e.Name, e.Output)
+			if e.Kind == event.EndRan && display.Subject != nil {
+				e.Subject = display.Subject(json.RawMessage(e.Args), "")
+			}
 			return e
 		}
 		if d.shown != nil {
@@ -84,7 +88,6 @@ func (d *display) apply(ev event.Event) event.Event {
 				e.Loaded[i] = d.shown(path)
 			}
 		}
-		display := d.tool(e.Name).Display
 		if display.Refused != nil && display.Refused(e.Output) {
 			e.Kind = event.EndRejected
 		}
@@ -137,8 +140,13 @@ func (d *display) phrase(name string, args json.RawMessage) tool.Phrase {
 	return tool.Phrase{Verb: fallbackVerb, Object: cmp.Or(t.Label, name)}
 }
 
-func (d *display) action(name string) tool.Action {
-	return cmp.Or(d.tool(name).Display.Action, fallbackAction)
+func (d *display) action(name string, args json.RawMessage) tool.Action {
+	display := d.tool(name).Display
+	var action tool.Action
+	if display.ActionFor != nil {
+		action = display.ActionFor(args)
+	}
+	return cmp.Or(action, display.Action, fallbackAction)
 }
 
 // outcome is the done title and group action the tool's Outcome gives a
@@ -148,8 +156,9 @@ func (d *display) outcome(name string, args json.RawMessage, output string) (str
 	phrase := o.Phrase
 	if o.Nothing {
 		phrase = cmp.Or(phrase, d.phrase(name, args))
-		action := cmp.Or(o.Action, d.action(name))
-		action.Verb = "Tried to " + strings.ToLower(phrase.Verb.Base)
+		action := cmp.Or(o.Action, d.action(name, args))
+		base := strings.ToLower(phrase.Verb.Base)
+		action.Verb = tool.Verb{Base: "Try to " + base, Past: "Tried to " + base}
 		return phrase.Title(), action
 	}
 	if phrase == (tool.Phrase{}) {

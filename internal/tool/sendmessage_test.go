@@ -24,7 +24,7 @@ func TestSendMessageDescribesItself(t *testing.T) {
 	assert.Equal(t, policy.Read, tool.Capability)
 	assert.Nil(t, tool.Target)
 	assert.False(t, tool.Deferred)
-	assert.Equal(t, Action{Verb: "Messaged", One: "agent", Many: "agents"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Message", "Messaged"}, One: "agent", Many: "agents"}, tool.Display.Action)
 }
 
 func TestSendMessageQueuesResumesAndRefusesAnEndedAgent(t *testing.T) {
@@ -106,7 +106,7 @@ func TestSendMessageOutcome(t *testing.T) {
 
 	got := tool.Display.Outcome(args, "Agent t3 continued. [named task]\nAgent: explore › look")
 	assert.Equal(t, "Messaged explore › look", got.Phrase.Done())
-	assert.Equal(t, Action{Verb: "Messaged", One: "agent", Many: "agents"}, got.Action)
+	assert.Equal(t, Action{Verb: Verb{"Message", "Messaged"}, One: "agent", Many: "agents"}, got.Action)
 	assert.False(t, got.Nothing)
 	assert.Equal(t, "t3", tool.Display.Subject(args, "Agent t3 continued. [named task]\nAgent: explore › look"))
 

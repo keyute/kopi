@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestDisplayUsesToolDisplay(t *testing.T) {
 			return tool.Phrase{Verb: tool.Verb{Base: "Show", Past: "Showed"}, Object: string(args)}
 		},
 		Summary: func(output string) string { return "shown " + output },
-		Action:  tool.Action{Verb: "Showed", One: "thing", Many: "things"},
+		Action:  tool.Action{Verb: tool.Verb{Base: "Show", Past: "Showed"}, One: "thing", Many: "things"},
 	}
 	d := newDisplay([]tool.Tool{shown})
 
@@ -34,7 +35,7 @@ func TestDisplayUsesToolDisplay(t *testing.T) {
 }
 
 func TestDisplayOutcomeOnSuccessOnly(t *testing.T) {
-	action := tool.Action{Verb: "Searched", One: "the web"}
+	action := tool.Action{Verb: tool.Verb{Base: "Search", Past: "Searched"}, One: "the web"}
 	hooked := testTool("Hooked", policy.Read, nil)
 	hooked.Display.Outcome = func(args json.RawMessage, output string) tool.Outcome {
 		return tool.Outcome{Phrase: tool.Phrase{Verb: tool.Verb{Base: "Do", Past: "Done"}, Object: string(args) + " " + output}, Action: action}
@@ -48,15 +49,94 @@ func TestDisplayOutcomeOnSuccessOnly(t *testing.T) {
 	assert.Equal(t, action, ok.Action)
 	assert.Equal(t, `{"x":1}|out`, ok.Subject)
 
-	for name, end := range map[string]event.ToolEnd{
-		"failed":      {Name: "Hooked", Args: "{}", Output: "boom", IsError: true},
-		"interrupted": {Name: "Hooked", Args: "{}", Output: "Operation aborted", IsError: true, Kind: event.EndInterrupted},
-		"no hook":     {Name: "Plain", Args: "{}", Output: "out"},
+	for _, tc := range []struct {
+		name    string
+		end     event.ToolEnd
+		kind    event.EndKind
+		subject string
+	}{
+		{"failed", event.ToolEnd{Name: "Hooked", Args: "{}", Output: "boom", IsError: true}, event.EndRan, "{}|"},
+		{"denied", event.ToolEnd{Name: "Hooked", Args: "{}", Output: `tool "Hooked" needs execute mode; the session is in plan mode: denied by policy`, IsError: true}, event.EndDenied, ""},
+		{"rejected", event.ToolEnd{Name: "Hooked", Args: "{}", Output: `tool "Hooked": ` + policy.ErrRejected.Error(), IsError: true}, event.EndRejected, ""},
+		{"interrupted", event.ToolEnd{Name: "Hooked", Args: "{}", Output: "Operation aborted", IsError: true, Kind: event.EndInterrupted}, event.EndInterrupted, ""},
+		{"no hook", event.ToolEnd{Name: "Plain", Args: "{}", Output: "out"}, event.EndRan, ""},
 	} {
-		got := d.apply(end).(event.ToolEnd)
-		assert.Empty(t, got.Done, name)
-		assert.Zero(t, got.Action, name)
-		assert.Empty(t, got.Subject, name)
+		got := d.apply(tc.end).(event.ToolEnd)
+		assert.Equal(t, tc.kind, got.Kind, tc.name)
+		assert.Empty(t, got.Done, tc.name)
+		assert.Zero(t, got.Action, tc.name)
+		assert.Equal(t, tc.subject, got.Subject, tc.name)
+	}
+}
+
+func TestDisplayFailedReadsKeepTheirFileSubjects(t *testing.T) {
+	ws, err := tool.NewWorkspace(t.TempDir(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	d := newDisplay([]tool.Tool{tool.NewRead(ws)})
+	var tr transcript.Transcript
+	for i, args := range []string{`{"file_path":"a.go"}`, `{"file_path":"./a.go"}`, `{"file_path":"b.go"}`, "{}"} {
+		id := strconv.Itoa(i)
+		tr.Apply(d.apply(event.ToolStart{CallID: id, Name: "Read", Args: args}))
+		tr.Apply(d.apply(event.ToolEnd{CallID: id, Name: "Read", Args: args, IsError: true, Output: "read failed"}))
+	}
+	assert.Equal(t, []transcript.Part{{Text: "Failed to read 3 files", State: transcript.Failed}}, tr.Blocks()[0].(transcript.Group).Parts())
+}
+
+func TestDisplayFailedSkillFileReadsCountFiles(t *testing.T) {
+	d := newDisplay([]tool.Tool{tool.NewSkill(nil, "")})
+	var tr transcript.Transcript
+	for i, file := range []string{"missing.md", "other.md"} {
+		id := strconv.Itoa(i)
+		args := `{"name":"deploy","file":` + strconv.Quote(file) + `}`
+		tr.Apply(d.apply(event.ToolStart{CallID: id, Name: "Skill", Args: args}))
+		tr.Apply(d.apply(event.ToolEnd{CallID: id, Name: "Skill", Args: args, IsError: true, Output: "file not found"}))
+	}
+	tr.Apply(d.apply(event.ToolStart{CallID: "load", Name: "Skill", Args: `{"name":"deploy"}`}))
+	tr.Apply(d.apply(event.ToolEnd{CallID: "load", Name: "Skill", Args: `{"name":"deploy"}`, Output: `<skill name="deploy">`}))
+
+	g := tr.Blocks()[0].(transcript.Group)
+	assert.Equal(t, []transcript.Part{
+		{Text: "Failed to read 2 files", State: transcript.Failed},
+		{Text: "loaded 1 skill", State: transcript.OK},
+	}, g.Parts())
+	assert.Equal(t, "Read skill deploy missing.md", g.Calls[0].Title)
+	assert.Equal(t, "Loaded skill deploy", g.Calls[2].Title)
+}
+
+func TestDisplayPlanChangesGroupOnBothOutcomes(t *testing.T) {
+	plans := tool.NewPlans(t.TempDir())
+	require.NoError(t, plans.Select("s1"))
+	ws, err := tool.NewWorkspace(t.TempDir(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, ws.Close()) })
+	ws = ws.WithPlans(plans)
+	d := newDisplay([]tool.Tool{tool.NewEdit(ws), tool.NewWrite(ws)})
+	path := strconv.Quote(plans.Path())
+	starts := []event.ToolStart{
+		{CallID: "edit", Name: "Edit", Args: `{"file_path":` + path + `,"old_string":"a","new_string":"b","replace_all":true}`},
+		{CallID: "write", Name: "Write", Args: `{"file_path":` + path + `,"content":"new plan"}`},
+	}
+
+	for _, tc := range []struct {
+		name   string
+		failed bool
+		part   transcript.Part
+		titles []string
+	}{
+		{"succeeded", false, transcript.Part{Text: "Edited the plan", State: transcript.OK}, []string{"Edited plan", "Wrote plan"}},
+		{"failed", true, transcript.Part{Text: "Failed to edit the plan", State: transcript.Failed}, []string{"Edit plan (replace all)", "Write plan"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tr transcript.Transcript
+			for _, start := range starts {
+				tr.Apply(d.apply(start))
+				tr.Apply(d.apply(event.ToolEnd{CallID: start.CallID, Name: start.Name, Args: start.Args, IsError: tc.failed}))
+			}
+			g := tr.Blocks()[0].(transcript.Group)
+			assert.Equal(t, []transcript.Part{tc.part}, g.Parts())
+			assert.Equal(t, tc.titles, []string{g.Calls[0].Title, g.Calls[1].Title})
+		})
 	}
 }
 
@@ -93,7 +173,7 @@ func TestDisplayReadsAnMCPCallWithoutItsTool(t *testing.T) {
 
 	assert.Equal(t, "Call gh/get_issue n: 1", start.Title)
 	assert.Equal(t, "Called gh/get_issue n: 1", start.Done)
-	assert.Equal(t, tool.Action{Verb: "Made", One: "MCP call", Many: "MCP calls"}, start.Action)
+	assert.Equal(t, tool.Action{Verb: tool.Verb{Base: "Make", Past: "Made"}, One: "MCP call", Many: "MCP calls"}, start.Action)
 	assert.Equal(t, "2 lines", end.Summary)
 }
 
@@ -364,32 +444,32 @@ func TestDisplayCallThatDidNothing(t *testing.T) {
 		{
 			"ended agent", "SendMessage", `{"to":"t3"}`, ended + " [named task]\nAgent: explore › look",
 			"Message explore › look", "agent ended",
-			tool.Action{Verb: "Tried to message", One: "agent", Many: "agents"},
+			tool.Action{Verb: tool.Verb{Base: "Try to message", Past: "Tried to message"}, One: "agent", Many: "agents"},
 		},
 		{
 			"ended agent without a name", "SendMessage", `{"to":"t3"}`, ended,
 			"Message t3", "agent ended",
-			tool.Action{Verb: "Tried to message", One: "agent", Many: "agents"},
+			tool.Action{Verb: tool.Verb{Base: "Try to message", Past: "Tried to message"}, One: "agent", Many: "agents"},
 		},
 		{
 			"task over", "TaskStop", `{"task_id":"t1"}`, "Task t1 already completed. [named task]\nAgent: explore › look",
 			"Stop explore › look", "already completed",
-			tool.Action{Verb: "Tried to stop", One: "agent", Many: "agents"},
+			tool.Action{Verb: tool.Verb{Base: "Try to stop", Past: "Tried to stop"}, One: "agent", Many: "agents"},
 		},
 		{
 			"task over without a name", "TaskStop", `{"task_id":"t1"}`, "Task t1 already completed.",
 			"Stop t1", "already completed",
-			tool.Action{Verb: "Tried to stop", One: "task", Many: "tasks"},
+			tool.Action{Verb: tool.Verb{Base: "Try to stop", Past: "Tried to stop"}, One: "task", Many: "tasks"},
 		},
 		{
 			"redirect", "WebFetch", `{"url":"http://example.com/a"}`, "http://example.com/a redirects (HTTP 301) to https://other.example.org/x, which was not followed.",
 			"Fetch example.com", "redirected",
-			tool.Action{Verb: "Tried to fetch", One: "page", Many: "pages"},
+			tool.Action{Verb: tool.Verb{Base: "Try to fetch", Past: "Tried to fetch"}, One: "page", Many: "pages"},
 		},
 		{
 			"nothing to wait for", "TaskWait", `{}`, "No running task would resume you.",
 			"Pause for tasks", "nothing to wait for",
-			tool.Action{Verb: "Tried to pause", One: "for tasks"},
+			tool.Action{Verb: tool.Verb{Base: "Try to pause", Past: "Tried to pause"}, One: "for tasks"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -418,7 +498,7 @@ func TestDisplayTaskResultEnvelopes(t *testing.T) {
 		t.Run(body, func(t *testing.T) {
 			start := d.apply(event.ToolStart{Name: "TaskStop", Args: `{"task_id":"t1"}`}).(event.ToolStart)
 			assert.Equal(t, "Stopped t1", start.Done)
-			assert.Equal(t, tool.Action{Verb: "Stopped", One: "task", Many: "tasks"}, start.Action)
+			assert.Equal(t, tool.Action{Verb: tool.Verb{Base: "Stop", Past: "Stopped"}, One: "task", Many: "tasks"}, start.Action)
 			end := d.apply(event.ToolEnd{Name: "TaskStop", Args: `{"task_id":"t1"}`, Output: "Task t1 stopped.\n" + body}).(event.ToolEnd)
 			assert.Empty(t, end.Summary)
 			assert.Empty(t, end.Done, "a line that only looks like a name is not one")

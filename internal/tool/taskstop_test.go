@@ -27,7 +27,7 @@ func TestTaskStopDescribesItself(t *testing.T) {
 	assert.False(t, tool.Sandboxed)
 	assert.False(t, tool.PlanSandboxed)
 	assert.False(t, tool.Deferred)
-	assert.Equal(t, Action{Verb: "Stopped", One: "task", Many: "tasks"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Stop", "Stopped"}, One: "task", Many: "tasks"}, tool.Display.Action)
 }
 
 func TestTaskStopStopsRunningTask(t *testing.T) {
@@ -135,7 +135,7 @@ func TestTaskStopOutcome(t *testing.T) {
 	args := json.RawMessage(`{"task_id":"t1"}`)
 	stop := Verb{"Stop", "Stopped"}
 	named := func(object, noun string, nothing bool) Outcome {
-		return Outcome{Phrase: Phrase{stop, object}, Action: Action{Verb: "Stopped", One: noun, Many: noun + "s"}, Nothing: nothing}
+		return Outcome{Phrase: Phrase{stop, object}, Action: Action{Verb: Verb{"Stop", "Stopped"}, One: noun, Many: noun + "s"}, Nothing: nothing}
 	}
 	for _, tc := range []struct {
 		name, output string

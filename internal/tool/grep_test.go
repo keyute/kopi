@@ -515,7 +515,7 @@ func TestGrepDisplay(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "a.txt"), "x\nx\n")
 	writeFile(t, filepath.Join(dir, "b.txt"), "x\n")
 
-	assert.Equal(t, Action{Verb: "Searched for", One: "pattern", Many: "patterns"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Search for", "Searched for"}, One: "pattern", Many: "patterns"}, tool.Display.Action)
 	phrase := func(args string) Phrase { return tool.Display.Phrase(json.RawMessage(args)) }
 	assert.Equal(t, `Search for "x" in sub`, phrase(`{"pattern":"x","path":"sub"}`).Title())
 	assert.Equal(t, `Search for "x"`, phrase(`{"pattern":"x"}`).Title())
