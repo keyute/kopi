@@ -8,6 +8,11 @@ These are the rules for adding something.
 - Nothing handles, tests or reviews a terminal narrower than `minWidth`.
 - A new on-screen state joins the list in `TestScreenProperties`.
 
+## Character
+
+- Be functional by default. Greetings and optional read-only views can show personality when the metaphor fits. Keep labels literal and decisions, work, errors and repeated feedback plain.
+- Decoration yields to content, stays out of copy and adds no interaction, scrolling or separate layout system.
+
 ## Dialogs
 
 - A new dialog is a type implementing `prompt`, a `promptKind` and one `open` call. Only `front()` decides which shows; no other code tests a prompt's kind to decide that.

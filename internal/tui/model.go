@@ -965,6 +965,20 @@ func (m *model) place() {
 		m.geo.agents = len(agentRows)
 		room -= m.geo.agents
 	}
+	var abovePrompt, belowPrompt int
+	if d != nil && d.presentation != nil {
+		spare := max(0, room-len(m.view().lines))
+		if spare > 0 && !d.scroll.cut() {
+			compact := len(m.prompt)
+			d.presentation.spare = spare
+			m.prompt = d.lines(m.width, m.height, max(2, m.height/3), m.th)
+			d.presentation.spare = 0
+			used := len(m.prompt) - compact
+			room, spare = room-used, spare-used
+		}
+		abovePrompt, belowPrompt = (spare+1)/2, spare/2
+		room -= spare
+	}
 	m.geo.transcript = room
 
 	var rows []line
@@ -979,12 +993,14 @@ func (m *model) place() {
 			rows = append(rows, blank())
 		}
 	}
+	rows = append(rows, make([]line, abovePrompt)...)
 	// The screen row of the shaded row that the composer and the prompt both draw first.
 	top := m.geo.transcript + len(rows)
 	promptAt := len(rows)
 	if d != nil {
 		m.geo.composerTop = top + 1
 		rows = append(rows, m.prompt...)
+		rows = append(rows, make([]line, belowPrompt)...)
 		// The prompt's first row is the composer's top shaded row.
 		for _, fa := range d.areas {
 			// A secret is never selectable, so it has no area.
