@@ -43,7 +43,7 @@ func TestMCPDescribesItself(t *testing.T) {
 	assert.True(t, tool.Deferred)
 	assert.Nil(t, tool.Target)
 	assert.False(t, tool.Sandboxed)
-	assert.Equal(t, Action{Verb: "Made", One: "MCP call", Many: "MCP calls"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Make", "Made"}, One: "MCP call", Many: "MCP calls"}, tool.Display.Action)
 	assert.True(t, Specs([]Tool{tool})[tool.Name].Ask)
 
 	readOnly := NewMCP(MCPTool{Server: "gh", Tool: "list", ReadOnly: true}, noCall)

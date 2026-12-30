@@ -23,6 +23,7 @@ type lsArgs struct {
 }
 
 func NewLS(ws *Workspace, hidden Hidden) Tool {
+	list := Verb{"List", "Listed"}
 	return Tool{
 		Name:  "LS",
 		Label: "LS",
@@ -105,7 +106,7 @@ func NewLS(ws *Workspace, hidden Hidden) Tool {
 		},
 		Display: Display{
 			Phrase: func(raw json.RawMessage) Phrase {
-				return Phrase{Verb{"List", "Listed"}, lsObject(ws, raw)}
+				return Phrase{list, lsObject(ws, raw)}
 			},
 			Summary: lsSummary,
 			Body: func(output string) string {
@@ -114,7 +115,7 @@ func NewLS(ws *Workspace, hidden Hidden) Tool {
 				}
 				return output
 			},
-			Action: Action{Verb: "Listed", One: "directory", Many: "directories"},
+			Action: Action{Verb: list, One: "directory", Many: "directories"},
 		},
 	}
 }

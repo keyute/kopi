@@ -113,7 +113,7 @@ func NewRead(ws *Workspace) Tool {
 // readPhrase runs before the arguments are validated, so it decodes leniently.
 func readPhrase(ws *Workspace) func(json.RawMessage) Phrase {
 	return func(raw json.RawMessage) Phrase {
-		verb := Verb{"Read", "Read"}
+		verb := readAction.Verb
 		var args readArgs
 		_ = json.Unmarshal(raw, &args)
 		if args.FilePath == "" {

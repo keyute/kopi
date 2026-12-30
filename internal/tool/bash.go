@@ -254,7 +254,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 				}
 				phrase := bashPhrase(raw, unsandboxedHook != nil)
 				phrase.Verb = startVerb
-				return Outcome{Phrase: phrase, Action: Action{Verb: "Started", One: "shell", Many: "shells"}}
+				return Outcome{Phrase: phrase, Action: Action{Verb: startVerb, One: "shell", Many: "shells"}}
 			},
 			Summary: func(output string) string {
 				if m := timeoutResult.FindStringSubmatch(output); m != nil {
@@ -281,7 +281,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			Failure: bashFailure,
 			Command: bashFullCommand,
 			Preview: bashPreview,
-			Action:  Action{Verb: "Ran", One: "command", Many: "commands"},
+			Action:  Action{Verb: runVerb, One: "command", Many: "commands"},
 		},
 	}
 }
@@ -374,7 +374,10 @@ func bashForeground(raw json.RawMessage) bool {
 	return !args.RunInBackground
 }
 
-var startVerb = Verb{"Start", "Started"}
+var (
+	runVerb   = Verb{"Run", "Ran"}
+	startVerb = Verb{"Start", "Started"}
+)
 
 // movedSummary is the line under a command that moved to the background.
 const movedSummary = "moved to background"
@@ -383,7 +386,7 @@ const movedSummary = "moved to background"
 func bashPhrase(raw json.RawMessage, unsandboxedOffered bool) Phrase {
 	var args bashArgs
 	_ = json.Unmarshal(raw, &args)
-	verb := Verb{"Run", "Ran"}
+	verb := runVerb
 	if args.RunInBackground {
 		verb = startVerb
 	}

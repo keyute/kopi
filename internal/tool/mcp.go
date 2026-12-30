@@ -51,7 +51,7 @@ func MCPDisplay(name string) Display {
 			}
 			return lineCount(countLines(output))
 		},
-		Action: Action{Verb: "Made", One: "MCP call", Many: "MCP calls"},
+		Action: Action{Verb: Verb{"Make", "Made"}, One: "MCP call", Many: "MCP calls"},
 	}
 }
 

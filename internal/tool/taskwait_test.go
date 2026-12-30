@@ -21,7 +21,7 @@ func TestTaskWaitDescribesItself(t *testing.T) {
 	assert.Equal(t, policy.Read, tool.Capability)
 	assert.False(t, tool.Deferred)
 	assert.Equal(t, Phrase{Verb{"Pause", "Paused"}, "for tasks"}, tool.Display.Phrase(nil))
-	assert.Equal(t, Action{Verb: "Paused", One: "for tasks"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Pause", "Paused"}, One: "for tasks"}, tool.Display.Action)
 	assert.Equal(t, Outcome{}, tool.Display.Outcome(nil, "Waiting."))
 	assert.Empty(t, tool.Display.Summary("Waiting."))
 	assert.Equal(t, Outcome{Nothing: true}, tool.Display.Outcome(nil, "No running task would resume you."))

@@ -32,7 +32,7 @@ func TestWriteDescribesItself(t *testing.T) {
 	assert.Equal(t, policy.Write, tool.Capability)
 	assert.Equal(t, []string{"file_path", "content"}, tool.Parameters["required"])
 	assert.Equal(t, false, tool.Parameters["additionalProperties"])
-	assert.Equal(t, Action{Verb: "Changed", One: "file", Many: "files", Changes: true}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Change", "Changed"}, One: "file", Many: "files", Changes: true}, tool.Display.Action)
 	_, err := json.Marshal(tool.Parameters)
 	require.NoError(t, err)
 }
@@ -240,14 +240,14 @@ func TestPreviewLineBoundaries(t *testing.T) {
 	assert.Empty(t, editPreview(json.RawMessage(`{"old_string":`)))
 }
 
-func TestWriteDisplayOutcome(t *testing.T) {
+func TestWriteDisplayPlanAction(t *testing.T) {
 	ws, plan, _ := newPlanWorkspace(t, t.TempDir())
 	d := NewWrite(ws).Display
 
-	got := d.Outcome(json.RawMessage(`{"file_path":`+strconv.Quote(plan)+`}`), "")
-	assert.Equal(t, Action{Verb: "Edited", One: "the plan", Changes: true}, got.Action)
-	assert.Equal(t, Action{}, d.Outcome(json.RawMessage(`{"file_path":"a.go"}`), "").Action)
-	assert.Equal(t, Action{}, d.Outcome(json.RawMessage(`{"file_path":"plan"}`), "").Action)
+	got := d.ActionFor(json.RawMessage(`{"file_path":` + strconv.Quote(plan) + `}`))
+	assert.Equal(t, Action{Verb: Verb{"Edit", "Edited"}, One: "the plan", Changes: true}, got)
+	assert.Zero(t, d.ActionFor(json.RawMessage(`{"file_path":"a.go"}`)))
+	assert.Zero(t, d.ActionFor(json.RawMessage(`{"file_path":"plan"}`)))
 }
 
 func TestWriteReachesAnAddedDirectory(t *testing.T) {

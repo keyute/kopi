@@ -53,7 +53,7 @@ func TestWebFetchDescribesItself(t *testing.T) {
 	assert.Nil(t, tool.Target)
 	assert.False(t, tool.Sandboxed)
 	assert.False(t, tool.PlanSandboxed)
-	assert.Equal(t, Action{Verb: "Fetched", One: "page", Many: "pages"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Fetch", "Fetched"}, One: "page", Many: "pages"}, tool.Display.Action)
 	assert.Equal(t, "https://go.dev/", tool.Display.Subject(json.RawMessage(`{"url":"https://go.dev/","prompt":"p","offset":100000}`), ""), "whatever part was read")
 }
 

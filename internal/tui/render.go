@@ -392,6 +392,9 @@ func renderGroup(g transcript.Group, f blockFolds, bg string, timing renderTime,
 			_, style = callTone(transcript.Call{State: part.State}).styles(th)
 		}
 		label = append(label, styledText{part.Text, style})
+		if part.FailedSuffix != "" {
+			label = append(label, styledText{part.FailedSuffix, fg(th.error)})
+		}
 	}
 	o.styled(glyph, marker, h, label...)
 	if g.Sealed && !f.open {

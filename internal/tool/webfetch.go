@@ -83,6 +83,7 @@ func newWebFetch(f *fetcher, answer func(ctx context.Context, system, prompt str
 		}
 		return Result{Text: reply + webFetchSource + page.url.String()}, nil
 	}
+	fetch := Verb{"Fetch", "Fetched"}
 	return Tool{
 		Name:  "WebFetch",
 		Label: "WebFetch",
@@ -118,7 +119,7 @@ func newWebFetch(f *fetcher, answer func(ctx context.Context, system, prompt str
 		},
 		Display: Display{
 			Phrase: func(raw json.RawMessage) Phrase {
-				return Phrase{Verb{"Fetch", "Fetched"}, cmp.Or(webFetchObject(raw), "page")}
+				return Phrase{fetch, cmp.Or(webFetchObject(raw), "page")}
 			},
 			Approval: func(raw json.RawMessage) string {
 				return titleLine(phraseText("WebFetch", webFetchObject(raw)))
@@ -141,7 +142,7 @@ func newWebFetch(f *fetcher, answer func(ctx context.Context, system, prompt str
 				}
 				return previewLines(Context, preview)
 			},
-			Action: Action{Verb: "Fetched", One: "page", Many: "pages"},
+			Action: Action{Verb: fetch, One: "page", Many: "pages"},
 			Subject: func(raw json.RawMessage, _ string) string {
 				var args webFetchArgs
 				_ = json.Unmarshal(raw, &args)

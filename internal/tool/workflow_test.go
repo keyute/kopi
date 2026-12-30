@@ -37,7 +37,7 @@ func TestWorkflowDescribesItself(t *testing.T) {
 	assert.Equal(t, policy.Read, tool.Capability)
 	assert.Nil(t, tool.Target)
 	assert.True(t, tool.Deferred)
-	assert.Equal(t, Action{Verb: "Launched", One: "workflow", Many: "workflows"}, tool.Display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Launch", "Launched"}, One: "workflow", Many: "workflows"}, tool.Display.Action)
 	assert.Contains(t, tool.Description, "agentType names one of the agent types below")
 	assert.Contains(t, tool.Description, "The user typed ultracode to have this task done by such a script, with agents checking what other agents found before you report it.")
 	assert.Contains(t, tool.Description, "agent(prompt, {agentType, schema, label, phase})")
@@ -194,7 +194,7 @@ func TestStructuredOutputDisplay(t *testing.T) {
 
 	assert.Equal(t, Phrase{Verb{"Return", "Returned"}, "result"}, display.Phrase(json.RawMessage(`{"a":1}`)))
 	assert.Nil(t, display.Summary)
-	assert.Equal(t, Action{Verb: "Returned", One: "result", Many: "results"}, display.Action)
+	assert.Equal(t, Action{Verb: Verb{"Return", "Returned"}, One: "result", Many: "results"}, display.Action)
 	assert.Nil(t, display.Body)
 	summary, lines := display.Change(json.RawMessage(`{"a":1}`))
 	assert.Empty(t, summary)

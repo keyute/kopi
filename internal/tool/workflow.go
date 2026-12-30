@@ -94,7 +94,7 @@ func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgent
 				}
 				return "", lines
 			},
-			Action: Action{Verb: "Launched", One: "workflow", Many: "workflows"},
+			Action: Action{Verb: launchVerb, One: "workflow", Many: "workflows"},
 		},
 	}
 }
@@ -102,6 +102,7 @@ func NewWorkflow(defs []subagent.Definition, w Workflows, maxWorkflows, maxAgent
 // NewStructuredOutput returns the tool whose arguments, matching schema, are a workflow agent's result;
 // record receives the raw arguments of each call.
 func NewStructuredOutput(schema map[string]any, record func(json.RawMessage)) Tool {
+	returnResult := Verb{"Return", "Returned"}
 	return Tool{
 		Name:        "StructuredOutput",
 		Label:       "StructuredOutput",
@@ -117,11 +118,11 @@ func NewStructuredOutput(schema map[string]any, record func(json.RawMessage)) To
 			return Result{Text: "Recorded."}, nil
 		},
 		Display: Display{
-			Phrase: func(json.RawMessage) Phrase { return Phrase{Verb{"Return", "Returned"}, "result"} },
+			Phrase: func(json.RawMessage) Phrase { return Phrase{returnResult, "result"} },
 			Change: func(raw json.RawMessage) (string, []PreviewLine) {
 				return "", ArgsPreview(raw)
 			},
-			Action: Action{Verb: "Returned", One: "result", Many: "results"},
+			Action: Action{Verb: returnResult, One: "result", Many: "results"},
 		},
 	}
 }

@@ -108,7 +108,7 @@ func NewAgent(defs []subagent.Definition, agents Agents, waitOffered bool) Tool 
 				_ = json.Unmarshal(raw, &args)
 				return "", previewLines(Context, args.Prompt)
 			},
-			Action: Action{Verb: "Launched", One: "agent", Many: "agents"},
+			Action: Action{Verb: launchVerb, One: "agent", Many: "agents"},
 		},
 	}
 }

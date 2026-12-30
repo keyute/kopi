@@ -13,7 +13,7 @@ import (
 	"github.com/keyute/kopi/internal/tool"
 )
 
-var readAction = tool.Action{Verb: "Read", One: "file", Many: "files"}
+var readAction = tool.Action{Verb: tool.Verb{Base: "Read", Past: "Read"}, One: "file", Many: "files"}
 
 func start(id string) event.ToolStart {
 	return event.ToolStart{CallID: id, Name: "Read", Title: "Read " + id, Action: readAction}

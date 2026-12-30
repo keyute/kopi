@@ -151,19 +151,23 @@ type Display struct {
 	// clause names no number of things: "Edited the plan", or, for calls with no
 	// Subject, "Searched the web 3 times".
 	Action Action
+	// ActionFor overrides Action from the call's arguments before validation.
+	// Nil or a zero result keeps Action.
+	ActionFor func(args json.RawMessage) Action
 	// Outcome is how a successful call reads when that depends on its
 	// arguments or its result.
 	Outcome func(args json.RawMessage, output string) Outcome
-	// Subject is what a successful call acted on, when a group counts that
-	// thing once however many calls of one Action touched it: a file's path, a
-	// task's id. nil or "" counts the call itself.
+	// Subject identifies what a call acted on or tried to act on, such as a
+	// file path or task ID. A group counts it once per action and outcome.
+	// Output is empty on failure; nil or an empty subject counts the call itself.
 	Subject func(args json.RawMessage, output string) string
 }
 
 type Action struct {
-	Verb, One, Many string
-	// Changes marks a file or plan change, which a group title too long to show
-	// every action keeps ahead of the others.
+	Verb      Verb
+	One, Many string
+	// Changes marks a file or plan change, which takes priority over an
+	// ordinary call in a group title.
 	Changes bool
 }
 

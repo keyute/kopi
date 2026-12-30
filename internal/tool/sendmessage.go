@@ -85,7 +85,7 @@ func NewSendMessage(agents Agents) Tool {
 				_ = json.Unmarshal(raw, &args)
 				return "", previewLines(Context, args.Message)
 			},
-			Action: Action{Verb: "Messaged", One: "agent", Many: "agents"},
+			Action: Action{Verb: messageVerb, One: "agent", Many: "agents"},
 			Outcome: func(_ json.RawMessage, output string) Outcome {
 				o := taskOutcome(messageVerb, output)
 				// An agent that has ended is not delivered to.

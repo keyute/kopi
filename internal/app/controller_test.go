@@ -314,7 +314,7 @@ func TestReadResultReachesNextRequest(t *testing.T) {
 	evs := h.rec.all()
 	assert.Equal(t, []event.ToolStart{{
 		CallID: "call-1", Name: "Read", Args: `{"file_path":"notes.txt"}`,
-		Title: "Read notes.txt", Done: "Read notes.txt", Action: tool.Action{Verb: "Read", One: "file", Many: "files"},
+		Title: "Read notes.txt", Done: "Read notes.txt", Action: tool.Action{Verb: tool.Verb{Base: "Read", Past: "Read"}, One: "file", Many: "files"},
 	}}, ofType[event.ToolStart](evs))
 	ends := ofType[event.ToolEnd](evs)
 	require.Len(t, ends, 1)
@@ -350,7 +350,7 @@ func TestResumeNamesTheTaskOfAHistoryTaskStopRow(t *testing.T) {
 	ends := ofType[event.ToolEnd](changed[0].History)
 	require.Len(t, ends, 1)
 	assert.Equal(t, "Stop explorer › find it", ends[0].Done)
-	assert.Equal(t, tool.Action{Verb: "Tried to stop", One: "agent", Many: "agents"}, ends[0].Action)
+	assert.Equal(t, tool.Action{Verb: tool.Verb{Base: "Try to stop", Past: "Tried to stop"}, One: "agent", Many: "agents"}, ends[0].Action)
 }
 
 func TestResumeDeliversDisplayedHistory(t *testing.T) {
@@ -391,7 +391,7 @@ func TestResumeDeliversDisplayedHistory(t *testing.T) {
 	require.Len(t, starts, 3)
 	assert.Equal(t, event.ToolStart{
 		CallID: "call-1", Name: "Read", Args: `{"file_path":"notes.txt"}`,
-		Title: "Read notes.txt", Done: "Read notes.txt", Action: tool.Action{Verb: "Read", One: "file", Many: "files"},
+		Title: "Read notes.txt", Done: "Read notes.txt", Action: tool.Action{Verb: tool.Verb{Base: "Read", Past: "Read"}, One: "file", Many: "files"},
 	}, starts[0])
 	assert.NotEmpty(t, starts[2].Done)
 	assert.NotEmpty(t, starts[2].Change)

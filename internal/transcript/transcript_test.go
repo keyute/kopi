@@ -289,7 +289,7 @@ func TestUnfinishedCallDropsItsPreview(t *testing.T) {
 }
 
 func TestToolEndOutcomeOverridesTheStartOnSuccessOnly(t *testing.T) {
-	searched := tool.Action{Verb: "Searched", One: "the web"}
+	searched := tool.Action{Verb: tool.Verb{Base: "Search", Past: "Searched"}, One: "the web"}
 	started := event.ToolStart{CallID: "a", Title: "Fetch", Done: "Fetched", Action: readAction}
 	for _, tc := range []struct {
 		name  string
@@ -383,13 +383,14 @@ func TestRestoreMatchesApply(t *testing.T) {
 }
 
 func TestGroupCountsTheSubjectsOfItsCalls(t *testing.T) {
-	edited := tool.Action{Verb: "Edited", One: "file", Many: "files"}
+	edited := tool.Action{Verb: tool.Verb{Base: "Edit", Past: "Edited"}, One: "file", Many: "files"}
 	events := []event.Event{event.TurnStart{Prompt: "go"}}
-	for i, subject := range []string{"a.go", "b.go", "a.go"} {
-		id := strconv.Itoa(i)
-		events = append(events,
-			event.ToolStart{CallID: id, Name: "Edit", Title: "Edit " + subject, Done: "Edited " + subject, Action: edited},
-			event.ToolEnd{CallID: id, Name: "Edit", Subject: subject})
+	subjects := []string{"a.go", "a.go", "b.go", "a.go"}
+	for i, subject := range subjects {
+		events = append(events, event.ToolStart{CallID: strconv.Itoa(i), Name: "Edit", Title: "Edit " + subject, Done: "Edited " + subject, Action: edited})
+	}
+	for i := len(subjects) - 1; i >= 0; i-- {
+		events = append(events, event.ToolEnd{CallID: strconv.Itoa(i), Name: "Edit", Subject: subjects[i], IsError: i == 0 || i == 3})
 	}
 	var live, restored Transcript
 	for _, ev := range events {
@@ -400,24 +401,27 @@ func TestGroupCountsTheSubjectsOfItsCalls(t *testing.T) {
 	for _, tr := range []Transcript{live, restored} {
 		blocks := tr.Blocks()
 		require.Len(t, blocks, 2)
-		assert.Equal(t, []Part{{Text: "Edited 2 files", State: OK}}, blocks[1].(Group).Parts())
+		assert.Equal(t, []Part{
+			{Text: "Failed to edit 1 file", State: Failed},
+			{Text: "edited 2 files", State: OK},
+		}, blocks[1].(Group).Parts())
 	}
 }
 
 func TestRestoreMatchesApplyForOutcomeRows(t *testing.T) {
 	events := []event.Event{
 		event.TurnStart{Prompt: "go"},
-		event.ToolStart{CallID: "a", Name: "TaskStop", Title: "TaskStop t1", Done: "Stopped task t1", Action: tool.Action{Verb: "Stopped", One: "task", Many: "tasks"}},
-		event.ToolEnd{CallID: "a", Name: "TaskStop", Done: "TaskStop researcher › survey peers", Action: tool.Action{Verb: "Checked on", One: "agent", Many: "agents"}, Summary: "already completed"},
+		event.ToolStart{CallID: "a", Name: "TaskStop", Title: "TaskStop t1", Done: "Stopped task t1", Action: tool.Action{Verb: tool.Verb{Base: "Stop", Past: "Stopped"}, One: "task", Many: "tasks"}},
+		event.ToolEnd{CallID: "a", Name: "TaskStop", Done: "TaskStop researcher › survey peers", Action: tool.Action{Verb: tool.Verb{Base: "Check on", Past: "Checked on"}, One: "agent", Many: "agents"}, Summary: "already completed"},
 		event.TextDelta{Text: "x"},
-		event.ToolStart{CallID: "b", Name: "Bash", Title: "Bash make", Done: "Ran make", Action: tool.Action{Verb: "Ran", One: "command", Many: "commands"}},
-		event.ToolEnd{CallID: "b", Name: "Bash", Done: "Moved make to background", Action: tool.Action{Verb: "Started", One: "shell", Many: "shells"}},
+		event.ToolStart{CallID: "b", Name: "Bash", Title: "Bash make", Done: "Ran make", Action: tool.Action{Verb: tool.Verb{Base: "Run", Past: "Ran"}, One: "command", Many: "commands"}},
+		event.ToolEnd{CallID: "b", Name: "Bash", Done: "Moved make to background", Action: tool.Action{Verb: tool.Verb{Base: "Start", Past: "Started"}, One: "shell", Many: "shells"}},
 		event.TextDelta{Text: "x"},
-		event.ToolStart{CallID: "c", Name: "WebFetch", Title: "WebFetch example.com", Done: "Fetched example.com", Action: tool.Action{Verb: "Fetched", One: "page", Many: "pages"}},
-		event.ToolEnd{CallID: "c", Name: "WebFetch", Done: "WebFetch example.com", Summary: "redirected", Action: tool.Action{Verb: "Hit", One: "redirect", Many: "redirects"}},
+		event.ToolStart{CallID: "c", Name: "WebFetch", Title: "WebFetch example.com", Done: "Fetched example.com", Action: tool.Action{Verb: tool.Verb{Base: "Fetch", Past: "Fetched"}, One: "page", Many: "pages"}},
+		event.ToolEnd{CallID: "c", Name: "WebFetch", Done: "WebFetch example.com", Summary: "redirected", Action: tool.Action{Verb: tool.Verb{Base: "Hit", Past: "Hit"}, One: "redirect", Many: "redirects"}},
 		event.TextDelta{Text: "x"},
-		event.ToolStart{CallID: "d", Name: "Edit", Title: "Edit plan.md", Done: "Edited plan.md", Change: "+1 -1", Action: tool.Action{Verb: "Edited", One: "file", Many: "files"}},
-		event.ToolEnd{CallID: "d", Name: "Edit", Done: "Edited the plan", Action: tool.Action{Verb: "Edited", One: "the plan"}},
+		event.ToolStart{CallID: "d", Name: "Edit", Title: "Edit plan (replace all)", Done: "Edited plan (replace all)", Change: "+1 -1", Action: tool.Action{Verb: tool.Verb{Base: "Edit", Past: "Edited"}, One: "the plan", Changes: true}},
+		event.ToolEnd{CallID: "d", Name: "Edit", Done: "Edited plan", Subject: "plan"},
 	}
 	var live, restored Transcript
 	for _, ev := range events {
@@ -432,7 +436,7 @@ func TestRestoreMatchesApplyForOutcomeRows(t *testing.T) {
 			titles = append(titles, row.Call.Title)
 		}
 	}
-	assert.Equal(t, []string{"TaskStop researcher › survey peers", "Moved make to background", "WebFetch example.com", "Edited the plan"}, titles)
+	assert.Equal(t, []string{"TaskStop researcher › survey peers", "Moved make to background", "WebFetch example.com", "Edited plan"}, titles)
 }
 
 func TestWorkflowTaskEndedCarriesItsOutcome(t *testing.T) {

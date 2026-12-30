@@ -59,7 +59,7 @@ func NewTaskStop(tasks *Tasks) Tool {
 			},
 			Body:    func(string) string { return "" },
 			Summary: taskStopSummary,
-			Action:  Action{Verb: "Stopped", One: "task", Many: "tasks"},
+			Action:  Action{Verb: stopVerb, One: "task", Many: "tasks"},
 			Outcome: func(_ json.RawMessage, output string) Outcome {
 				o := taskOutcome(stopVerb, output)
 				o.Nothing = taskStopSummary(output) != ""
@@ -165,5 +165,5 @@ func taskOutcome(verb Verb, output string) Outcome {
 	if !ok {
 		return Outcome{}
 	}
-	return Outcome{Phrase: Phrase{verb, subject}, Action: Action{Verb: verb.Past, One: noun, Many: noun + "s"}}
+	return Outcome{Phrase: Phrase{verb, subject}, Action: Action{Verb: verb, One: noun, Many: noun + "s"}}
 }

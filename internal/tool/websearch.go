@@ -99,7 +99,7 @@ func NewWebSearch(search func(ctx context.Context, system, query string, progres
 				}
 				return previewLines(Context, args.Query)
 			},
-			Action: Action{Verb: "Searched", One: "the web"},
+			Action: Action{Verb: Verb{"Search", "Searched"}, One: "the web"},
 		},
 	}
 }

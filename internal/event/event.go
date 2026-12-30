@@ -126,8 +126,8 @@ type ToolEnd struct {
 	Summary, Body        string
 	Done                 string
 	Action               tool.Action
-	// Subject is what a successful call acted on, "" when a group counts the
-	// call itself.
+	// Subject is what a call acted on or tried to act on, "" when a group
+	// counts the call itself.
 	Subject string
 	// Loaded are the instruction files the call delivered to the model after its
 	// result, which Output leaves out: their paths as the runtime has them, and
