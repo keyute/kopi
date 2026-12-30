@@ -59,7 +59,7 @@ func NewAgent(defs []subagent.Definition, agents Agents, waitOffered bool) Tool 
 				},
 				"prompt": map[string]any{
 					"type":        "string",
-					"description": "The task. The subagent sees nothing else of this conversation.",
+					"description": "Include relevant context. The subagent cannot see this conversation or read the session's plan file.",
 				},
 				"subagent_type": map[string]any{
 					"type":        "string",

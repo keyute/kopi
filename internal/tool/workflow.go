@@ -128,13 +128,13 @@ func NewStructuredOutput(schema map[string]any, record func(json.RawMessage)) To
 }
 
 func workflowDescription(defs []subagent.Definition, maxWorkflows, maxAgents int, agentOffered, typed bool) string {
-	agentCall := "agent(prompt, {agentType, schema, label, phase}): starts an agent with its own context, which sees only prompt, and returns a promise of its final message. " +
+	agentCall := "agent(prompt, {agentType, schema, label, phase}): Returns a promise of the agent's final message. Include relevant context in prompt; the agent cannot see this conversation or read the session's plan file. " +
 		"agentType names one of the agent types below; without it the agent has the tools a subagent can have."
 	if agentOffered {
 		agentCall = strings.Replace(agentCall, "one of the agent types below", "one of the Agent tool's subagents", 1)
 	}
 	if len(defs) == 0 {
-		agentCall = "agent(prompt, {schema, label, phase}): starts an agent with its own context, which sees only prompt, and returns a promise of its final message. " +
+		agentCall = "agent(prompt, {schema, label, phase}): Returns a promise of the agent's final message. Include relevant context in prompt; the agent cannot see this conversation or read the session's plan file. " +
 			"The agent has the tools a subagent can have."
 	}
 	var b strings.Builder
