@@ -668,10 +668,8 @@ func TestRunningCallNamesTheConfiguredBackgroundKeyUnlessAPromptIsInFront(t *tes
 	assert.Contains(t, strings.Join(screen(m), "\n"), "ctrl+b to background")
 	ask := editApproval()
 	send(m, ask)
-	m.relayout()
 	assert.False(t, hinted(m), "not while a prompt is in front")
 	send(m, event.ApprovalEnded{Token: ask.Token})
-	m.relayout()
 	assert.True(t, hinted(m), "the key works again once it is gone")
 
 	for keys, want := range map[string]string{"ctrl+g": "ctrl+g to background", "": ""} {
@@ -2152,6 +2150,62 @@ func TestFloatingUsageCentersOverTheNormalSession(t *testing.T) {
 		require.GreaterOrEqual(t, m.geo.working, 0)
 		check()
 	})
+}
+
+func TestFloatingUsageHidesLiveWorkKeyHints(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		row  string
+		stop bool
+		work func(*model)
+	}{
+		{"tool call", "↳ 12s", false, func(m *model) {
+			call := goTest("a")
+			call.Backgroundable = true
+			send(m, event.TurnStart{Prompt: "go"}, call, event.ToolBegan{CallID: call.CallID, At: time.Now().Add(-12 * time.Second)})
+		}},
+		{"user command", "running 12s", true, func(m *model) {
+			running := queuedCommand("make", event.CommandRunning)
+			running.Command.Started = time.Now().Add(-12 * time.Second)
+			send(m, event.QueueChanged{Pending: []event.Queued{running}})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			usageBubble(t, func(t *testing.T) {
+				m, c := usageModel(t, 80, &app.Usage{SessionID: "demo"})
+				m.Update(tea.WindowSizeMsg{Width: 80, Height: 50})
+				c.foreground, c.running = true, true
+				tc.work(m)
+				before := screen(m)
+				row := slices.IndexFunc(before, func(s string) bool { return strings.Contains(s, tc.row) })
+				require.GreaterOrEqual(t, row, 0, "the live row is on screen")
+				require.Contains(t, before[row], "ctrl+b to background")
+				require.Equal(t, tc.stop, strings.Contains(before[row], "esc to stop"))
+
+				openUsage(t, m)
+				box := m.geo.floating
+				require.False(t, box.Empty())
+				require.True(t, row < box.Min.Y-1 || row > box.Max.Y, "live row %d is outside the receipt and its gutter %v", row, box)
+				hidden := func(when string) {
+					live := screen(m)[row]
+					assert.Contains(t, live, tc.row, when)
+					assert.NotContains(t, live, "ctrl+b to background", when)
+					assert.NotContains(t, live, "esc to stop", when)
+				}
+				hidden("immediately on opening")
+				tick(m)
+				hidden("after a spinner redraw")
+
+				press(m, ctrlB)
+				assert.Zero(t, c.backgrounds)
+				require.NotNil(t, m.front())
+				press(m, escape)
+				assert.Nil(t, m.front())
+				assert.Zero(t, c.interrupts)
+				assert.Equal(t, before[row], screen(m)[row], "the hints return immediately")
+			})
+		})
+	}
 }
 
 func TestFloatingUsageShowsAReportTallerThanHalfTheScreenWithoutPaging(t *testing.T) {

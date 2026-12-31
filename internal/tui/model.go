@@ -231,6 +231,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.animation = time.Now()
 	}
 	wasHeld, was := m.holding(), m.attention()
+	hadPrompt := m.front() != nil
 	cmd := m.update(msg)
 	if m.drafting && m.composer.blank() {
 		m.drafting = false
@@ -239,6 +240,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	cmd = tea.Batch(cmd, m.syncInput(wasHeld), m.attend(msg, was), m.syncRecords(), m.beat(), m.usageWake(), m.tick())
+	if hadPrompt != (m.front() != nil) && m.view().tr.Live() {
+		m.relayout()
+	}
 	m.syncFocus()
 	m.arrange()
 	m.syncFocus()
@@ -851,8 +855,7 @@ func (m *model) relayout() {
 	v.folds.settle(blocks)
 	spans := func(t string) []app.Span { return m.c.PromptSpans(m.shown, t) }
 	var bg string
-	d := m.frontDialog()
-	if ks := m.keys.background.Keys(); m.shown == app.Main && (d == nil || d.presentation.floating()) && len(ks) > 0 {
+	if ks := m.keys.background.Keys(); m.shown == app.Main && m.front() == nil && len(ks) > 0 {
 		bg = ks[0]
 	}
 	old := v.lines
@@ -977,7 +980,7 @@ func (m *model) place() {
 		m.geo.menu = take(m.menu.want())
 	}
 	m.pendingCache.tail = nil
-	m.pendingCache.backgroundable = d == nil
+	m.pendingCache.backgroundable = m.front() == nil
 	m.pendingCache.stoppable = m.pendingCache.backgroundable && m.shown == app.Main && !m.view().busy && (m.menuHeight() == 0 || m.holding())
 	if m.queuedRunning() {
 		m.pendingCache.tail = m.c.CommandOutput
