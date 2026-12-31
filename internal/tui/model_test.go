@@ -2121,7 +2121,7 @@ func TestOneSpinnerChainRunsAndOnlyTickStartsIt(t *testing.T) {
 	assert.True(t, m.spinning, "and starts again from the next update")
 }
 
-func TestUsageCentersOverTheNormalSession(t *testing.T) {
+func TestFloatingUsageCentersOverTheNormalSession(t *testing.T) {
 	usageBubble(t, func(t *testing.T) {
 		m, _ := usageModel(t, 81, &app.Usage{SessionID: "demo"})
 		m.Update(tea.WindowSizeMsg{Width: 81, Height: 25})
@@ -2136,8 +2136,11 @@ func TestUsageCentersOverTheNormalSession(t *testing.T) {
 			assert.Equal(t, geo.transcript, m.geo.transcript)
 			assert.Equal(t, geo.composerTop, m.geo.composerTop)
 			assert.Equal(t, geo.working, m.geo.working)
-			assert.Equal(t, before[:box.Min.Y], after[:box.Min.Y])
-			assert.Equal(t, before[box.Max.Y:], after[box.Max.Y:])
+			above, below := box.Min.Y-1, box.Max.Y+1
+			require.Positive(t, above)
+			require.Less(t, below, len(before))
+			assert.Equal(t, before[:above], after[:above])
+			assert.Equal(t, before[below:], after[below:])
 			press(m, escape)
 			assert.Equal(t, before, screen(m))
 		}
@@ -2148,6 +2151,22 @@ func TestUsageCentersOverTheNormalSession(t *testing.T) {
 		require.NotEmpty(t, m.pending)
 		require.GreaterOrEqual(t, m.geo.working, 0)
 		check()
+	})
+}
+
+func TestFloatingUsageShowsAReportTallerThanHalfTheScreenWithoutPaging(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		m, c := usageModel(t, 80, nil)
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+
+		rows := openUsage(t, m)
+		d := m.frontDialog()
+		require.Greater(t, len(d.body), m.height/2)
+		assert.False(t, d.scroll.cut())
+		assert.Contains(t, receiptText(rows), c.usage.SessionID)
+		assert.NotContains(t, receiptText(rows), "to scroll")
+		press(m, pgDown)
+		assert.Equal(t, rows, receiptRows(m))
 	})
 }
 

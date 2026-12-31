@@ -76,32 +76,41 @@ func TestDialogReservesTwoCellsOnEachSideBetweenFullWidthRules(t *testing.T) {
 	assert.Empty(t, rows[len(rows)-1].spans)
 }
 
-func TestReceiptPresentationFitsCenteredHintsInsideTheFrame(t *testing.T) {
+func TestDialogReceiptFitsCenteredHintsInsideTheFrame(t *testing.T) {
 	th := mocha()
 	d := dialog{
 		presentation: receiptPresentation,
-		body:         plain([]string{"one", "two", "three", "four", "five", "six"}),
+		body:         plain([]string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}),
 		scrollHint:   "pgup to scroll", hints: []string{"esc to close"},
 	}
 	rows := d.lines(24, 10, 2, th)
 	assert.Equal(t, []string{
 		strings.Repeat("╱╲", 12),
-		"  one", "  two", "  three", "  four", "  … 2 more lines",
-		"", "     pgup to scroll", "      esc to close",
+		"  one", "  two", "  three", "  four", "  five", "  … 4 more lines",
+		"     pgup to scroll", "      esc to close",
 		strings.Repeat("╲╱", 12),
 	}, plainRows(texts(rows)))
 	assert.Equal(t, fg(th.frame).Faint(true).Render(strings.Repeat("╱╲", 12)), rows[0].text)
-	assert.Equal(t, [][]string{nil, {"one"}, {"two"}, {"three"}, {"four"}, {"… 2 more lines"}, nil, {"pgup to scroll"}, {"esc to close"}, nil}, spanTexts(rows))
+	assert.Equal(t, [][]string{nil, {"one"}, {"two"}, {"three"}, {"four"}, {"five"}, {"… 4 more lines"}, {"pgup to scroll"}, {"esc to close"}, nil}, spanTexts(rows))
 	assert.Equal(t, []span{{from: 2, to: 5}}, rows[1].spans)
 	assert.Equal(t, []span{{from: 6, to: 18}}, rows[len(rows)-2].spans)
 	assert.Equal(t, []span{{to: 3}}, d.body[0].spans, "the cached span stays in body coordinates")
 
-	assert.Contains(t, plainRows(d.rows(24, 10, 6, th)), "  six", "a larger limit still applies")
+	assert.Contains(t, plainRows(d.rows(24, 12, 2, th)), "  nine", "the body gets all rows after chrome")
+	assert.False(t, d.scroll.cut())
 	assert.NotContains(t, plainRows(d.rows(24, 10, 0, th)), "  one", "an explicit zero still hides the body")
 
 	rows = d.lines(21, 2, 2, th)
 	assert.Equal(t, []string{strings.Repeat("╱╲", 10) + "╱", strings.Repeat("╲╱", 10) + "╲"}, plainRows(texts(rows)))
 	assert.False(t, d.scroll.cut())
+
+	d.head = []line{{text: "Logo"}, inset("Usage", 0)}
+	rows = d.lines(24, 4, 2, th)
+	assert.Equal(t, [][]string{nil, {"Usage"}, {"one"}, nil}, spanTexts(rows), "keep the title, not the logo")
+	assert.Contains(t, plainRows(d.rows(24, 3, 2, th)), "  one")
+	require.True(t, d.scroll.cut())
+	d.scroll.page(1)
+	assert.Contains(t, plainRows(d.rows(24, 3, 2, th)), "  two")
 }
 
 func TestReceiptContentWidthDoesNotShrinkAsPaddingAppears(t *testing.T) {
@@ -120,7 +129,7 @@ func TestReceiptContentWidthDoesNotShrinkAsPaddingAppears(t *testing.T) {
 	assert.Equal(t, 52, last, "three cells of padding inside each side edge at the width cap")
 }
 
-func TestReceiptSidesFrameContentButAreNotSelectable(t *testing.T) {
+func TestDialogReceiptSidesFrameContentButAreNotSelectable(t *testing.T) {
 	th := mocha()
 	full := strings.Repeat("x", 52)
 	d := dialog{
@@ -130,10 +139,10 @@ func TestReceiptSidesFrameContentButAreNotSelectable(t *testing.T) {
 		hints:        []string{"esc to close"},
 	}
 	rows := d.lines(62, 12, 4, th)
-	require.Len(t, rows, 8)
+	require.Len(t, rows, 9)
 	assert.Equal(t, fg(th.frame).Faint(true).Render(strings.Repeat("╱╲", 30)), rows[0].text)
 	edge := fg(th.frame).Faint(true).Render("│")
-	for _, row := range rows[1:7] {
+	for _, row := range rows[1:8] {
 		assert.True(t, strings.HasPrefix(row.text, edge), "left edge: %q", row.text)
 		assert.True(t, strings.HasSuffix(row.text, edge), "right edge: %q", row.text)
 		assert.Equal(t, 60, ansi.StringWidth(row.text))
@@ -142,8 +151,9 @@ func TestReceiptSidesFrameContentButAreNotSelectable(t *testing.T) {
 	assert.Equal(t, []span{{from: 4, to: 56}}, rows[2].spans)
 	assert.Empty(t, rows[1].spans)
 	assert.Empty(t, rows[3].spans)
-	assert.Empty(t, spanTexts(rows)[5])
-	assert.Equal(t, strings.Repeat("╲╱", 30), ansi.Strip(rows[7].text))
+	assert.Empty(t, rows[5].spans)
+	assert.Empty(t, rows[7].spans)
+	assert.Equal(t, strings.Repeat("╲╱", 30), ansi.Strip(rows[8].text))
 	assert.Equal(t, "│"+strings.Repeat(" ", 23)+"esc to close"+strings.Repeat(" ", 23)+"│", ansi.Strip(rows[6].text))
 	assert.Equal(t, full+"\nsecond group", (selection{anchor: point{0, 0}, head: point{5, 60}}).text(rows))
 
@@ -151,6 +161,33 @@ func TestReceiptSidesFrameContentButAreNotSelectable(t *testing.T) {
 	assert.Len(t, tight, 5)
 	assert.False(t, d.scroll.cut(), "decorative gaps never make content scroll")
 	assert.Equal(t, full+" second group esc to close", usageText(tight, 62))
+}
+
+func TestDialogReceiptUsesSpareRowsForGapsAndPairedEdgePadding(t *testing.T) {
+	d := dialog{
+		presentation: receiptPresentation,
+		head:         plain([]string{"Usage"}),
+		body:         plain([]string{"first group", "second group"}),
+		bodyBreaks:   []int{1},
+		hints:        []string{"esc to close"},
+	}
+	for _, tc := range []struct {
+		height int
+		want   []string
+	}{
+		{6, []string{"Usage", "first group", "second group", "esc to close"}},
+		{10, []string{"Usage", "", "first group", "", "second group", "", "esc to close"}},
+		{20, []string{"", "Usage", "", "first group", "", "second group", "", "esc to close", ""}},
+	} {
+		rows := d.lines(24, tc.height, 2, mocha())
+		require.Len(t, rows, len(tc.want)+2, "height %d", tc.height)
+		got := plainRows(texts(rows[1 : len(rows)-1]))
+		for i := range got {
+			got[i] = strings.TrimSpace(got[i])
+		}
+		assert.Equal(t, tc.want, got, "height %d", tc.height)
+		assert.False(t, d.scroll.cut())
+	}
 }
 
 func TestDialogRowsDrawPlainTextInTheTextColour(t *testing.T) {

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -106,9 +105,14 @@ func (u *usageDialog) dialog(width int, th theme) *dialog {
 }
 
 func usageBody(u app.Usage, width int, th theme, now time.Time) (body []line, breaks []int) {
+	var session []line
+	if u.SessionID != "" {
+		muted := fg(th.muted)
+		session = usageRow{label: muted.Render("Session ID"), detail: muted.Render(oneLine(u.SessionID))}.lines(width, 0)
+	}
 	for _, group := range [][]line{
 		usageCapacity(u, width, th, now), usageContext(u, width, th),
-		usageModels(u, width, th), usageSplit(u, width, th), usageFacts(u, width, th),
+		usageModels(u, width, th), usageSplit(u, width, th), usageFacts(u, width, th), session,
 	} {
 		if len(group) == 0 {
 			continue
@@ -122,7 +126,7 @@ func usageBody(u app.Usage, width int, th theme, now time.Time) (body []line, br
 }
 
 // usageCapacity is the context and plan limits, then the state of the cache
-// and compaction, with all percentages in the same column.
+// and compaction.
 func usageCapacity(u app.Usage, width int, th theme, now time.Time) []line {
 	label, text := fg(th.muted), fg(th.text)
 	var rows []usageRow
@@ -135,61 +139,56 @@ func usageCapacity(u app.Usage, width int, th theme, now time.Time) []line {
 	}
 	if l := u.Limits; l.Provider == modelProvider(u.Model) {
 		for _, w := range l.Windows {
+			name := oneLine(w.Label)
+			if name == "wk" {
+				name = "Weekly"
+			}
 			var reset string
 			if at := resetText(w.ResetsAt, l.At); at != "" {
 				reset = text.Render("resets " + at)
 			}
-			rows = append(rows, usageRow{label.Render(oneLine(w.Label)), reset, usagePercent(w.UsedPercent, math.Round(w.UsedPercent) >= limitWarnPercent, th)})
+			rows = append(rows, usageRow{label.Render(name), reset, usagePercent(w.UsedPercent, math.Round(w.UsedPercent) >= limitWarnPercent, th)})
 		}
 	}
-	var cache usageRow
+	out := usageColumns(rows, nil, width, th)
+
 	c := u.Cache
+	var cache []string
+	if c.Misses > 0 {
+		misses := "1 miss"
+		if c.Misses > 1 {
+			misses = fmt.Sprintf("%d misses", c.Misses)
+		}
+		cache = append(cache, text.Render(fmt.Sprintf("%s ($%.2f)", misses, c.MissedCost)))
+	}
 	if c.Reported {
-		cache.label = label.Render("Cache hit")
-		cache.figure = usagePercent(c.Hit, false, th)
+		hit := fmt.Sprintf("%.0f%%", c.Hit)
+		if c.Hit < 100 && hit == "100%" {
+			hit = "<100%"
+		}
+		cache = append(cache, text.Render(hit+" hit"))
 	}
 	if !c.Expires.IsZero() {
 		at := clockText(c.Expires, now)
 		if now.Before(c.Expires) {
-			cache.detail = text.Render("warm until " + at)
+			cache = append(cache, text.Render("warm until "+at))
 		} else {
-			cache.detail = fg(th.warning).Render("expired " + at)
+			cache = append(cache, fg(th.warning).Render("expired "+at))
 		}
 	}
-	var misses string
-	if c.Misses == 1 {
-		misses = text.Render(fmt.Sprintf("1 miss $%.2f", c.MissedCost))
-	} else if c.Misses > 1 {
-		misses = text.Render(fmt.Sprintf("%d misses $%.2f", c.Misses, c.MissedCost))
-	}
-	if cache.detail == "" {
-		cache.detail, misses = misses, ""
-	}
-	if cache.figure != "" || cache.detail != "" {
-		if cache.label == "" {
-			cache.label = label.Render("Cache")
-		}
-		rows = append(rows, cache)
-	}
-	if misses != "" {
-		rows = append(rows, usageRow{detail: misses})
-	}
+	out = append(out, usageGroup("Cache", cache, width, th)...)
+
 	var compaction []string
+	if u.CompactAt > 0 {
+		compaction = append(compaction, text.Render("next at "+compactCount(u.CompactAt)))
+	}
 	if u.Compactions > 0 {
-		compaction = append(compaction, fmt.Sprintf("%d done", u.Compactions))
+		compaction = append(compaction, text.Render(fmt.Sprintf("%d done", u.Compactions)))
 	}
 	if u.Summary > 0 {
-		compaction = append(compaction, "last "+compactCount(u.CompactedFrom)+" → "+compactCount(u.Summary))
+		compaction = append(compaction, text.Render("last "+compactCount(u.CompactedFrom)+" → "+compactCount(u.Summary)))
 	}
-	compactionLabel := label.Render("Compaction")
-	if u.CompactAt > 0 {
-		rows = append(rows, usageRow{compactionLabel, text.Render("next at " + compactCount(u.CompactAt)), ""})
-		compactionLabel = ""
-	}
-	if len(compaction) > 0 {
-		rows = append(rows, usageRow{compactionLabel, usageParts(compaction, th), ""})
-	}
-	return usageColumns(rows, nil, width, th)
+	return append(out, usageGroup("Compaction", compaction, width, th)...)
 }
 
 func usagePercent(pct float64, warn bool, th theme) string {
@@ -229,7 +228,7 @@ func usageContext(u app.Usage, width int, th theme) []line {
 		}
 		rows = append(rows, usageRow{fg(th.muted).Render(part.name), fg(th.text).Render(compactCount(part.tokens)), fg(th.text).Render(share)})
 	}
-	return usageColumns(rows, nil, width, th)
+	return usageTable(usageRow{"Context", "Tokens", "Window"}, rows, nil, width, th)
 }
 
 // usageModels is a row for each model and the total.
@@ -257,7 +256,7 @@ func usageModels(u app.Usage, width int, th theme) []line {
 	}
 	bold := text.Bold(true)
 	sum := usageRow{bold.Render("Est. at list prices"), bold.Render(compactCount(total)), bold.Render(dollars(totalCost))}
-	out := usageColumns(rows, &sum, width, th)
+	out := usageTable(usageRow{"Model", "Tokens", "Cost"}, rows, &sum, width, th)
 	if unpriced {
 		out = append(out, wrapRows(fg(th.dim).Render("Cost excludes unpriced models."), width)...)
 	}
@@ -301,10 +300,19 @@ func usageSplit(u app.Usage, width int, th theme) []line {
 		}
 		rows = append(rows, usageRow{fg(th.muted).Render(p.name), fg(th.text).Render(dollars(p.cost)), fg(th.text).Render(share)})
 	}
-	return usageColumns(rows, nil, width, th)
+	return usageTable(usageRow{"Purpose", "Cost", "Share"}, rows, nil, width, th)
 }
 
 type usageRow struct{ label, detail, figure string }
+
+func usageTable(head usageRow, rows []usageRow, total *usageRow, width int, th theme) []line {
+	if len(rows) == 0 {
+		return nil
+	}
+	bold := fg(th.muted).Bold(true)
+	head = usageRow{bold.Render(head.label), bold.Render(head.detail), bold.Render(head.figure)}
+	return usageColumns(slices.Concat([]usageRow{head}, rows), total, width, th)
+}
 
 // usageColumns right-aligns details and figures, wrapping any part that needs
 // more space. The total's underline spans only its table's numeric columns.
@@ -373,92 +381,67 @@ func usagePlace(rows []line, value string, edge int) []line {
 	return rows
 }
 
-func usageParts(parts []string, th theme) string {
-	var b strings.Builder
-	for i, p := range parts {
-		if i > 0 {
-			b.WriteString(fg(th.muted).Render(" · "))
-		}
-		b.WriteString(fg(th.text).Render(p))
+// usageGroup right-aligns facts, breaking between them when possible.
+// Separators only join facts that share a row.
+func usageGroup(label string, facts []string, width int, th theme) []line {
+	if len(facts) == 0 {
+		return nil
 	}
-	return b.String()
-}
-
-// usageFacts places the ID after the token, time and count rows.
-func usageFacts(u app.Usage, width int, th theme) []line {
-	rows := usageFactRows(u, width, th)
-	if u.SessionID != "" {
-		for _, row := range wrapRows(fg(th.dim).Render(oneLine(u.SessionID)), width) {
-			rows = append(rows, centerDialogRow(row, 0, width))
+	muted := fg(th.muted)
+	sep := muted.Render(" · ")
+	var rows []line
+	value, room := facts[0], width
+	if label != "" {
+		if gap := lipgloss.Width(label) + minFlushGap; lipgloss.Width(value)+gap <= width {
+			room -= gap
 		}
+		label = muted.Render(label)
 	}
-	return rows
+	for _, fact := range facts[1:] {
+		if lipgloss.Width(value)+lipgloss.Width(sep)+lipgloss.Width(fact) <= room {
+			value += sep + fact
+			continue
+		}
+		rows = append(rows, usageRow{label: label, detail: value}.lines(width, 0)...)
+		label, value, room = "", fact, width
+	}
+	return append(rows, usageRow{label: label, detail: value}.lines(width, 0)...)
 }
 
 type usageFact struct{ label, value string }
 
-func usageFactRows(u app.Usage, width int, th theme) []line {
-	var input, output, read, write, modelTime, toolTime, messages, calls string
+func usageFacts(u app.Usage, width int, th theme) []line {
+	text := fg(th.text)
+	var rows []line
 	if t := u.Tokens; t != (app.Tokens{}) {
-		input, output = compactCount(t.Input), compactCount(t.Output)
-		read, write = compactCount(t.CacheRead), compactCount(t.CacheWrite)
-	}
-	if u.ModelTime >= time.Second {
-		modelTime = formatDuration(u.ModelTime)
-	}
-	if u.ToolTime >= time.Second {
-		toolTime = formatDuration(u.ToolTime)
-	}
-	if u.Messages > 0 {
-		messages = strconv.Itoa(u.Messages)
-	}
-	if u.ToolCalls > 0 {
-		calls = strconv.Itoa(u.ToolCalls)
-	}
-	times := [2]usageFact{{"Model time", modelTime}, {"Tool time", toolTime}}
-	tallies := [2]usageFact{{"Messages", messages}, {"Tool calls", calls}}
-	// A lone time and count can share a row even if their usual partners are absent.
-	if modelTime == "" && calls == "" {
-		times[0], times[1] = times[1], usageFact{}
-	} else if messages == "" && toolTime == "" {
-		tallies[0], tallies[1] = tallies[1], usageFact{}
-	}
-	if rows, ok := usagePairedFacts([][2]usageFact{
-		{{"Input", input}, {"Output", output}},
-		{{"Cache read", read}, {"Cache write", write}},
-		{times[0], tallies[0]},
-		{times[1], tallies[1]},
-	}, width, th); ok {
-		return rows
-	}
-	label := fg(th.muted)
-	var facts []usageRow
-	if input != "" {
-		facts = append(facts,
-			usageRow{label.Render("Tokens"), usageParts([]string{input + " in", output + " out"}, th), ""},
-			usageRow{detail: usageParts([]string{read + " read", write + " write"}, th)},
-		)
+		input, output := compactCount(t.Input), compactCount(t.Output)
+		read, write := compactCount(t.CacheRead), compactCount(t.CacheWrite)
+		paired, ok := usagePairedFacts([][2]usageFact{
+			{{"Input", input}, {"Output", output}},
+			{{"Cache read", read}, {"Cache write", write}},
+		}, width, th)
+		if ok {
+			rows = paired
+		} else {
+			rows = usageGroup("Tokens", []string{text.Render(input + " in"), text.Render(output + " out")}, width, th)
+			rows = append(rows, usageGroup("", []string{text.Render(read + " read"), text.Render(write + " write")}, width, th)...)
+		}
 	}
 	var spent, counts []string
-	if modelTime != "" {
-		spent = append(spent, modelTime+" model")
+	if u.ModelTime >= time.Second {
+		spent = append(spent, text.Render(formatDuration(u.ModelTime)+" model"))
 	}
-	if toolTime != "" {
-		spent = append(spent, toolTime+" tools")
+	if u.ToolTime >= time.Second {
+		spent = append(spent, text.Render(formatDuration(u.ToolTime)+" tools"))
 	}
-	if len(spent) > 0 {
-		facts = append(facts, usageRow{label.Render("Time"), usageParts(spent, th), ""})
+	rows = append(rows, usageGroup("Time", spent, width, th)...)
+	if u.Messages > 0 {
+		counts = append(counts, text.Render(countText(u.Messages, "message")))
 	}
-	if messages != "" {
-		counts = append(counts, countText(u.Messages, "message"))
+	if u.ToolCalls > 0 {
+		counts = append(counts, text.Render(countText(u.ToolCalls, "tool call")))
 	}
-	if calls != "" {
-		counts = append(counts, countText(u.ToolCalls, "tool call"))
-	}
-	if len(counts) > 0 {
-		facts = append(facts, usageRow{label.Render("Session"), usageParts(counts, th), ""})
-	}
-	return usageColumns(facts, nil, width, th)
+	return append(rows, usageGroup("Activity", counts, width, th)...)
 }
 
 func usagePairedFacts(pairs [][2]usageFact, width int, th theme) ([]line, bool) {
@@ -467,9 +450,6 @@ func usagePairedFacts(pairs [][2]usageFact, width int, th theme) ([]line, bool) 
 	rightAt := col + gap
 	label, text := fg(th.muted), fg(th.text)
 	draw := func(f usageFact, w int) (line, bool) {
-		if f.value == "" {
-			return line{}, true
-		}
 		return flushRight(inset(label.Render(f.label), 0), text.Render(f.value), w)
 	}
 	var rows []line
@@ -479,17 +459,10 @@ func usagePairedFacts(pairs [][2]usageFact, width int, th theme) ([]line, bool) 
 		if !leftFits || !rightFits {
 			return nil, false
 		}
-		if right.text != "" {
-			end := lipgloss.Width(left.text)
-			left.text += strings.Repeat(" ", rightAt-end) + right.text
-			if end > 0 {
-				left.spans = append(left.spans, span{from: end, to: end + 1})
-			}
-			left.spans = append(left.spans, shiftLine(right, rightAt).spans...)
-		}
-		if left.text != "" {
-			rows = append(rows, left)
-		}
+		left.text += strings.Repeat(" ", gap) + right.text
+		left.spans = append(left.spans, span{from: col, to: col + 1})
+		left.spans = append(left.spans, shiftLine(right, rightAt).spans...)
+		rows = append(rows, left)
 	}
 	return rows, true
 }

@@ -1166,19 +1166,22 @@ func (m *model) View() tea.View {
 	return v
 }
 
-// drawFloatingDialog replaces the cells in its bounds, including spaces. Painting in
-// cells clears a glyph straddling either edge without shifting or restyling
-// the rest of the row.
+// drawFloatingDialog clears a gutter around the frame without changing its
+// bounds. Painting in cells clears straddling glyphs without shifting or
+// restyling the rest of the row.
 func (m *model) drawFloatingDialog(rows []string) {
 	box := m.geo.floating
 	buffer := uv.NewScreenBuffer(m.width, 1)
 	buffer.Method = ansi.GraphemeWidth
 	area := uv.Rect(box.Min.X, 0, box.Dx(), 1)
+	gutter := uv.Rect(box.Min.X-2, 0, box.Dx()+4, 1).Intersect(buffer.Bounds())
 	lit := m.lit(regionFloating)
-	for i := range m.prompt {
-		y := box.Min.Y + i
+	for y := max(0, box.Min.Y-1); y < min(len(rows), box.Max.Y+1); y++ {
 		uv.NewStyledString(rows[y]).Draw(buffer, buffer.Bounds())
-		uv.NewStyledString(m.selected(regionFloating, i, lit)).Draw(buffer, area)
+		buffer.ClearArea(gutter)
+		if y >= box.Min.Y && y < box.Max.Y {
+			uv.NewStyledString(m.selected(regionFloating, y-box.Min.Y, lit)).Draw(buffer, area)
+		}
 		rows[y] = buffer.Lines[0].Render()
 	}
 }
