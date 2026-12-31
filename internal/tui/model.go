@@ -52,6 +52,8 @@ type geometry struct {
 	// side is the box of a preview beside a dialog's options, h 0 without one:
 	// its first screen row y, its rows h and its left column x.
 	side struct{ y, h, x int }
+	// floating is the floating dialog's screen rectangle, empty without one.
+	floating uv.Rectangle
 }
 
 // fieldArea is where an editable field is drawn: its first text row y and
@@ -148,7 +150,7 @@ type model struct {
 	exitArmed bool
 	pickVerb  func() verb
 	// prompts are the open prompts, the earliest first; prompt is the front
-	// one's rows, drawn in place of the composer.
+	// one's rows, drawn inline or within geo.floating.
 	prompts []held
 	prompt  []line
 	// drafting is set when a prompt that waits for an answer opens over a draft;
@@ -229,6 +231,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.animation = time.Now()
 	}
 	wasHeld, was := m.holding(), m.attention()
+	hadPrompt := m.front() != nil
 	cmd := m.update(msg)
 	if m.drafting && m.composer.blank() {
 		m.drafting = false
@@ -237,6 +240,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	cmd = tea.Batch(cmd, m.syncInput(wasHeld), m.attend(msg, was), m.syncRecords(), m.beat(), m.usageWake(), m.tick())
+	if hadPrompt != (m.front() != nil) && m.view().tr.Live() {
+		m.relayout()
+	}
 	m.syncFocus()
 	m.arrange()
 	m.syncFocus()
@@ -881,21 +887,34 @@ func (m *model) relayout() {
 // A lower-row selection is dropped once the row count changes or the
 // selectable text or spans on a row it covers change.
 func (m *model) arrange() {
-	old, oldPane, wasSide := m.below, m.side, m.geo.side
+	old, oldPane, oldPrompt := m.below, m.side, m.prompt
+	wasSide, wasFloating := m.geo.side, m.geo.floating
 	m.place()
 	if m.ptr.drag.region == regionTranscript && m.transcriptHeight() == 0 {
 		m.ptr.clearSelection()
 	}
-	if m.ptr.selIn != regionRows && m.ptr.selIn != regionPane {
+	var lines []line
+	switch m.ptr.selIn {
+	case regionRows:
+		lines = m.below
+	case regionPane:
+		if m.geo.side != wasSide || len(m.side) == 0 {
+			m.ptr.clearSelection()
+			return
+		}
+		old, lines = oldPane, m.side
+	case regionFloating:
+		if m.geo.floating != wasFloating {
+			m.ptr.clearSelection()
+			return
+		}
+		old, lines = oldPrompt, m.prompt
+	default:
 		return
 	}
-	if len(old) != len(m.below) || (m.ptr.selIn == regionPane && (len(m.side) == 0 || m.geo.side != wasSide)) {
+	if len(old) != len(lines) {
 		m.ptr.clearSelection()
 		return
-	}
-	lines := m.below
-	if m.ptr.selIn == regionPane {
-		old, lines = oldPane, m.side
 	}
 	from, to := m.ptr.sel.ordered()
 	for i := from.line; i <= to.line; i++ {
@@ -911,6 +930,7 @@ func (m *model) arrange() {
 // can do without it, and the transcript takes the rest, so the rows always
 // total the height.
 func (m *model) place() {
+	hadFloating := !m.geo.floating.Empty()
 	m.geo, m.prompt, m.pending, m.below, m.side = geometry{working: -1}, nil, nil, nil, nil
 	if m.width <= 0 || m.height <= 0 {
 		return
@@ -930,15 +950,25 @@ func (m *model) place() {
 		return true
 	}
 	working, shown := m.workingText()
-	var d *dialog
+	d := m.frontDialog()
+	if d != nil {
+		d.scrollHint, d.notice = scrollHint(&m.keys), m.flashText
+		m.prompt = d.lines(m.width, m.height, max(2, m.height/3), m.th)
+		if d.presentation.floating() {
+			w, h := d.dimensions(m.width).frameWidth, len(m.prompt)
+			m.geo.floating = uv.Rect((m.width-w)/2, (m.height-h)/2, w, h)
+			if !hadFloating {
+				m.deselect()
+				m.ptr.drag = drag{}
+			}
+			d = nil // a floating dialog takes no rows away from the session
+		} else {
+			room -= len(m.prompt)
+		}
+	}
 	var input int
 	var status, framed bool
-	if front := m.front(); front != nil {
-		d = front.dialog(m.width, m.th)
-		d.scrollHint, d.notice = scrollHint(&m.keys), m.flashText
-		m.prompt = d.lines(m.width, room, max(2, m.height/3), m.th)
-		room -= len(m.prompt)
-	} else {
+	if d == nil {
 		input = take(m.composer.height())
 		status = whole(1)
 		framed = whole(2)
@@ -950,7 +980,7 @@ func (m *model) place() {
 		m.geo.menu = take(m.menu.want())
 	}
 	m.pendingCache.tail = nil
-	m.pendingCache.backgroundable = d == nil
+	m.pendingCache.backgroundable = m.front() == nil
 	m.pendingCache.stoppable = m.pendingCache.backgroundable && m.shown == app.Main && !m.view().busy && (m.menuHeight() == 0 || m.holding())
 	if m.queuedRunning() {
 		m.pendingCache.tail = m.c.CommandOutput
@@ -1009,7 +1039,11 @@ func (m *model) place() {
 		m.geo.fields = []fieldArea{{c: &m.composer, y: m.geo.composerTop, h: input}}
 	}
 	if status {
-		rows = append(rows, plain([]string{statusLine(m.statusInput(), m.layout, m.width, m.th)})...)
+		in := m.statusInput()
+		if !m.geo.floating.Empty() {
+			in.notice = "" // the floating dialog shows it with its hints
+		}
+		rows = append(rows, plain([]string{statusLine(in, m.layout, m.width, m.th)})...)
 	}
 	rows = append(rows, plain(agentRows)...)
 	m.below = rows
@@ -1128,6 +1162,29 @@ func (m *model) View() tea.View {
 	for i := range m.below {
 		rows = append(rows, m.selected(regionRows, i, litBelow))
 	}
+	if !m.geo.floating.Empty() {
+		m.drawFloatingDialog(rows)
+	}
 	v.SetContent(strings.Join(rows, "\n"))
 	return v
+}
+
+// drawFloatingDialog clears a gutter around the frame without changing its
+// bounds. Painting in cells clears straddling glyphs without shifting or
+// restyling the rest of the row.
+func (m *model) drawFloatingDialog(rows []string) {
+	box := m.geo.floating
+	buffer := uv.NewScreenBuffer(m.width, 1)
+	buffer.Method = ansi.GraphemeWidth
+	area := uv.Rect(box.Min.X, 0, box.Dx(), 1)
+	gutter := uv.Rect(box.Min.X-2, 0, box.Dx()+4, 1).Intersect(buffer.Bounds())
+	lit := m.lit(regionFloating)
+	for y := max(0, box.Min.Y-1); y < min(len(rows), box.Max.Y+1); y++ {
+		uv.NewStyledString(rows[y]).Draw(buffer, buffer.Bounds())
+		buffer.ClearArea(gutter)
+		if y >= box.Min.Y && y < box.Max.Y {
+			uv.NewStyledString(m.selected(regionFloating, y-box.Min.Y, lit)).Draw(buffer, area)
+		}
+		rows[y] = buffer.Lines[0].Render()
+	}
 }

@@ -8,10 +8,15 @@ These are the rules for adding something.
 - Nothing handles, tests or reviews a terminal narrower than `minWidth`.
 - A new on-screen state joins the list in `TestScreenProperties`.
 
+## Character
+
+- Be functional by default. Greetings and optional read-only views can show personality when the metaphor fits. Keep labels literal and decisions, work, errors and repeated feedback plain.
+- Decoration yields to content, stays out of copy and adds no interaction, scrolling or separate layout system.
+
 ## Dialogs
 
 - A new dialog is a type implementing `prompt`, a `promptKind` and one `open` call. Only `front()` decides which shows; no other code tests a prompt's kind to decide that.
-- It fills a `dialog`'s slots. Only `dialog.lines` decides height, scrolling and the order of hints. There are no variants: both rules always show, and the footer is hidden.
+- A prompt fills a `dialog`'s slots and formats its own content. `dialog.lines` owns fitting, scrolling and hint order. Presentation changes appearance, not interaction. Drawing and input use the same bounds from `place()`.
 - A prompt keeps what it renders per width and theme, so a frame's cost does not grow with the content.
 - A prompt for a request closes only on that request's own `…Ended` event, never on `TurnEnd` or `SessionChanged`.
 - A hint is `<key> to <verb>`, from `binding` where a binding names the key. Every dialog names its way out, last. A key is named only while it acts.

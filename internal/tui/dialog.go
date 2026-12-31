@@ -52,15 +52,22 @@ type option struct {
 	drawn []line
 }
 
-// dialog is a choice drawn in the composer's slot. It is drawn between two
-// rules; its bottom rule is the last row of its screen, so a session's status
-// line is hidden while it is open.
+// dialog fits content and key hints between two edges.
 type dialog struct {
-	// head is positioned rows for the dialog row width under the top rule.
+	presentation dialogPresentation
+	// head is positioned rows under the top rule. A receipt centers unpadded
+	// head rows; a leading row without spans is an optional logo.
 	head    []line
 	headGap bool // optional spacer after the head
 	title   string
 	body    []line // rendered for the content width; lines indents them
+	// bodyBreaks are the rows before which a group may have a gap. A compact
+	// body, when supplied, replaces the full one before rows are scrolled out.
+	bodyBreaks  []int
+	compactBody struct {
+		rows   []line
+		breaks []int
+	}
 	// note is text, never key hints.
 	note string
 	// scrollHint is the first part of the hint row while the body or pane is
@@ -88,6 +95,38 @@ type dialog struct {
 	scroll scroller
 	// side is the preview beside the options as the last lines call drew it.
 	side side
+}
+
+type dialogPresentation int
+
+const (
+	inlinePresentation dialogPresentation = iota
+	receiptPresentation
+)
+
+const (
+	wideReceipt     = 50
+	maxReceiptWidth = 60
+)
+
+func (p dialogPresentation) floating() bool { return p == receiptPresentation }
+
+type dialogDimensions struct {
+	frameWidth, rowWidth, contentWidth, bodyInset int
+}
+
+func (d *dialog) dimensions(screenWidth int) dialogDimensions {
+	width, extra := screenWidth, 0
+	if d.presentation == receiptPresentation {
+		// Hold the frame width while the outer margin gains a cell on each side.
+		width = min(maxReceiptWidth, max(screenWidth-2, min(screenWidth, wideReceipt-2)))
+		// Add at most one cell of padding per additional cell of frame width.
+		extra = min(4, max(0, width-wideReceipt))
+	}
+	return dialogDimensions{
+		frameWidth: width, rowWidth: dialogRowWidth(width),
+		contentWidth: dialogContentWidth(width) - extra, bodyInset: dialogInset + extra/2,
+	}
 }
 
 // side is a preview beside the options, which is selected apart from them: the
@@ -125,17 +164,45 @@ func (d *dialog) rows(width, maxRows, limit int, th theme) []string {
 // and padding are decoration.
 func (d *dialog) lines(screenWidth, maxRows, limit int, th theme) []line {
 	d.areas, d.optionStarts, d.side = nil, nil, side{}
-	rule := line{text: fg(th.frame).Render(strings.Repeat("─", screenWidth))}
-	switch {
-	case maxRows <= 0:
+	if maxRows <= 0 {
 		return nil
-	case maxRows <= 2:
+	}
+	dims := d.dimensions(screenWidth)
+	width := dims.frameWidth
+	frame := fg(th.frame)
+	var top, bottom line
+	var edge string
+	if d.presentation == receiptPresentation {
+		frame = frame.Faint(true)
+		tear := func(pair string) line {
+			return line{text: frame.Render(ansi.Truncate(strings.Repeat(pair, (width+1)/2), width, ""))}
+		}
+		top, bottom = tear("╱╲"), tear("╲╱")
+		if width >= wideReceipt {
+			edge = frame.Render("│")
+		}
+		if limit > 0 {
+			limit = maxRows
+		}
+	} else {
+		top = line{text: frame.Render(strings.Repeat("─", width))}
+		bottom = top
+	}
+	if maxRows <= 2 {
 		d.scroll = scroller{}
-		return slices.Repeat([]line{rule}, maxRows)
+		return []line{top, bottom}[:maxRows]
 	}
 	none := lipgloss.NewStyle()
-	rowWidth := dialogRowWidth(screenWidth)
-	s := &shape{rowWidth: rowWidth, contentWidth: dialogContentWidth(screenWidth), col: rowWidth, rule: rule, head: d.head}
+	s := &shape{
+		dialogDimensions: dims, col: dims.rowWidth,
+		top: top, bottom: bottom, head: d.head, edge: edge,
+	}
+	if d.presentation == receiptPresentation {
+		s.head = make([]line, len(d.head))
+		for i, row := range d.head {
+			s.head[i] = centerDialogRow(row, 0, width)
+		}
+	}
 	if d.pane != nil && d.pane.list > 0 {
 		s.col = d.pane.list
 	}
@@ -145,27 +212,56 @@ func (d *dialog) lines(screenWidth, maxRows, limit int, th theme) []line {
 	s.opts = d.blocks(s.col, th)
 	scroll := d.scroll
 	rows, cut := d.fit(s, "", maxRows, limit, th)
-	if !cut || d.scrollHint == "" || d.warn != "" {
-		return rows
-	}
-	bare, areas, starts, scrolled, boxed := rows, d.areas, d.optionStarts, d.scroll, d.side
-	d.scroll = scroll
-	rows, cut = d.fit(s, d.scrollHint, maxRows, limit, th)
-	if !cut {
-		// The hint did not fit with the scrollable content.
-		rows, d.areas, d.optionStarts, d.scroll, d.side = bare, areas, starts, scrolled, boxed
+	if cut && d.scrollHint != "" && d.warn == "" {
+		bare, areas, starts, scrolled, boxed := rows, d.areas, d.optionStarts, d.scroll, d.side
+		d.scroll = scroll
+		rows, cut = d.fit(s, d.scrollHint, maxRows, limit, th)
+		if !cut {
+			// The hint did not fit with the scrollable content.
+			rows, d.areas, d.optionStarts, d.scroll, d.side = bare, areas, starts, scrolled, boxed
+		}
 	}
 	return rows
+}
+
+// centerDialogRow centers a positioned row, replacing its left gutter.
+func centerDialogRow(row line, gutter, width int) line {
+	w := lipgloss.Width(row.text) - gutter
+	pad := (width - w) / 2
+	row.text = strings.Repeat(" ", pad) + row.text[gutter:]
+	return shiftLine(row, pad-gutter)
+}
+
+func (d *dialog) finish(rows, foot []line, s *shape, edgePad bool) []line {
+	if d.presentation == inlinePresentation {
+		return append(append(rows, foot...), s.bottom)
+	}
+	width := s.frameWidth
+	for _, row := range foot {
+		rows = append(rows, centerDialogRow(row, dialogInset, width))
+	}
+	if edgePad {
+		rows = append(rows, line{spacer: true})
+	}
+	if s.edge != "" {
+		for i := 1; i < len(rows); i++ {
+			inner := strings.TrimPrefix(rows[i].text, " ")
+			rows[i].text = s.edge + inner + strings.Repeat(" ", width-2-lipgloss.Width(inner)) + s.edge
+		}
+	}
+	return append(rows, s.bottom)
 }
 
 // shape is a dialog's title and options rendered for one width, before a
 // height is applied.
 type shape struct {
-	rowWidth, contentWidth, col int
-	rule                        line
-	head                        []line
-	title                       []line
-	opts                        []optionBlock
+	dialogDimensions
+	col         int
+	edge        string // receipt sides, absent on narrow screens
+	top, bottom line
+	head        []line
+	title       []line
+	opts        []optionBlock
 }
 
 // optionBlock is an option's rows without its field's, which go in at slot.at.
@@ -247,19 +343,19 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 	bodyMin, paneMin := d.contentMinimum(limit)
 	under := paneMin > 0 && d.pane.list == 0
 	var headGap, paneGap, footGap int
-	optionGap := 1
-	if d.headGap {
+	optionGap := d.optionGap()
+	receipt := d.presentation == receiptPresentation
+	if !receipt && d.headGap {
 		headGap = 1
 	}
 	if under {
 		paneGap = 1
 	}
-	// Without options the blank row after the body already separates the foot.
-	if len(footRows) > 0 && len(s.opts) > 0 {
+	// Inline dialogs without options already have a blank row after the body.
+	if !receipt && len(footRows) > 0 && len(s.opts) > 0 {
 		footGap = 1
 	}
-	above := 1 + len(s.head) + len(s.title) + len(noteRows)
-	fixed := above + headGap + optionGap + paneGap + footGap + len(footRows) + 1
+	fixed := 2 + len(s.title) + len(noteRows) + len(footRows) + headGap + optionGap + paneGap + footGap
 	plain, optsMin := 0, 0
 	for _, o := range s.opts {
 		plain += len(o.rows)
@@ -268,7 +364,10 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 		}
 	}
 	optsMin += plain
-	need := bodyMin + optsMin + d.pane.extraRows(optsMin, paneMin)
+	controls := optsMin + d.pane.extraRows(optsMin, paneMin)
+	head := d.fitHead(s.head, maxRows-fixed-controls, limit)
+	fixed += len(head)
+	need := bodyMin + controls
 	if bodyMin+paneMin > 0 {
 		for _, gap := range []*int{&footGap, &optionGap, &headGap, &paneGap} {
 			if fixed+need <= maxRows {
@@ -280,7 +379,7 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 	}
 	if fixed+need > maxRows {
 		if fixed+need-len(footRows) > maxRows || bodyMin+paneMin == 0 {
-			return d.squeeze(s, noteRows, footRows, maxRows, limit, scrollHint != "", th)
+			return d.squeeze(s, head, noteRows, footRows, maxRows, limit, scrollHint != "", th)
 		}
 		if scrollHint != "" {
 			return nil, false
@@ -298,7 +397,7 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 		all, areas, starts = d.expand(s, 0, th)
 	}
 	bodyRoom := maxRows - fixed - len(all) - d.pane.extraRows(len(all), paneMin)
-	body := d.bodyRows(s, min(limit, bodyRoom), th)
+	body, breaks := d.bodyRows(s, min(limit, bodyRoom), th)
 	paneRoom := maxRows - fixed - len(body) - paneBorders
 	if under {
 		paneRoom -= len(all)
@@ -309,13 +408,46 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 		frame = paneBorders + min(paneRoom, len(d.pane.lines))
 	}
 
-	rows := make([]line, 0, fixed+len(body)+len(all)+d.pane.extraRows(len(all), frame))
-	rows = append(append(rows, s.rule), s.head...)
+	size := fixed + len(body) + len(all) + d.pane.extraRows(len(all), frame)
+	edgePad := false
+	if receipt {
+		// Decoration gets only the space left after fitting the content.
+		space := maxRows - size
+		if space > 0 && len(head) > 0 && len(body) > 0 {
+			headGap = 1
+			space--
+		}
+		if space > 0 && len(body) > 0 && len(footRows) > 0 {
+			footGap = 1
+			space--
+		}
+		breaks = breaks[:min(len(breaks), space)]
+		edgePad = space-len(breaks) >= 2
+		size += headGap + footGap
+		if edgePad {
+			size += 2
+		}
+	}
+	rows := make([]line, 0, size+len(breaks))
+	rows = append(rows, s.top)
+	if edgePad {
+		rows = append(rows, line{spacer: true})
+	}
+	rows = append(rows, head...)
+	gap := line{spacer: true}
+	if !receipt && headGap+footGap > 0 {
+		gap = blank()
+	}
 	if headGap == 1 {
-		rows = append(rows, blank())
+		rows = append(rows, gap)
 	}
 	rows = append(rows, s.title...)
-	rows = append(append(rows, body...), noteRows...)
+	start := 0
+	for _, at := range breaks {
+		rows = append(append(rows, body[start:at]...), line{spacer: true})
+		start = at
+	}
+	rows = append(append(rows, body[start:]...), noteRows...)
 	if optionGap == 1 {
 		rows = append(rows, blank())
 	}
@@ -324,12 +456,37 @@ func (d *dialog) fit(s *shape, scrollHint string, maxRows, limit int, th theme) 
 		d.scroll = scroller{}
 	}
 	rows = d.withPane(s, rows, all, paneRoom, paneGap == 1, th)
-	if footGap == 1 {
-		rows = append(rows, blank())
-	}
-	rows = append(append(rows, footRows...), s.rule)
 	d.placeOptions(areas, starts, first, 0, len(all))
-	return rows, d.scroll.cut()
+	if footGap == 1 {
+		rows = append(rows, gap)
+	}
+	return d.finish(rows, footRows, s, edgePad), d.scroll.cut()
+}
+
+// fitHead keeps the receipt logo only if the head and body fit together,
+// using the compact body if needed.
+func (d *dialog) fitHead(head []line, room, limit int) []line {
+	if d.presentation != receiptPresentation || len(head) == 0 || len(head[0].spans) > 0 {
+		return head
+	}
+	body := 0
+	if limit > 0 {
+		body = len(d.body)
+		if d.compactBody.rows != nil {
+			body = min(body, len(d.compactBody.rows))
+		}
+	}
+	if len(head)+body > room {
+		return head[1:]
+	}
+	return head
+}
+
+func (d *dialog) optionGap() int {
+	if d.presentation == receiptPresentation {
+		return 0
+	}
+	return 1
 }
 
 // contentMinimum is the cost of one body row and one framed preview row.
@@ -351,16 +508,23 @@ func (p *pane) extraRows(options, frame int) int {
 	return frame
 }
 
-func (d *dialog) bodyRows(s *shape, room int, th theme) []line {
+func (d *dialog) bodyRows(s *shape, room int, th theme) (rows []line, breaks []int) {
 	if len(d.body) == 0 || room < 1 {
-		return nil
+		return nil, nil
+	}
+	body, breaks := d.body, d.bodyBreaks
+	if len(body) > room && d.compactBody.rows != nil {
+		body, breaks = d.compactBody.rows, d.compactBody.breaks
+	}
+	if len(body) > room {
+		breaks = nil
 	}
 	var omitted int
-	if room <= 2 && len(d.body) > room && d.body[0].spacer && !d.body[1].spacer {
+	if room <= 2 && len(body) > room && body[0].spacer && !body[1].spacer {
 		// A leading spacer shares the viewport unless it would be its only content.
 		omitted = 1
 	}
-	body := d.body[omitted:]
+	body = body[omitted:]
 	scroll := &d.scroll
 	follow := d.tail && scroll.atEnd()
 	if delta := scroll.omitted - omitted; delta != 0 {
@@ -376,7 +540,7 @@ func (d *dialog) bodyRows(s *shape, room int, th theme) []line {
 	if follow {
 		scroll.off = len(body)
 	}
-	return shift(scroll.window(body, room, s.contentWidth, th), dialogInset)
+	return shift(scroll.window(body, room, s.contentWidth, th), s.bodyInset), breaks
 }
 
 // withPane appends options and any preview, sharing rows in the beside layout.
@@ -527,7 +691,7 @@ func (d *dialog) previewBox(lines []line, bw, room, indent int, th theme) []line
 
 // squeeze keeps the selected control and its editable row even when the
 // options have to be windowed. Content gets the next claim on the height.
-func (d *dialog) squeeze(s *shape, noteRows, footRows []line, maxRows, limit int, hint bool, th theme) ([]line, bool) {
+func (d *dialog) squeeze(s *shape, head, noteRows, footRows []line, maxRows, limit int, hint bool, th theme) ([]line, bool) {
 	all, areas, starts := d.expand(s, 0, th)
 	room := maxRows - 2
 	body, frame := d.contentMinimum(limit)
@@ -582,7 +746,7 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []line, maxRows, limit int
 		room -= n
 		return n
 	}
-	kh := take(len(s.head))
+	kh := take(len(head))
 	var kept, pos int
 	if overflow {
 		shared := min(span-w, max(0, beside-w))
@@ -601,7 +765,7 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []line, maxRows, limit int
 	if hint && kf == 0 {
 		return nil, false
 	}
-	kb, kg := take(1), 0
+	kb, kg := take(d.optionGap()), 0
 	if kf > 0 && len(s.opts) > 0 {
 		kg = take(1)
 	}
@@ -616,9 +780,9 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []line, maxRows, limit int
 		start = around(at, kept, w, len(all))
 	}
 
-	rows := append([]line{s.rule}, s.head[:kh]...)
+	rows := append([]line{s.top}, head[:kh]...)
 	rows = append(rows, s.title[:kt]...)
-	bodyRows := d.bodyRows(s, body, th)
+	bodyRows, _ := d.bodyRows(s, body, th)
 	rows = append(append(rows, bodyRows...), noteRows[:kn]...)
 	if kb == 1 {
 		rows = append(rows, blank())
@@ -638,9 +802,8 @@ func (d *dialog) squeeze(s *shape, noteRows, footRows []line, maxRows, limit int
 	if kg == 1 {
 		rows = append(rows, blank())
 	}
-	rows = append(append(rows, footRows[:kf]...), s.rule)
 	d.placeOptions(areas, starts, first, start, w)
-	return rows, d.scroll.cut()
+	return d.finish(rows, footRows[:kf], s, false), d.scroll.cut()
 }
 
 // placeOptions offsets option geometry by the first visible row and clips it

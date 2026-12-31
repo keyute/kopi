@@ -42,8 +42,7 @@ func (k promptKind) programKind() tea.ProgramStatusKind {
 	return ""
 }
 
-// prompt is a dialog drawn in the composer's slot; the one in front takes the
-// keys.
+// prompt is a dialog; the one in front takes the keys.
 type prompt interface {
 	// dialog is what is drawn now, its rows that depend on width made for it.
 	// A repeat call at the same width and theme redraws from what
@@ -143,15 +142,15 @@ func (m *model) scrollFront(d *dialog, n int, pages bool) bool {
 	return true
 }
 
-// pageFront scrolls the front prompt by a page in direction dir, else the
-// transcript.
+// pageFront scrolls the front prompt by a page in direction dir. Only an
+// inline prompt can let the key fall through to the transcript.
 func (m *model) pageFront(dir int) {
 	m.rows.focus = agentFocus{} // as any key the agent rows have no use for
 	d := m.frontDialog()
 	if d != nil {
 		d.warn = ""
 	}
-	if !m.scrollFront(d, dir, true) {
+	if !m.scrollFront(d, dir, true) && m.geo.floating.Empty() {
 		m.scroll(dir * m.transcriptHeight())
 	}
 }

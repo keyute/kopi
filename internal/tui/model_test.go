@@ -668,10 +668,8 @@ func TestRunningCallNamesTheConfiguredBackgroundKeyUnlessAPromptIsInFront(t *tes
 	assert.Contains(t, strings.Join(screen(m), "\n"), "ctrl+b to background")
 	ask := editApproval()
 	send(m, ask)
-	m.relayout()
 	assert.False(t, hinted(m), "not while a prompt is in front")
 	send(m, event.ApprovalEnded{Token: ask.Token})
-	m.relayout()
 	assert.True(t, hinted(m), "the key works again once it is gone")
 
 	for keys, want := range map[string]string{"ctrl+g": "ctrl+g to background", "": ""} {
@@ -2121,6 +2119,111 @@ func TestOneSpinnerChainRunsAndOnlyTickStartsIt(t *testing.T) {
 	assert.True(t, m.spinning, "and starts again from the next update")
 }
 
+func TestFloatingUsageCentersOverTheNormalSession(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		m, _ := usageModel(t, 81, &app.Usage{SessionID: "demo"})
+		m.Update(tea.WindowSizeMsg{Width: 81, Height: 25})
+		check := func() {
+			before, geo := screen(m), m.geo
+			openUsage(t, m)
+			box := m.geo.floating
+			after := screen(m)
+			require.Equal(t, 60, box.Dx())
+			assert.InDelta(t, box.Min.X, m.width-box.Max.X, 1)
+			assert.InDelta(t, box.Min.Y, m.height-box.Max.Y, 1)
+			assert.Equal(t, geo.transcript, m.geo.transcript)
+			assert.Equal(t, geo.composerTop, m.geo.composerTop)
+			assert.Equal(t, geo.working, m.geo.working)
+			above, below := box.Min.Y-1, box.Max.Y+1
+			require.Positive(t, above)
+			require.Less(t, below, len(before))
+			assert.Equal(t, before[:above], after[:above])
+			assert.Equal(t, before[below:], after[below:])
+			press(m, escape)
+			assert.Equal(t, before, screen(m))
+		}
+		check()
+
+		reply(m, strings.Repeat("Previous answer.\n\n", 30))
+		send(m, event.TurnStart{Prompt: "working now"}, event.QueueChanged{Pending: []event.Queued{{Text: "queued next"}}})
+		require.NotEmpty(t, m.pending)
+		require.GreaterOrEqual(t, m.geo.working, 0)
+		check()
+	})
+}
+
+func TestFloatingUsageHidesLiveWorkKeyHints(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		row  string
+		stop bool
+		work func(*model)
+	}{
+		{"tool call", "↳ 12s", false, func(m *model) {
+			call := goTest("a")
+			call.Backgroundable = true
+			send(m, event.TurnStart{Prompt: "go"}, call, event.ToolBegan{CallID: call.CallID, At: time.Now().Add(-12 * time.Second)})
+		}},
+		{"user command", "running 12s", true, func(m *model) {
+			running := queuedCommand("make", event.CommandRunning)
+			running.Command.Started = time.Now().Add(-12 * time.Second)
+			send(m, event.QueueChanged{Pending: []event.Queued{running}})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			usageBubble(t, func(t *testing.T) {
+				m, c := usageModel(t, 80, &app.Usage{SessionID: "demo"})
+				m.Update(tea.WindowSizeMsg{Width: 80, Height: 50})
+				c.foreground, c.running = true, true
+				tc.work(m)
+				before := screen(m)
+				row := slices.IndexFunc(before, func(s string) bool { return strings.Contains(s, tc.row) })
+				require.GreaterOrEqual(t, row, 0, "the live row is on screen")
+				require.Contains(t, before[row], "ctrl+b to background")
+				require.Equal(t, tc.stop, strings.Contains(before[row], "esc to stop"))
+
+				openUsage(t, m)
+				box := m.geo.floating
+				require.False(t, box.Empty())
+				require.True(t, row < box.Min.Y-1 || row > box.Max.Y, "live row %d is outside the receipt and its gutter %v", row, box)
+				hidden := func(when string) {
+					live := screen(m)[row]
+					assert.Contains(t, live, tc.row, when)
+					assert.NotContains(t, live, "ctrl+b to background", when)
+					assert.NotContains(t, live, "esc to stop", when)
+				}
+				hidden("immediately on opening")
+				tick(m)
+				hidden("after a spinner redraw")
+
+				press(m, ctrlB)
+				assert.Zero(t, c.backgrounds)
+				require.NotNil(t, m.front())
+				press(m, escape)
+				assert.Nil(t, m.front())
+				assert.Zero(t, c.interrupts)
+				assert.Equal(t, before[row], screen(m)[row], "the hints return immediately")
+			})
+		})
+	}
+}
+
+func TestFloatingUsageShowsAReportTallerThanHalfTheScreenWithoutPaging(t *testing.T) {
+	usageBubble(t, func(t *testing.T) {
+		m, c := usageModel(t, 80, nil)
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+
+		rows := openUsage(t, m)
+		d := m.frontDialog()
+		require.Greater(t, len(d.body), m.height/2)
+		assert.False(t, d.scroll.cut())
+		assert.Contains(t, receiptText(rows), c.usage.SessionID)
+		assert.NotContains(t, receiptText(rows), "to scroll")
+		press(m, pgDown)
+		assert.Equal(t, rows, receiptRows(m))
+	})
+}
+
 func TestScreenProperties(t *testing.T) {
 	const doc = "## Notes\n\n| name | kind | note |\n|---|---|---|\n| alpha | first | the very first row |\n| beta | second | x |\n\n```go\nfunc main() { fmt.Println(\"hello, world, a long line of code\") }\n```\n\n- one\n- two "
 	long := strings.Repeat("word ", 30)
@@ -2364,7 +2467,27 @@ func TestScreenProperties(t *testing.T) {
 				found = append(found, fmt.Sprintf("row %d is not the composer's first text row: %q", top, ansi.Strip(rows[top])))
 			}
 		} else {
-			if height >= 2 {
+			if d.presentation == receiptPresentation {
+				box := m.geo.floating
+				w, h := box.Dx(), box.Dy()
+				inside("receipt", box.Min.Y, h)
+				switch {
+				case w <= 0 || w > maxReceiptWidth || box.Min.X < 0 || box.Max.X > width || h < 1 || h != len(m.prompt):
+					found = append(found, fmt.Sprintf("invalid receipt bounds %v", box))
+				case box.Min.X != (width-w)/2 || box.Min.Y != (height-h)/2:
+					found = append(found, "receipt is not centered")
+				default:
+					receipt := receiptRows(m)
+					top := ansi.Truncate(strings.Repeat("╱╲", (w+1)/2), w, "")
+					bottom := ansi.Truncate(strings.Repeat("╲╱", (w+1)/2), w, "")
+					if receipt[0] != top || h >= 2 && receipt[h-1] != bottom {
+						found = append(found, "the receipt is missing its torn edges")
+					}
+					if !slices.Equal(receipt, plainRows(texts(m.prompt))) {
+						found = append(found, "the receipt differs from its screen cells")
+					}
+				}
+			} else if height >= 2 {
 				if len(m.prompt) < 2 || !rule(m.prompt[0].text, width) || !rule(m.prompt[len(m.prompt)-1].text, width) || !rule(rows[height-1], width) {
 					found = append(found, "the dialog's rules are not its first row and the screen's last")
 				}
