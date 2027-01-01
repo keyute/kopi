@@ -461,7 +461,19 @@ func TestWorkerMixedTaskWaitAndOwnStopContinueWithoutAStopNotice(t *testing.T) {
 	a.child.SetResponses([]ai.FauxResponseStep{
 		pigruntimetest.ToolCalls(managedCommand(command)),
 		pigruntimetest.ToolCalls(call("TaskWait", "wait"), call("TaskList", "list")),
-		pigruntimetest.ToolCalls(stopCommandCall("t2")),
+		ai.FauxFactoryStep(func(ai.TranscriptContext, ai.StreamOptions, *ai.FauxProviderState, *ai.Model) (ai.AssistantMessage, error) {
+			// Stopping before the shell opens the liveness pipe would strand its reader.
+			select {
+			case <-started:
+			case <-t.Context().Done():
+				return ai.AssistantMessage{}, t.Context().Err()
+			}
+			stop := stopCommandCall("t2")
+			return ai.FauxAssistantMessage(
+				ai.FauxContentBlocks{ai.FauxToolCall(stop.Name, stop.Args, &ai.FauxToolCallOptions{ID: stop.ID})},
+				ai.FauxAssistantMessageOptions{StopReason: string(ai.StopReasonToolUse)},
+			), nil
+		}),
 		pigruntimetest.Capture(t, requests, "finished"),
 	})
 	a.rootAcks(1)
