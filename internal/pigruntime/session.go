@@ -531,6 +531,9 @@ type SendResult struct {
 	// Sent reports that p was delivered or, when p is empty, the first notice
 	// was; it is false when ctx was already done or PiG rejected the input.
 	Sent bool
+	// EndedByTool reports that the send ended on a batch where every tool
+	// succeeded and requested that the turn end, rather than on a final reply.
+	EndedByTool bool
 	// Undelivered are the handed-over prompts the model never read, as given.
 	Undelivered []Prompt
 	// UndeliveredNotices are the notices, given or handed over, the model
@@ -640,6 +643,12 @@ func (s *Session) Send(ctx context.Context, p Prompt, notices []Notice, more fun
 	// whole transcript, so it cannot say which assistant message is this run's.
 	var last *agent.AssistantMessage
 	var provisional bool
+	// PiG v0.9.6 reports each termination hint but not the batch's decision.
+	// The final batch ended the run only if every call returned its hint and
+	// there was no later assistant message, including after hand-over or retry.
+	// Recheck on a bump (agent/tool_execution.go, shouldTerminateToolBatch).
+	var terminating, other int
+	var endedByTool bool
 	unsubscribe := s.inner.Subscribe(func(ev agent.AgentEvent) {
 		abortInLoop(ev)
 		switch ev := ev.(type) {
@@ -682,11 +691,21 @@ func (s *Session) Send(ctx context.Context, p Prompt, notices []Notice, more fun
 		case agent.MessageEndEvent:
 			if ev.Message.Assistant != nil {
 				last = ev.Message.Assistant
+				terminating, other, endedByTool = 0, 0, false
 				if provisionalReply(last) && strings.TrimSpace(assistantText(last)) != "" {
 					provisional = true
 				}
 			}
+		case agent.ToolExecutionEndEvent:
+			if ev.ParentToolCallID == "" {
+				if ev.Result.Terminate && !ev.IsError {
+					terminating++
+				} else {
+					other++
+				}
+			}
 		case agent.TurnEndEvent:
+			endedByTool = terminating > 0 && terminating == len(ev.ToolResults) && other == 0
 			// A steer after a failed or aborted turn would continue a run
 			// that should end.
 			if more == nil || aborted.Load() || ctx.Err() != nil {
@@ -793,6 +812,7 @@ func (s *Session) Send(ctx context.Context, p Prompt, notices []Notice, more fun
 		res.Outcome = event.Outcome{Status: event.Failed, Message: pigTexts.Replace(last.ErrorMessage)}
 	default:
 		res.Outcome = event.Outcome{Status: event.Completed}
+		res.EndedByTool = endedByTool && !aborted.Load()
 		res.Reply = assistantText(last)
 	}
 	return res, nil

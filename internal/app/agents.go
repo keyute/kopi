@@ -18,9 +18,9 @@ import (
 // maxAgents is how many subagents may run at once.
 const maxAgents = 20
 
-// neverChild are the tools a subagent never has, whatever its definition says.
-// A subagent builds its own ToolSearch.
-var neverChild = []string{"Agent", "SendMessage", "TaskStop", "TaskWait", "ToolSearch", "Workflow"}
+// neverChild are the tools neither kind of child inherits. Both build their
+// own ToolSearch; ordinary subagents also get their own task tools.
+var neverChild = []string{"Agent", "SendMessage", "TaskList", "TaskStop", "TaskWait", "ToolSearch", "Workflow"}
 
 // agentSpec is what a subagent or a workflow agent opens with, computed once
 // per process.
@@ -227,6 +227,28 @@ func (c *Controller) admitLocked() error {
 	return nil
 }
 
+// workerTools gives an ordinary subagent tools tied to its own launch, never
+// the driver's task tools. Workflows use the unmodified spec tools.
+func (c *Controller) workerTools(spec agentSpec, run *runner) []tool.Tool {
+	owner := func() string { return run.id }
+	tools := slices.Clone(spec.tools)
+	for i, t := range tools {
+		if t.Name == "Bash" {
+			tools[i] = tool.AgentBash(t, c.cfg.Tasks, owner)
+		}
+	}
+	wait := tool.NewTaskWait(run.taskWaking)
+	wait.Description = "Yields while your background commands run; you are resumed when one ends or you receive a message."
+	list := tool.NewTaskList(c.cfg.Tasks, owner)
+	stop := tool.NewAgentTaskStop(c.cfg.Tasks, owner)
+	for _, t := range []tool.Tool{list, stop, wait} {
+		if !c.cfg.Rules.Removes(t.Name) && (spec.def.Tools == nil || slices.Contains(spec.def.Tools, t.Name)) {
+			tools = append(tools, t)
+		}
+	}
+	return tools
+}
+
 // openChild opens run's session under parent with tools: run.rec is its
 // classifier record when a classifier is configured, and run.sess the session.
 // A definition that pins plan mode gets an authority of its own.
@@ -258,7 +280,17 @@ func (c *Controller) openChild(ctx context.Context, spec agentSpec, tools []tool
 			c.queue.Lock()
 			told := run.dirsTold
 			c.queue.Unlock()
-			return c.dirsText(0, told, !run.noFiles), nil
+			dirs := c.dirsText(0, told, !run.noFiles)
+			if _, worker := run.role.(*subagentRole); worker {
+				listCallable := slices.ContainsFunc(tools, func(t tool.Tool) bool { return t.Name == "TaskList" && !t.Deferred })
+				if tasks := c.taskRecall(run.id, listCallable); tasks != "" {
+					if dirs != "" {
+						tasks += "\n" + dirs
+					}
+					return tasks, nil
+				}
+			}
+			return dirs, nil
 		},
 	})
 	if err != nil {
@@ -304,10 +336,12 @@ func (c *Controller) launch(ctx context.Context, agent, description, prompt stri
 	if model == "" {
 		model = c.Model()
 	}
-	r := &runner{c: c, name: spec.def.Name, d: c.newDisplay(spec.tools), model: model, noFiles: spec.noFiles}
+	r := &runner{c: c, name: spec.def.Name, model: model, noFiles: spec.noFiles}
 	role := &subagentRole{r: r, parent: parent}
 	r.role = role
-	if err := c.openChild(ctx, spec, spec.tools, parent, r); err != nil {
+	tools := c.workerTools(spec, r)
+	r.d = c.newDisplay(tools)
+	if err := c.openChild(ctx, spec, tools, parent, r); err != nil {
 		c.queue.Lock()
 		c.live--
 		c.queue.Unlock()

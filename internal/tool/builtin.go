@@ -33,7 +33,7 @@ func RootTools(o RootOptions) []Tool {
 	return []Tool{
 		NewRead(rootWS.WithOutputs(o.Outputs)), NewGlob(o.Workspace, o.Hidden), NewGrep(readWS, o.Hidden), NewLS(o.Workspace, o.Hidden),
 		NewWrite(rootWS), NewEdit(rootWS), NewBash(o.Shell, o.PlanShell, o.Tasks, o.AllowUnsandboxed, o.Wake),
-		NewTaskStop(o.Tasks),
+		NewTaskStop(o.Tasks), NewTaskList(o.Tasks, nil),
 		NewWebFetch(o.UserAgent, o.Answer),
 	}
 }
@@ -62,21 +62,18 @@ func AgentTools(tools []Tool, ws *Workspace, outputs *Outputs, shell, planShell 
 }
 
 // SubagentToolNames are the tool names a subagent definition may list: every
-// built-in the root can have, whether or not this run offers it, except the
-// tool of the shared task registry.
+// built-in in tools and those the app may add to a subagent.
 func SubagentToolNames(tools []Tool) []string {
-	var names []string
-	for _, t := range slices.Concat(tools, []Tool{NewWebSearch(nil), NewSkill(nil, "")}) {
-		if t.Name != "TaskStop" {
-			names = append(names, t.Name)
-		}
+	names := make([]string, 0, len(tools)+3)
+	for _, t := range tools {
+		names = append(names, t.Name)
 	}
-	return names
+	return append(names, "WebSearch", "Skill", "TaskWait")
 }
 
 // RuleSpecs is Specs of tools and of the tools rules know even when the
 // session lacks them: ToolSearch, Skill, WebSearch, AskUserQuestion,
-// ExitPlanMode, Agent, SendMessage, TaskWait, Workflow and StructuredOutput.
+// ExitPlanMode, Agent, SendMessage, TaskList, TaskWait, Workflow and StructuredOutput.
 func RuleSpecs(tools []Tool) map[string]policy.ToolSpec {
-	return Specs(slices.Concat(tools, []Tool{NewToolSearch(nil, nil, nil, nil), NewSkill(nil, ""), NewWebSearch(nil), NewAskUserQuestion(nil), NewExitPlanMode(nil, nil), NewAgent(nil, nil, false), NewSendMessage(nil), NewTaskWait(nil), NewWorkflow(nil, nil, 1, 1, false, false, false), NewStructuredOutput(nil, nil)}))
+	return Specs(slices.Concat(tools, []Tool{NewToolSearch(nil, nil, nil, nil), NewSkill(nil, ""), NewWebSearch(nil), NewAskUserQuestion(nil), NewExitPlanMode(nil, nil), NewAgent(nil, nil, false), NewSendMessage(nil), NewTaskList(nil, nil), NewTaskWait(nil), NewWorkflow(nil, nil, 1, 1, false, false, false), NewStructuredOutput(nil, nil)}))
 }

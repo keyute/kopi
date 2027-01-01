@@ -59,7 +59,7 @@ In print mode tools, rules, the sandbox, subagents, workflows and MCP servers ar
 - An undecided folder stays untrusted unless you pass `--trust`, and a missing credential fails the start.
 - Nothing in the prompt is a command: a `!` line, `/btw`, `ultracode` or `ultrathink` has no effect. Set the mode, effort, directories and rules with `mode`, `effort` or `--effort`, `--add-dir` and `--allowed-tools`.
 - It waits up to 10 seconds for [MCP servers](mcp.md#startup) before the prompt.
-- It ends when the turn has ended and no subagent or workflow it started still runs. A background command does not hold the run; one still running is stopped.
+- It ends when the turn has ended and no subagent or workflow it started still runs. A [background command](tools.md#background-tasks) does not hold the run on its own; one still running at exit is stopped.
 
 ## Commands
 

@@ -87,6 +87,67 @@ func TestBashRunInBackgroundStartsTask(t *testing.T) {
 	assert.Equal(t, TaskRunning, list[0].Status)
 }
 
+func TestAgentBashStartsOwnedBackgroundTaskUnderTheAdmittedMode(t *testing.T) {
+	execDir, planDir := t.TempDir(), t.TempDir()
+	tasks, events := newTasks(t)
+	var owner string
+	base := NewBash(NewShell(execDir, &sandbox.Sandbox{}), NewShell(planDir, &sandbox.Sandbox{}), nil, false, false)
+	worker := AgentBash(base, tasks, func() string { return owner })
+	assert.NotContains(t, base.Parameters["properties"], "run_in_background")
+	assert.Contains(t, worker.Parameters["properties"], "run_in_background")
+	assert.Nil(t, worker.Backgroundable)
+	assert.Nil(t, worker.Unsandboxed)
+	args := json.RawMessage(`{"command":"touch plan","run_in_background":true}`)
+	refused := errors.New("refused")
+	_, err := worker.Run(t.Context(), args, func(policy.Target) (policy.Mode, error) { return policy.Plan, refused })
+	require.ErrorIs(t, err, refused)
+	_, err = worker.Run(t.Context(), args, allowTarget)
+	require.ErrorIs(t, err, ErrUnknownTask)
+	require.Empty(t, tasks.List())
+	owner = startAgent(tasks, "review").ID()
+
+	out, err := worker.Stream(t.Context(), args, func(policy.Target) (policy.Mode, error) { return policy.Plan, nil }, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Background task t2 started. You are told when it ends.", out.Text)
+	running, ended := nextEvent(t, events), nextEvent(t, events)
+	assert.Equal(t, TaskRunning, running.Status)
+	assert.Equal(t, owner, running.Owner)
+	assert.Equal(t, TaskCompleted, ended.Status)
+	assert.Equal(t, owner, ended.Owner)
+	assert.False(t, ended.StoppedByOwner)
+	assert.Equal(t, owner, tasks.List()[1].Owner)
+	assert.Equal(t, []string{"plan"}, listDir(t, planDir))
+	assert.Empty(t, listDir(t, execDir))
+}
+
+func TestAgentBashForegroundDoesNotDetachOrMoveAtTimeout(t *testing.T) {
+	dir := t.TempDir()
+	tasks, _ := newTasks(t)
+	sh := NewShell(dir, nil)
+	worker := AgentBash(NewBash(sh, sh, nil, false, false), tasks, func() string {
+		t.Error("foreground command resolved an owner")
+		return ""
+	})
+	command, started, _ := holdFIFO(t, dir)
+	args, err := json.Marshal(map[string]any{"command": command})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := runBashAsync(ctx, worker, string(args))
+	waitFor(t, started, "the command to start")
+	assert.False(t, tasks.Detach())
+	cancel()
+	require.ErrorIs(t, waitBash(t, result).err, context.Canceled)
+
+	gate := mkfifo(t, dir, "timeout")
+	args, err = json.Marshal(map[string]any{"command": "read line <'" + gate + "'", "timeout": 1, "run_in_background": false})
+	require.NoError(t, err)
+	_, err = worker.Run(t.Context(), args, allowTarget)
+	require.ErrorIs(t, err, ErrCommandTimeout)
+	assert.Empty(t, tasks.List())
+}
+
 func TestBashRunInBackgroundUsesTheShellOfTheAdmittedMode(t *testing.T) {
 	execDir, planDir := t.TempDir(), t.TempDir()
 	tasks := NewTasks()

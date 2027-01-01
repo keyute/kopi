@@ -13,7 +13,7 @@ const taskWaiting = "Waiting."
 // NewTaskWait returns the tool that ends the turn while background tasks run.
 // waking reports whether the end of a running task would resume the model; with
 // none that would, the call does not end the turn.
-func NewTaskWait(waking func() bool) Tool {
+func NewTaskWait(waking func(context.Context) bool) Tool {
 	pause := Verb{"Pause", "Paused"}
 	return Tool{
 		Name:        "TaskWait",
@@ -25,11 +25,11 @@ func NewTaskWait(waking func() bool) Tool {
 			"additionalProperties": false,
 		},
 		Capability: policy.Read,
-		Run: func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
+		Run: func(ctx context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (Result, error) {
 			if _, err := admit(policy.Target{}); err != nil {
 				return Result{}, err
 			}
-			if !waking() {
+			if !waking(ctx) {
 				return Result{Text: "No running task would resume you."}, nil
 			}
 			return Result{Text: taskWaiting, EndTurn: true}, nil

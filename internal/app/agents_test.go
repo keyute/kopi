@@ -51,8 +51,11 @@ func agentDef(name string) subagent.Definition {
 func newAgentHarness(t *testing.T, sb pigruntimetest.Sandbox, cfg Config, defs ...subagent.Definition) *agentHarness {
 	t.Helper()
 	cfg.Agents = defs
-	tasks := tool.NewTasks()
-	cfg.Tasks = tasks
+	tasks, _ := cfg.Tasks.(*tool.Tasks)
+	if tasks == nil {
+		tasks = tool.NewTasks()
+		cfg.Tasks = tasks
+	}
 	h := newHarness(t, sb, cfg)
 	child := ai.NewFauxProvider(ai.FauxConfig{ProviderID: childProvider, Models: []ai.FauxModelDefinition{{ID: "faux-1", Reasoning: true}}})
 	require.NoError(t, h.c.rt.RegisterProvider(child.Provider()))
@@ -300,7 +303,7 @@ func TestLaunchReturnsAtOnceWhileChildRunsWithItsDefinition(t *testing.T) {
 	assert.Equal(t, "t1", id)
 	req := receiveChild(t, requests)
 	assert.Equal(t, ai.ThinkingLevelHigh, req.thinking)
-	assert.Equal(t, []string{"Read"}, req.tools)
+	assert.Equal(t, []string{"Read", "TaskList", "TaskStop", "TaskWait"}, req.tools)
 	assert.Equal(t, joinPrompt(a.c.offer.Load().agents[0].prompt), req.system)
 	assert.Contains(t, req.system, "You are the subagent explorer")
 	assert.Contains(t, req.system, "AGENT_BODY")
@@ -347,8 +350,8 @@ func TestSubagentWebSearchIsCallableOnlyForASearchingSmallModel(t *testing.T) {
 		name, small string
 		want        []string
 	}{
-		{"searching", "kopi-search/search-1", []string{"WebSearch"}},
-		{"not searching", "", nil},
+		{"searching", "kopi-search/search-1", []string{"TaskList", "TaskStop", "TaskWait", "WebSearch"}},
+		{"not searching", "", []string{"TaskList", "TaskStop", "TaskWait"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newAgentHarness(t, searchSandbox(t), Config{SmallModel: tc.small}, agentDef("explorer"))
@@ -375,7 +378,7 @@ func TestSubagentLaunchedAfterModelCommandFollowsTheNewModelsSearch(t *testing.T
 	receiveEvent(t, changed)
 	a.launch(t, "explorer", "find it", "go")
 
-	assert.Empty(t, receiveChild(t, requests).tools)
+	assert.Equal(t, []string{"TaskList", "TaskStop", "TaskWait"}, receiveChild(t, requests).tools)
 }
 
 func TestSubagentLaunchedAfterModelCommandOffersTheNewModelsSearch(t *testing.T) {
@@ -390,7 +393,7 @@ func TestSubagentLaunchedAfterModelCommandOffersTheNewModelsSearch(t *testing.T)
 	receiveEvent(t, changed)
 	a.launch(t, "explorer", "find it", "go")
 
-	assert.Equal(t, []string{"WebSearch"}, receiveChild(t, requests).tools)
+	assert.Equal(t, []string{"TaskList", "TaskStop", "TaskWait", "WebSearch"}, receiveChild(t, requests).tools)
 }
 
 func TestStatusTotalCostKeepsAnEndedSubagent(t *testing.T) {
@@ -2100,18 +2103,44 @@ func TestSubagentWithoutInstructionsIsToldTheAddedDirectoryButNotItsFiles(t *tes
 	assert.NotContains(t, req.raw, "use tabs")
 }
 
-func TestCompactionRecallsASubagentsAddedDirectories(t *testing.T) {
+type recallTasks struct {
+	Tasks
+	infos []tool.TaskInfo
+}
+
+func (r recallTasks) List() []tool.TaskInfo { return slices.Concat(r.Tasks.List(), r.infos) }
+
+func TestCompactionRecallsASubagentsAddedDirectoriesAndTasks(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		instructions bool
 		add          bool
-	}{{"with their files", true, true}, {"without instruction files", false, true}, {"no added directory", true, false}} {
+		ownJob       bool
+		noList       bool
+	}{
+		{name: "with their files", instructions: true, add: true},
+		{name: "without instruction files", add: true},
+		{name: "no added directory or owned task", instructions: true},
+		{name: "with owned work and TaskList", instructions: true, add: true, ownJob: true},
+		{name: "with owned work but no TaskList", instructions: true, add: true, ownJob: true, noList: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sb := pigruntimetest.NewSandbox(t)
 			cfg, _, _ := dirConfig(t, sb, Config{})
 			def := agentDef("explorer")
 			def.Instructions = tc.instructions
+			if tc.noList {
+				def.Tools = []string{"TaskWait"}
+			}
 			a := newAgentHarness(t, sb, cfg, def)
+			infos := []tool.TaskInfo{
+				{ID: "t8", Owner: "t1", Command: "finished job", Status: tool.TaskCompleted},
+				{ID: "t9", Owner: "t2", Command: "unrelated job", Status: tool.TaskRunning},
+			}
+			if tc.ownJob {
+				infos = append(infos, tool.TaskInfo{ID: "t10", Owner: "t1", Command: "my work", Status: tool.TaskRunning, OutputFile: "/out/t10.txt"})
+			}
+			a.c.cfg.Tasks = recallTasks{Tasks: a.c.cfg.Tasks, infos: infos}
 			dir := otherDir(t)
 			decide(t, a.c, dir, trust.Trusted)
 			if tc.add {
@@ -2136,6 +2165,17 @@ func TestCompactionRecallsASubagentsAddedDirectories(t *testing.T) {
 
 			req := receiveChild(t, requests)
 			assert.Contains(t, req.raw, "the summary")
+			assert.NotContains(t, req.raw, "unrelated job")
+			assert.NotContains(t, req.raw, "finished job")
+			const taskMarker = "Background tasks were running at compaction."
+			if tc.ownJob && tc.noList {
+				assert.NotContains(t, req.tools, "TaskList")
+				assert.NotContains(t, req.raw, taskMarker)
+				assert.Contains(t, req.raw, inJSON(t, "t10 Command: my work [owner: t1] [output: /out/t10.txt]"))
+			} else {
+				assert.NotContains(t, req.raw, "my work")
+				assert.Equal(t, tc.ownJob, strings.Contains(req.raw, taskMarker))
+			}
 			if !tc.add {
 				assert.NotContains(t, req.raw, "The workspace")
 				return
@@ -2337,6 +2377,7 @@ func TestTaskWaitContinuesTheTurnUnlessARunningTaskWakesTheModel(t *testing.T) {
 		{"a command that does not wake", false, []tool.TaskInfo{command}, false},
 		{"a task that ended", true, []tool.TaskInfo{ended}, false},
 		{"a command that wakes", true, []tool.TaskInfo{command}, true},
+		{"a worker command does not wake the driver", true, []tool.TaskInfo{{ID: "t2", Owner: "t1", Status: tool.TaskRunning}}, false},
 		{"an agent without wake", false, []tool.TaskInfo{agent}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2371,4 +2412,26 @@ func TestTaskWaitIsNotOfferedAfterABareDeny(t *testing.T) {
 	req := receive(t, requests)
 	assert.NotContains(t, req.ToolNames, "TaskWait")
 	assert.Equal(t, []string{"Agent t1 started. Its end is reported to you."}, req.ToolResults)
+}
+
+func TestWorkerTaskToolsFollowDefinitionAndDenyRules(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	rules, err := policy.NewRules(sb.Workspace, sb.Home, tool.RuleSpecs([]tool.Tool{tool.NewTaskStop(nil)}), policy.Source{Name: "test", Deny: []string{"TaskStop"}})
+	require.NoError(t, err)
+	worker := agentDef("worker")
+	worker.Tools = []string{"TaskList", "TaskStop"}
+	worker.Plan = true
+	a := newAgentHarness(t, sb, Config{Rules: rules, Mode: policy.Execute}, worker)
+	requests := make(chan pigruntimetest.Request, 1)
+	a.child.SetResponses([]ai.FauxResponseStep{
+		pigruntimetest.ToolCalls(call("TaskList", "list")), pigruntimetest.Capture(t, requests, "final"),
+	})
+	a.rootAcks(1)
+	a.launch(t, "worker", "inspect", "go")
+
+	req := receive(t, requests)
+	assert.Equal(t, []string{"TaskList"}, req.ToolNames)
+	assert.Equal(t, []string{"No running tasks."}, req.ToolResults)
+	require.Len(t, a.c.offer.Load().workflowSpecs, 2)
+	assert.Empty(t, a.c.offer.Load().workflowSpecs[1].tools, "task tools do not reach workflows")
 }

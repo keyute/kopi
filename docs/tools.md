@@ -6,8 +6,9 @@
 | `Bash` | [Runs a command](#bash), in the [sandbox](sandbox.md) by default |
 | `Agent`, `SendMessage` | [Start and message a subagent](subagents.md); present only when you define one |
 | `Workflow` | [Runs a script of agents](workflows.md) |
+| `TaskList` | Lists running [background tasks](#background-tasks) |
 | `TaskStop` | Stops a [background task](#background-tasks) |
-| `TaskWait` | Ends the turn while [background tasks](#background-tasks) run |
+| `TaskWait` | Yields while [background tasks](#background-tasks) run |
 | `AskUserQuestion`, `ExitPlanMode` | [Ask you a question or for plan approval](#askuserquestion) (fullscreen only) |
 | `WebFetch`, `WebSearch` | [Read a page or search the web](#webfetch) through `smallModel` |
 | `Skill` | Loads a [skill](skills.md); present when one is loaded |
@@ -39,8 +40,8 @@ The workspace is the start directory plus directories added with [`/add-dir`](us
 ## Bash
 
 - Runs `bash -c` (`/bin/sh` without `bash` on `PATH`) in the start directory with Kopi's environment. Every call is a fresh shell with no input; `cd` and variables do not persist.
-- `timeout` defaults to 120000 ms, at most 600000 ms. A command still running at its `timeout` moves to the background; a [subagent's](subagents.md) is stopped.
-- A command started with `run_in_background` or moved with the [`background`](configuration.md#keys) key runs on as a [background task](#background-tasks).
+- `timeout` defaults to 120000 ms, at most 600000 ms. A foreground command still running at its `timeout` moves to the background for the main agent but is stopped for a subagent or workflow agent.
+- A command started with `run_in_background: true` or moved with the [`background`](configuration.md#keys) key runs as a [background task](#background-tasks). A [subagent](subagents.md) can start one only with `run_in_background: true`.
 - Returns stdout and stderr combined; long output is [saved to a file](#saved-output). A non-zero exit is an error reporting the code.
 - Runs in the [sandbox](sandbox.md) unless the call sets `unsandboxed`, which is offered only when sandboxed and `sandbox.allowUnsandboxed` is true. Such a call follows the rules for [`Bash` outside the sandbox](sandbox.md#outside-the-sandbox).
 
@@ -50,14 +51,21 @@ Long output of commands and MCP tools is cut to its first and last 15,000 bytes.
 
 ## Background tasks
 
-Tasks are background commands, [subagents](subagents.md) and [workflows](workflows.md), numbered `t1`, `t2`, … per run. A command is one started in or moved to the background, yours included. Tasks have no time limit, and a command keeps the sandbox profile of the mode it started in.
+Tasks are background commands (yours included), [subagents](subagents.md) and [workflows](workflows.md), numbered `t1`, `t2`, … per run. They have no time limit, and a command keeps the sandbox profile of the mode it started in.
 
-- `/tasks` lists running tasks, then the finished ones. Enter opens one, Esc goes back.
-- When a task completes or fails, the model is told: a command's status and last 20 non-empty output lines, a subagent's final message, a workflow's value with [the errors it turned into `null`](workflows.md#the-script), or its error. It has no tool that reads a running task; a command's output is in its [saved output](#saved-output) file.
-- `TaskStop` kills a command task's process group (on Windows, only the shell), whatever mode it started in, and stops a subagent or workflow.
-- `TaskWait` ends the main agent's turn while a subagent, a workflow or, in the fullscreen interface, a command runs; the task's end or your next message starts the next turn. A bare `deny` rule for `TaskWait` removes it.
-- Tasks are stopped on exit, on `/new` or `/resume`, and at the end of `kopi -p`. They live in memory and do not survive a restart.
-- Outside the Linux sandbox, a process a command leaves running (`cmd &`) can outlive the call and its task, and a running command keeps running if Kopi is killed. In the Linux sandbox everything a command started ends with it or with Kopi.
+- `/tasks` shows running tasks first, then finished ones. Esc closes the list.
+  - To stop a running command, open it with Enter and choose `Stop`. Esc returns to the list.
+  - To stop a running subagent or an entire workflow, select it in the list and press [`stop-agent`](configuration.md#keys) (`x` by default) instead of Enter.
+  - Enter on a subagent opens its [view](subagents.md#views). Open `main` to return to the main transcript; Esc interrupts the subagent's turn instead.
+  - Enter on a workflow opens its [progress dialog](workflows.md#progress-dialog). There, Enter views the selected workflow agent, and `stop-agent` stops only that agent. Esc returns from the agent's view to the progress dialog.
+- `TaskList()` takes no arguments. It lists running tasks with their id, name, owner and [output path](#saved-output) when available. The main agent can list and stop any task; a subagent can list and stop only its own background commands.
+- `TaskStop` stops a subagent or workflow, or kills a background command's process group (on Windows, only the shell), whatever mode it started in.
+
+A background command runs until it exits, is explicitly stopped or the session ends, even if its subagent finishes, is stopped or is continued with `SendMessage`. Tasks stop on exit, on `/new` or `/resume`, and at the end of `kopi -p`. They do not survive a restart. Outside the Linux sandbox, a process a command leaves running (`cmd &`) can outlive its task, and a running command can outlive Kopi if Kopi is killed. In the Linux sandbox everything a command starts ends with it or with Kopi.
+
+Only the owning agent gets a command's completion notice: its status and last 20 non-empty output lines. A subagent's command never wakes the main agent. If the subagent has finished, its notice is held until it continues. The main agent still gets a subagent's final message or a workflow's returned value with [the errors it turned into `null`](workflows.md#the-script), or its error.
+
+`TaskWait` ends the main agent's turn while a subagent, a workflow or, in the fullscreen interface, a command that does not belong to a subagent runs. The task's end or your next message starts the next turn. A subagent yields until one of its own background commands ends or it gets new input. It stays running while it waits, including in [print mode](usage.md#print-mode); stopping the subagent interrupts the wait.
 
 ## AskUserQuestion
 

@@ -20,8 +20,8 @@ The script itself has no files, network, timers or imports. It is limited to 128
 
 A workflow agent is not a [subagent](subagents.md): it runs the one prompt and returns the reply. It has no task or row, cannot be messaged and is not among the 20 subagents.
 
-- Without `agentType` it has every tool a subagent can have, the instruction files and the default effort. With one it has that [definition](subagents.md#format)'s effort, tools, `instructions`, `mode` and prompt; an unknown name makes `agent()` reject. No definitions are needed.
-- It never gets `Workflow`, nor a tool [a subagent never gets](subagents.md#what-a-subagent-gets). Its `Read` and `Grep` reach the session's [saved output](tools.md#saved-output).
+- Without `agentType` it has the instruction files, the default effort and all tools available to workflow agents. With one it uses that [definition](subagents.md#format)'s effort, tool list, `instructions`, `mode` and prompt; an unknown name makes `agent()` reject. No definitions are needed.
+- It never gets `TaskList`, `TaskStop` or `TaskWait`, nor a tool [a subagent never gets](subagents.md#what-a-subagent-gets). Its `Bash` runs only in the foreground. Its `Read` and `Grep` reach the session's [saved output](tools.md#saved-output).
 - Its model is the definition's `model`, else [`workflows.model`](#configuration), else the session's model.
 - Its calls follow the main agent's [permission rules](permissions.md#rules), workspace confinement, [sandbox](sandbox.md) and mode, as a subagent's do. Nothing isolates concurrent agents writing in the same working directory.
 - An approval dialog names the agent: `workflow #2 auth t3 › Bash npm test` (agent number, label, task id); requests queue. `No` without a reason stops that agent only: its `agent()` rejects, as when you [stop it](#progress-dialog). `Yes, allow all edits this session` covers workflow agents too.

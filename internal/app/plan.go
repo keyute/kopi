@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/keyute/kopi/internal/event"
@@ -121,20 +122,11 @@ func (c *Controller) recall() (text string, read func()) {
 			text += " Its plan file is " + path + "."
 		}
 	}
-	// No session is called for the roster: PiG may hold its lock here.
-	var running []string
-	for _, info := range c.cfg.Tasks.List() {
-		if info.Status != tool.TaskRunning {
-			continue
-		}
-		task := info.ID + " " + tool.TaskName(info)
-		if info.OutputFile != "" {
-			task += " [output: " + info.OutputFile + "]"
-		}
-		running = append(running, task)
-	}
-	if len(running) > 0 {
-		text += "\nRunning when the context was compacted:\n" + strings.Join(running, "\n")
+	// TaskList is a fixed built-in; no session call is needed to check it
+	// while PiG may hold its lock here.
+	listCallable := slices.ContainsFunc(c.builtin, func(t tool.Tool) bool { return t.Name == "TaskList" && !t.Deferred })
+	if tasks := c.taskRecall(Main, listCallable); tasks != "" {
+		text += "\n" + tasks
 	}
 	if dirs := c.dirsText(0, told, true); dirs != "" {
 		text += "\n" + dirs

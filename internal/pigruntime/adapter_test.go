@@ -1088,6 +1088,7 @@ func TestEndTurnResultEndsTheSendAfterTheBatch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, event.Outcome{Status: event.Completed}, res.Outcome)
 	assert.True(t, res.Sent)
+	assert.True(t, res.EndedByTool)
 	assert.Equal(t, 1, faux.CallCount())
 }
 
@@ -1103,8 +1104,31 @@ func TestEndTurnResultAmongOthersContinuesTheTurn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, event.Completed, res.Outcome.Status)
 	assert.Equal(t, "done", res.Reply)
+	assert.False(t, res.EndedByTool)
 	assert.Equal(t, 2, faux.CallCount())
 	assert.ElementsMatch(t, []string{"waiting", toolOutput}, toolResultTexts(<-requests))
+}
+
+func TestEndTurnResultDoesNotYieldAfterAFailedCall(t *testing.T) {
+	sb := newSandbox(t)
+	r, faux := newTestRuntime(t, sb)
+	requests := make(chan []ai.Message, 1)
+	faux.SetResponses([]ai.FauxResponseStep{callTools("Wait", "Fail"), captureRequest(requests, "done")})
+	fail := endTurnTool("Fail")
+	fail.Run = func(_ context.Context, _ json.RawMessage, admit func(policy.Target) (policy.Mode, error)) (tool.Result, error) {
+		if _, err := admit(policy.Target{}); err != nil {
+			return tool.Result{}, err
+		}
+		return tool.Result{EndTurn: true}, errors.New("failed")
+	}
+	sess := openTestSession(t, r, endTurnTool("Wait"), fail)
+
+	res, err := sess.Send(t.Context(), Prompt{Text: "go"}, nil, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "done", res.Reply)
+	assert.False(t, res.EndedByTool)
+	assert.ElementsMatch(t, []string{"waiting", "failed"}, toolResultTexts(<-requests))
 }
 
 func TestEndTurnResultStillTakesWhatIsHandedOverAtTheBatchEnd(t *testing.T) {
@@ -1120,6 +1144,7 @@ func TestEndTurnResultStillTakesWhatIsHandedOverAtTheBatchEnd(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "done", res.Reply)
+	assert.False(t, res.EndedByTool)
 	assert.Empty(t, res.UndeliveredNotices)
 	assert.Equal(t, []string{"go", n.Text}, userTexts(<-requests))
 }
