@@ -218,6 +218,7 @@ func (m *model) quitOnDone() tea.Msg {
 
 func (m *model) statusInput() statusInput {
 	in := statusInput{Status: m.status, notice: m.flashText, home: m.home, commands: m.commandOut, added: m.added, removed: m.removed}
+	in.ownShells = m.status.ShellsByOwner[m.shown]
 	a, ok := m.agent(m.shown)
 	if ok {
 		in.Model, in.ContextTokens, in.ContextWindow, in.CompactAt = a.Model, a.ContextTokens, a.ContextWindow, a.CompactAt

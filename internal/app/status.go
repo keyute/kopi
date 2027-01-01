@@ -28,8 +28,11 @@ type Status struct {
 	// Sandboxed that it runs them under the OS sandbox.
 	Shell, Sandboxed bool
 	// Shells, Agents and Workflows count the running background shell commands,
-	// subagents and workflows.
+	// subagents and workflows across the session.
 	Shells, Agents, Workflows int
+	// ShellsByOwner is a snapshot of running background shells by owner ID,
+	// including Main for the main session's and the user's commands.
+	ShellsByOwner map[string]int
 	// TotalCost is the current session's whole estimated spend in dollars: the
 	// main session, its subagents and workflow agents, and the classifier,
 	// WebFetch, WebSearch, title and /btw requests.

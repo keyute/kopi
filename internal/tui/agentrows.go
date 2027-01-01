@@ -28,6 +28,7 @@ const (
 // entry is one row of the agent rows: what it opens and what its segments show.
 type entry struct {
 	app.AgentStatus
+	shells int
 	// busy is whether a turn runs in the subagent, as its view saw it.
 	busy bool
 	// since is when the subagent's running turn started, zero when none runs.
@@ -65,6 +66,7 @@ var subagentSegments = map[string]subagentSegment{
 	"agent": func(e entry, _ theme) (string, bool) {
 		return agentTitle(e.Agent, e.Description), true
 	},
+	"shells": func(e entry, _ theme) (string, bool) { return countText(e.shells, "shell"), e.shells > 0 },
 	"tokens": func(e entry, _ theme) (string, bool) { return tokensText(e.ContextTokens), e.ContextTokens > 0 },
 	"model":  func(e entry, _ theme) (string, bool) { return modelID(e.Model), e.Model != "" },
 	"elapsed": func(e entry, _ theme) (string, bool) {
@@ -151,7 +153,7 @@ func (m *model) entries() []entry {
 			es = append(es, entry{AgentStatus: a})
 			continue
 		}
-		e := entry{AgentStatus: a}
+		e := entry{AgentStatus: a, shells: m.status.ShellsByOwner[a.ID]}
 		held := false
 		if v := m.views[a.ID]; v != nil {
 			if e.busy = v.busy; e.busy {

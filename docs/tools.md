@@ -53,8 +53,8 @@ Long output of commands and MCP tools is cut to its first and last 15,000 bytes.
 
 Tasks are background commands (yours included), [subagents](subagents.md) and [workflows](workflows.md), numbered `t1`, `t2`, … per run. They have no time limit, and a command keeps the sandbox profile of the mode it started in.
 
-- `/tasks` shows running tasks first, then finished ones. Esc closes the list.
-  - To stop a running command, open it with Enter and choose `Stop`. Esc returns to the list.
+- `/tasks` shows the session's background tasks, even from a subagent's view. A subagent's running commands appear beneath it. An ended subagent stays above its commands until the last one ends, then moves under **Finished**. Finished tasks are listed most recently ended first. Esc closes the list.
+  - Enter opens a command's output, with its task ID and owner in the header. To stop a running command, choose `Stop`. Esc returns to the list.
   - To stop a running subagent or an entire workflow, select it in the list and press [`stop-agent`](configuration.md#keys) (`x` by default) instead of Enter.
   - Enter on a subagent opens its [view](subagents.md#views). Open `main` to return to the main transcript; Esc interrupts the subagent's turn instead.
   - Enter on a workflow opens its [progress dialog](workflows.md#progress-dialog). There, Enter views the selected workflow agent, and `stop-agent` stops only that agent. Esc returns from the agent's view to the progress dialog.

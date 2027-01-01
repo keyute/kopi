@@ -25,14 +25,15 @@ const contextWarnPercent = 90
 const limitWarnPercent = 90
 
 // statusInput is what a segment draws from: the session status with the open
-// view's effort, tool calls and cost (Effort is empty when the model does not
-// reason; Cost is in dollars), the current transient hint (empty when none shows), the home directory shown
-// as "~" and the last cleaned output of each command segment.
+// view's effort, tool calls, cost in dollars and own background shell count,
+// the transient hint, the home directory shown as "~" and the last cleaned
+// output of each command segment.
 type statusInput struct {
 	app.Status
 	Effort    string
 	ToolCalls int
 	Cost      float64
+	ownShells int
 	// added and removed are the lines changed against HEAD.
 	added, removed int
 	notice         string
@@ -104,6 +105,9 @@ var segments = withLimitSegments(map[string]segment{
 	},
 	"shells": func(s statusInput, th theme) (string, bool) {
 		return fg(th.dim).Render(countText(s.Shells, "shell")), s.Shells > 0
+	},
+	"own_shells": func(s statusInput, th theme) (string, bool) {
+		return fg(th.dim).Render(countText(s.ownShells, "shell")), s.ownShells > 0
 	},
 	"ultracode": func(s statusInput, th theme) (string, bool) {
 		return fg(th.accent).Render("ultracode"), s.Ultracode

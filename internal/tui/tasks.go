@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/tool"
@@ -16,13 +17,14 @@ import (
 // taskDialog is the /tasks dialog, drawn in the composer's slot: the
 // background tasks, or one task's output while open names it.
 type taskDialog struct {
-	d     *dialog
-	km    *keyMap
-	frame func() string
-	// list is in the order of its rows.
-	list []tool.TaskInfo
-	open string
-	info tool.TaskInfo
+	d         *dialog
+	km        *keyMap
+	frame     func() string
+	list      []taskListRow
+	finished  int // first row in the Finished section
+	open      string
+	info      tool.TaskInfo
+	ownerName string
 	// width and th are what the title and options were drawn for.
 	width int
 	th    theme
@@ -40,27 +42,59 @@ func (m *model) showTasks() tea.Cmd {
 	if len(list) == 0 {
 		return m.flash("no background tasks")
 	}
-	t := &taskDialog{d: &dialog{}, km: &m.keys, frame: m.spinnerFrame, list: listed(list), width: m.width, th: m.th}
+	t := &taskDialog{d: &dialog{}, km: &m.keys, frame: m.spinnerFrame, width: m.width, th: m.th}
+	t.list, t.finished = listed(list)
 	t.setOptions()
 	m.open(promptTasks, t)
 	return nil
 }
 
-// listed is tasks in the order of the list: the running ones as they started,
-// then the others, the last to end first.
-func listed(tasks []tool.TaskInfo) []tool.TaskInfo {
-	return slices.SortedStableFunc(slices.Values(tasks), func(a, b tool.TaskInfo) int {
-		ra, rb := a.Status == tool.TaskRunning, b.Status == tool.TaskRunning
-		switch {
-		case ra && rb:
-			return 0
-		case ra:
-			return -1
-		case rb:
-			return 1
+type taskListRow struct {
+	tool.TaskInfo
+	branch string
+}
+
+// listed keeps active work in registry order, with running commands under
+// their agent. An ended agent stays with its commands until the last ends.
+func listed(tasks []tool.TaskInfo) ([]taskListRow, int) {
+	children := make(map[string][]tool.TaskInfo)
+	for _, info := range tasks {
+		if info.Agent != "" {
+			children[info.ID] = nil
 		}
-		return b.Ended.Compare(a.Ended)
-	})
+	}
+	for _, info := range tasks {
+		if siblings, ok := children[info.Owner]; ok && info.Agent == "" && info.Status == tool.TaskRunning {
+			children[info.Owner] = append(siblings, info)
+		}
+	}
+
+	list := make([]taskListRow, 0, len(tasks))
+	for _, info := range tasks {
+		if _, owned := children[info.Owner]; owned && info.Agent == "" && info.Status == tool.TaskRunning {
+			continue
+		}
+		siblings := children[info.ID]
+		if info.Status != tool.TaskRunning && len(siblings) == 0 {
+			continue
+		}
+		list = append(list, taskListRow{TaskInfo: info})
+		for i, child := range siblings {
+			branch := "├"
+			if i == len(siblings)-1 {
+				branch = "└"
+			}
+			list = append(list, taskListRow{TaskInfo: child, branch: branch})
+		}
+	}
+	finished := len(list)
+	for _, info := range tasks {
+		if info.Status != tool.TaskRunning && len(children[info.ID]) == 0 {
+			list = append(list, taskListRow{TaskInfo: info})
+		}
+	}
+	slices.SortStableFunc(list[finished:], func(a, b taskListRow) int { return b.Ended.Compare(a.Ended) })
+	return list, finished
 }
 
 // key goes to the dialog: dismiss leaves the task for the list and the list
@@ -122,7 +156,7 @@ func (t *taskDialog) running() bool {
 	if t.open != "" {
 		return t.stoppable()
 	}
-	return slices.ContainsFunc(t.list, func(i tool.TaskInfo) bool { return i.Status == tool.TaskRunning })
+	return t.finished > 0
 }
 
 // seen ends the dialog with a session switch. A change of tasks has it read what
@@ -163,6 +197,10 @@ func (t *taskDialog) openTask(m *model, id string) bool {
 	}
 	if id != t.open {
 		t.d.sel, t.d.scroll = 0, scroller{}
+		t.ownerName = ""
+		if i := slices.IndexFunc(t.list, func(row taskListRow) bool { return row.ID == info.Owner }); i >= 0 {
+			t.ownerName = oneLine(t.list[i].Agent)
+		}
 	}
 	if id == t.open && t.stoppable() && info.Status == tool.TaskRunning && !t.d.scroll.atEnd() {
 		info.Output = t.info.Output
@@ -176,12 +214,12 @@ func (t *taskDialog) openTask(m *model, id string) bool {
 // taskList shows the list with task id selected. It reports whether the dialog
 // stays open: with no tasks it does not.
 func (t *taskDialog) taskList(m *model, id string) bool {
-	list := listed(m.c.Tasks())
+	list, finished := listed(m.c.Tasks())
 	if len(list) == 0 {
 		return false
 	}
-	sel := slices.IndexFunc(list, func(i tool.TaskInfo) bool { return i.ID == id })
-	t.list, t.open, t.d.sel = list, "", max(0, sel)
+	sel := slices.IndexFunc(list, func(row taskListRow) bool { return row.ID == id })
+	t.list, t.finished, t.open, t.d.sel = list, finished, "", max(0, sel)
 	t.d.scroll = scroller{}
 	t.setOptions()
 	return true
@@ -195,14 +233,13 @@ func (m *model) showError(err error) {
 func (t *taskDialog) stoppable() bool { return t.info.Status == tool.TaskRunning }
 
 // setOptions draws the title and options for the dialog's width and theme as of
-// now: the list's rows, running tasks first and the others under a heading, or
-// an open task's choices.
+// now: the task list or an open task's choices.
 func (t *taskDialog) setOptions() {
 	d := t.d
 	d.options = d.options[:0]
 	now := time.Now()
 	if t.open != "" {
-		d.title = cut(taskLine(t.info, now), dialogContentWidth(t.width))
+		d.title = taskLine(t.info, t.ownerName, now, dialogContentWidth(t.width))
 		if t.stoppable() {
 			d.options = append(d.options, option{label: "Stop"})
 		}
@@ -210,13 +247,12 @@ func (t *taskDialog) setOptions() {
 	} else {
 		d.title = "Background tasks"
 		frame := t.frame()
-		for i, info := range t.list {
+		for i, row := range t.list {
 			var rows []line
-			running := info.Status == tool.TaskRunning
-			if !running && (i == 0 || t.list[i-1].Status == tool.TaskRunning) {
+			if i == t.finished {
 				rows = append(rows, inset(dialogGutter+fg(t.th.muted).Render("Finished"), dialogInset))
 			}
-			d.options = append(d.options, option{drawn: append(rows, taskRow(info, now, frame, dialogRowWidth(t.width), t.th))})
+			d.options = append(d.options, option{drawn: append(rows, taskRow(row, i < t.finished, now, frame, dialogRowWidth(t.width), t.th))})
 		}
 	}
 	d.sel = min(d.sel, len(d.options)-1)
@@ -285,17 +321,44 @@ func taskTime(info tool.TaskInfo, now time.Time) string {
 	return formatDuration(end.Sub(info.Started))
 }
 
-// taskLine is an open task's title: "running · 1m 2s · <what it is>".
-func taskLine(info tool.TaskInfo, now time.Time) string {
-	return string(info.Status) + " · " + taskTime(info, now) + " · " + taskWhat(info)
+// taskLine puts a command's ID and owner before its state, time and label.
+func taskLine(info tool.TaskInfo, ownerName string, now time.Time, width int) string {
+	title := string(info.Status) + " · " + taskTime(info, now) + " · " + taskWhat(info)
+	if info.Agent == "" {
+		prefix := oneLine(info.ID) + " · "
+		owner := "main"
+		if info.Owner != "" {
+			owner = oneLine(info.Owner)
+			if ownerName != "" {
+				named := ownerName + " " + owner
+				// Leave a cell for the ellipsis if the rest of the title is cut.
+				if ansi.StringWidth(prefix+named) < width {
+					owner = named
+				}
+			}
+		}
+		title = prefix + owner + " · " + title
+	}
+	return cut(title, width)
 }
 
-// taskRow is a task's row in the list: its bullet in the colour of its status,
-// what it is, and flush right how it ended, unless it completed, and its time.
-func taskRow(info tool.TaskInfo, now time.Time, frame string, width int, th theme) line {
+func taskRow(row taskListRow, active bool, now time.Time, frame string, width int, th theme) line {
+	info := row.TaskInfo
+	lead := dialogGutter
+	if row.branch != "" {
+		lead += "  " + fg(th.muted).Render(row.branch) + " "
+	}
+	var bullet string
+	retained := active && info.Status != tool.TaskRunning
+	if retained {
+		bullet = fg(th.muted).Render("•")
+		th.text = th.muted
+	} else {
+		bullet = stateBullet(info.Status, frame, th)
+	}
 	meta := taskTime(info, now)
-	if info.Status == tool.TaskFailed || info.Status == tool.TaskStopped {
+	if retained || info.Status == tool.TaskFailed || info.Status == tool.TaskStopped {
 		meta = string(info.Status) + " · " + meta
 	}
-	return stateRow(dialogGutter+stateBullet(info.Status, frame, th)+" ", taskWhat(info), meta, width, th)
+	return stateRow(lead+bullet+" ", taskWhat(info), meta, width, th)
 }

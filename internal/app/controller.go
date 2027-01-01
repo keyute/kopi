@@ -1076,6 +1076,10 @@ func (c *Controller) Status() Status {
 			s.Agents++
 		default:
 			s.Shells++
+			if s.ShellsByOwner == nil {
+				s.ShellsByOwner = make(map[string]int)
+			}
+			s.ShellsByOwner[info.Owner]++
 		}
 	}
 	c.queue.Unlock()

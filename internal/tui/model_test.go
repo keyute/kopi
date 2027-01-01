@@ -2320,6 +2320,16 @@ func TestScreenProperties(t *testing.T) {
 			})
 		}},
 		{"tasks", func(t *testing.T) *model { m, _ := tasksModel(t); submitText(m, "/tasks"); return m }},
+		{"grouped tasks", func(t *testing.T) *model {
+			m, c := groupedTasksModel(t)
+			c.tasks[2].Status, c.tasks[2].Ended = tool.TaskCompleted, time.Now()
+			c.tasks[6].Command += " " + long
+			submitText(m, "/tasks")
+			for range 3 {
+				press(m, down)
+			}
+			return m
+		}},
 		{"usage", func(t *testing.T) *model { m, _ := usageModel(t, 70, nil); submitText(m, "/usage"); return m }},
 		{"login secret", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {

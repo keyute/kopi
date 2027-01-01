@@ -53,10 +53,10 @@ var LimitSegments = func() []string {
 }()
 
 // StatusSegments lists every segment the status line can show.
-var StatusSegments = slices.Concat([]string{"model", "effort", "context", "tools", "cost", "total", "branch", "mode", "notice", "compaction", "sandbox", "agents", "shells", "workflows", "ultracode", "tokens", "changes", "cwd"}, LimitSegments)
+var StatusSegments = slices.Concat([]string{"model", "effort", "context", "tools", "cost", "total", "branch", "mode", "notice", "compaction", "sandbox", "agents", "shells", "own_shells", "workflows", "ultracode", "tokens", "changes", "cwd"}, LimitSegments)
 
 // SubagentSegments lists every segment a subagent row can show.
-var SubagentSegments = []string{"agent", "tokens", "model", "effort", "context", "tools", "cost", "elapsed", "state", "activity", "id"}
+var SubagentSegments = []string{"agent", "shells", "tokens", "model", "effort", "context", "tools", "cost", "elapsed", "state", "activity", "id"}
 
 // WorkflowSegments lists every segment a workflow row can show.
 var WorkflowSegments = []string{"description", "bar", "progress", "failed", "phase", "elapsed", "id"}
@@ -169,7 +169,7 @@ func DefaultStatusLine() StatusLine {
 
 func DefaultRows() Rows {
 	return Rows{
-		Subagent: Line{Left: []string{"$agent", "$model"}, Right: []string{"$tokens", "$elapsed"}, Separator: " · "},
+		Subagent: Line{Left: []string{"$agent", "$model"}, Right: []string{"$shells", "$tokens", "$elapsed"}, Separator: " · "},
 		Workflow: Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar  $progress", "$failed", "$elapsed"}, Separator: " · "},
 	}
 }
