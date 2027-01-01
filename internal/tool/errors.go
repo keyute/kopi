@@ -1,6 +1,9 @@
 package tool
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrEditConflict       = errors.New("file changed during edit")
@@ -32,3 +35,5 @@ var (
 	ErrNotPlanMode        = errors.New("the session is not in plan mode")
 	ErrNoPlan             = errors.New("the plan file is missing or empty")
 )
+
+var errStoppedByOwner = fmt.Errorf("%w by its owner", ErrStopped)

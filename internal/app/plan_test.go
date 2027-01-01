@@ -322,6 +322,21 @@ func TestRecallListsTheRunningTasksBeforeTheDirectories(t *testing.T) {
 	assert.Equal(t, d.planLine()+"\n"+told(d.sb.Workspace, dir), recallText(d.c), "nothing runs")
 }
 
+func TestRecallOnlyMentionsRunningTasksWhenTaskListIsCallable(t *testing.T) {
+	for _, deferred := range []bool{false, true} {
+		list := tool.NewTaskList(nil, nil)
+		list.Deferred = deferred
+		h, _ := openHarness(t, Config{Tools: []tool.Tool{list}})
+		assert.Equal(t, modeLine(policy.Plan, "", false), recallText(h.c))
+		h.tasks.set(tool.TaskInfo{ID: "t2", Owner: "t1", Command: "make", Status: tool.TaskRunning})
+		want := "Background tasks were running at compaction."
+		if deferred {
+			want = "Running when the context was compacted:\nt2 Command: make [owner: t1]"
+		}
+		assert.Equal(t, modeLine(policy.Plan, "", false)+"\n"+want, recallText(h.c))
+	}
+}
+
 func TestExitPlanModeToolIsAttendedOnlyAndNeverForAgents(t *testing.T) {
 	sb := pigruntimetest.NewSandbox(t)
 	plans := tool.NewPlans(sb.Home + "/plans")

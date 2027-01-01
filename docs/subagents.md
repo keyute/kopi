@@ -44,10 +44,10 @@ The main agent starts a subagent with `Agent`: a short description, the prompt a
 ## What a subagent gets
 
 - Its prompt is Kopi's own text, the definition's body, the instruction files (unless `instructions: false`), then what its MCP servers report.
-- Its tools are the session's, or the `tools` list, but never `Agent`, `SendMessage`, `Workflow`, `AskUserQuestion`, `ExitPlanMode`, `TaskStop` or `TaskWait`; naming one in `tools` fails at start. So a subagent cannot start subagents. An MCP tool named in `tools` that is not available is left out without an error.
+- Its tools are the session's, or the `tools` list, but never `Agent`, `SendMessage`, `Workflow`, `AskUserQuestion` or `ExitPlanMode`; naming one in `tools` fails at start. So a subagent cannot start subagents. An MCP tool named in `tools` that is not available is left out without an error.
+- `Bash`, `TaskList`, `TaskStop` and `TaskWait` follow the `tools` list and [permission rules](permissions.md#rules). See [background tasks](tools.md#background-tasks) for what a subagent can list, stop and wait for.
 - It cannot reach the session's [plan file](tools.md#exitplanmode); its `Read` and `Grep` reach the session's [saved output](tools.md#saved-output), its own and others'.
 - Directories added with [`/add-dir`](usage.md#add-dir-and-remove-dir) or `--add-dir` reach subagents and [workflow](workflows.md) agents; after `/remove-dir` their file tools lose the directory at once.
-- Its `Bash` runs in the foreground only, and a command still running at its timeout is stopped.
 
 ## Permissions
 

@@ -114,6 +114,28 @@ func backgroundTask(output string) (started, ok bool) {
 // that a background command's end starts a turn when none runs; without it a
 // background result promises no report of the end.
 func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
+	var start func(context.Context, *Shell, string) (TaskInfo, error)
+	if tasks != nil {
+		start = tasks.Start
+	}
+	return newBash(sh, plan, tasks, start, allowUnsandboxed, wakes)
+}
+
+type ownedTaskStarter interface {
+	StartOwned(ctx context.Context, sh *Shell, command, owner string) (TaskInfo, error)
+}
+
+// AgentBash enables explicit managed background commands on a foreground-only
+// Bash. The owner is resolved when starting a background command. Foreground
+// commands still time out without moving to the background.
+func AgentBash(t Tool, tasks ownedTaskStarter, owner func() string) Tool {
+	if t.agentBash == nil || owner == nil {
+		return t
+	}
+	return t.agentBash(tasks, owner)
+}
+
+func newBash(sh, plan *Shell, tasks *Tasks, start func(context.Context, *Shell, string) (TaskInfo, error), allowUnsandboxed, wakes bool) Tool {
 	description := "Runs a shell command (bash, else sh) in the workspace and returns its combined stdout and stderr. " +
 		"Every call starts a fresh shell with no input: cd and variables do not carry over. "
 	timeoutText := "Milliseconds before the command is stopped; default 120000, at most 600000."
@@ -129,9 +151,15 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		description += "A command still running at its timeout, or one the user moves to the background, keeps running as a background task, which TaskStop stops."
 		timeoutText = "Milliseconds to wait for the command before it moves to the background; default 120000, at most 600000. " +
 			"Set it only for a command that needs longer than the default."
+	}
+	if start != nil {
+		backgroundText := "Start the command as a background task and return its id at once; timeout does not apply."
+		if tasks == nil {
+			backgroundText = "Start a managed background task and return its id at once; timeout does not apply. Use this instead of shell `&` to keep the command tracked."
+		}
 		properties["run_in_background"] = map[string]any{
 			"type":        "boolean",
-			"description": "Start the command as a background task and return its id at once; timeout does not apply.",
+			"description": backgroundText,
 		}
 	}
 	properties["timeout"] = map[string]any{
@@ -166,7 +194,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 		if err != nil {
 			return Result{}, err
 		}
-		if args.RunInBackground && tasks == nil {
+		if args.RunInBackground && start == nil {
 			return Result{}, fmt.Errorf("%w: run_in_background is not available", ErrInvalidArgs)
 		}
 		if args.Unsandboxed && unsandboxedHook == nil {
@@ -189,7 +217,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			run = plan
 		}
 		if args.RunInBackground {
-			info, err := tasks.Start(ctx, run, args.Command)
+			info, err := start(ctx, run, args.Command)
 			if err != nil {
 				return Result{}, err
 			}
@@ -222,7 +250,7 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 	if tasks != nil {
 		backgroundable = bashForeground
 	}
-	return Tool{
+	t := Tool{
 		Name:        "Bash",
 		Label:       "Bash",
 		Description: description,
@@ -284,6 +312,19 @@ func NewBash(sh, plan *Shell, tasks *Tasks, allowUnsandboxed, wakes bool) Tool {
 			Action:  Action{Verb: runVerb, One: "command", Many: "commands"},
 		},
 	}
+	if start == nil {
+		t.agentBash = func(tasks ownedTaskStarter, owner func() string) Tool {
+			start := func(ctx context.Context, sh *Shell, command string) (TaskInfo, error) {
+				id := owner()
+				if id == "" {
+					return TaskInfo{}, fmt.Errorf("failed to start background task without a subagent task id: %w", ErrUnknownTask)
+				}
+				return tasks.StartOwned(ctx, sh, command, id)
+			}
+			return newBash(sh, plan, nil, start, allowUnsandboxed, true)
+		}
+	}
+	return t
 }
 
 // bashFailure relies on process.result's error shape: the output, a newline

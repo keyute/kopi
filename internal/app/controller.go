@@ -96,9 +96,8 @@ type Config struct {
 	// Agents are the subagents the model can start; none means there is no
 	// Agent or SendMessage tool.
 	Agents []subagent.Definition
-	// AgentTools are the tools a subagent may have, besides the MCP servers'
-	// tools; Agent, SendMessage, TaskStop, TaskWait, ToolSearch and Workflow are never
-	// given to one.
+	// AgentTools are the tools a child may inherit, besides the MCP servers'
+	// tools. The controller gives ordinary subagents their scoped task tools.
 	AgentTools []tool.Tool
 	// Plans is the root session's plan file; nil means there is none, and no
 	// ExitPlanMode tool.
@@ -155,7 +154,7 @@ const Main = ""
 // Subscribe on a session that has not sent yet. Neither queue nor mu is held while calling Config.Tasks,
 // whose callback takes both, except for starting an agent task and its
 // AgentTask.Run and End, which a subagent's or a workflow's run makes with
-// queue held, and Tasks.List, which Status calls with queue held. That is
+// queue held, and Tasks.List, which is read-only. That is
 // safe only because tool.Tasks calls nothing back while holding its own locks:
 // OnChange and the stop function run without them, and the stop function takes
 // queue. The mutex of limits is a leaf: nothing is called with it held. A
@@ -361,7 +360,7 @@ func (c *Controller) setup() {
 	tools := slices.Clone(c.cfg.Tools)
 	waitOffered := !c.cfg.Rules.Removes("TaskWait")
 	if waitOffered {
-		tools = append(tools, tool.NewTaskWait(c.taskWaking))
+		tools = append(tools, tool.NewTaskWait(c.main.taskWaking))
 	}
 	if ask := tool.NewAskUserQuestion(c.askQuestion); !c.cfg.Unattended && !c.cfg.Rules.Removes(ask.Name) {
 		tools = append(tools, ask)
@@ -1442,6 +1441,10 @@ func (c *Controller) closeOld(ctx context.Context, old *pigruntime.Session, unsu
 	// open keeps both. Notices are cleared atomically with installation.
 	c.cfg.Tasks.StopAll()
 	c.closeChildren()
+	// A child may have started a command between the first sweep and its abort.
+	if len(c.cfg.Tasks.List()) > 0 {
+		c.cfg.Tasks.StopAll()
+	}
 	c.relay.emit(event.TasksChanged{})
 }
 

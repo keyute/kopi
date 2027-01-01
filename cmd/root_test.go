@@ -477,7 +477,7 @@ func streamAgentCall(w http.ResponseWriter) {
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
 
-func TestSubagentToolsNeverBackgroundOrDelegate(t *testing.T) {
+func TestSubagentToolsCanBackgroundButNeverDelegate(t *testing.T) {
 	e := newTestEnv(t)
 	var calls atomic.Int32
 	server := newMockProvider(t, func(w http.ResponseWriter) {
@@ -490,11 +490,12 @@ func TestSubagentToolsNeverBackgroundOrDelegate(t *testing.T) {
 	e.writeMockModels(t, server.URL)
 	e.writeAgent(t, "")
 
-	_, _, err := execute(t, "", "--model", mockModel, "-p", "hi")
+	_, _, err := execute(t, "", "--model", mockModel, "--allowed-tools", "Workflow", "-p", "hi")
 
 	require.NoError(t, err)
+	assert.Contains(t, toolNames(server.next(t)), "Workflow")
 	var child mockRequest
-	for range 3 {
+	for range 2 {
 		req := server.next(t)
 		if strings.Contains(fmt.Sprint(req.body["messages"].([]any)[0].(map[string]any)["content"]), "You are the subagent scout") {
 			child = req
@@ -503,14 +504,17 @@ func TestSubagentToolsNeverBackgroundOrDelegate(t *testing.T) {
 	}
 	require.NotNil(t, child.body, "the subagent made no request")
 	tools := toolNames(child)
-	for _, name := range []string{"Agent", "SendMessage", "TaskStop", "TaskWait"} {
+	for _, name := range []string{"Agent", "SendMessage", "Workflow"} {
 		assert.NotContains(t, tools, name)
+	}
+	for _, name := range []string{"TaskList", "TaskStop", "TaskWait"} {
+		assert.Contains(t, tools, name)
 	}
 	require.Contains(t, tools, "Bash")
 	for _, tl := range child.body["tools"].([]any) {
 		fn := tl.(map[string]any)["function"].(map[string]any)
 		if fn["name"] == "Bash" {
-			assert.NotContains(t, fn["parameters"].(map[string]any)["properties"], "run_in_background")
+			assert.Contains(t, fn["parameters"].(map[string]any)["properties"], "run_in_background")
 		}
 	}
 }
@@ -1016,7 +1020,7 @@ func TestRootStreamsTurnFromMockServer(t *testing.T) {
 	for _, tl := range req.body["tools"].([]any) {
 		tools = append(tools, tl.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	assert.Equal(t, []string{"Read", "Glob", "Grep", "LS", "Write", "Edit", "Bash", "TaskStop", "WebFetch", "TaskWait"}, tools)
+	assert.Equal(t, []string{"Read", "Glob", "Grep", "LS", "Write", "Edit", "Bash", "TaskStop", "TaskList", "WebFetch", "TaskWait"}, tools)
 	messages := req.body["messages"].([]any)
 	first := messages[0].(map[string]any)
 	assert.Contains(t, []string{"system", "developer"}, first["role"])

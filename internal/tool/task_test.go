@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -261,6 +262,57 @@ func TestTasksStopAllWaitsForEndedCallback(t *testing.T) {
 	case <-time.After(testTimeout):
 		t.Fatal("timed out waiting for StopAll")
 	}
+}
+
+func TestTasksAwaitOnlyExitedOwnedReports(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		finished := make(chan struct{})
+		close(finished)
+		ownedReport := make(chan struct{})
+		m := NewTasks()
+		m.tasks = []*task{
+			{owner: "t1", p: &process{done: finished}, watched: ownedReport},
+			{owner: "t1", p: &process{done: make(chan struct{})}, watched: make(chan struct{})},
+			{owner: "t2", p: &process{done: finished}, watched: make(chan struct{})},
+			{p: &process{done: finished}, watched: make(chan struct{})},
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		returned := make(chan struct{})
+		go func() {
+			m.AwaitOwnedReports(ctx, "t1")
+			close(returned)
+		}()
+		synctest.Wait()
+		select {
+		case <-returned:
+			t.Fatal("returned before the owner's report")
+		default:
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case <-returned:
+		default:
+			t.Fatal("cancellation did not unblock the caller")
+		}
+
+		ctx, cancel = context.WithCancel(t.Context())
+		defer cancel()
+		returned = make(chan struct{})
+		go func() {
+			m.AwaitOwnedReports(ctx, "t1")
+			close(returned)
+		}()
+		close(ownedReport)
+		synctest.Wait()
+		select {
+		case <-returned:
+		default:
+			t.Fatal("still waiting after the owner's only exited command reported")
+		}
+	})
 }
 
 func TestTasksAgentSharesIDsWithShells(t *testing.T) {

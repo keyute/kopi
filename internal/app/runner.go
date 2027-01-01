@@ -171,6 +171,7 @@ func (r *runner) submitLocked(ctx context.Context, p pigruntime.Prompt, now bool
 	if p.Text != "" {
 		r.queued = append(r.queued, &entry{prompt: p})
 		r.queueChanged(emit)
+		w.resumeTaskWaitLocked()
 	}
 	if now && !w.stopped && hasPrompt(r.ready()) {
 		// Not stopped: the end of the send continues the Work with the ready input.
@@ -660,8 +661,6 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 		end := event.TurnEnd{WorkID: w.id, Outcome: res.Outcome, Elapsed: ended.Sub(start), Ended: ended}
 
 		c.queue.Lock()
-		cancelled := ctx.Err() != nil
-		w.cancel()
 		c.mu.Lock()
 		closed := c.closed
 		c.mu.Unlock()
@@ -674,12 +673,22 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 		}
 		// A turn that went on may be continued; one that failed or stopped hands
 		// back every prompt still waiting.
+		cancelled := ctx.Err() != nil
 		cont := !w.stopped && (cancelled || res.Outcome.Status == event.Completed && res.Sent)
+		r.reclaim(emit, cont)
+		if _, worker := r.role.(*subagentRole); worker && res.EndedByTool && res.Sent {
+			r.waitForTaskLocked(ctx, w)
+			cancelled, cont = ctx.Err() != nil, !w.stopped
+			if cancelled {
+				res.Outcome, res.Reply = event.Outcome{Status: event.Interrupted}, ""
+				end.Outcome = res.Outcome
+			}
+		}
+		w.cancel()
 		undelivered := res.Undelivered
 		if cont {
 			undelivered = nil
 		}
-		r.reclaim(emit, cont)
 		next, unsent := settle(w.stopped, cancelled, res.Outcome, res.Sent, parts, undelivered, w.handBack, prompts(r.lead()))
 		if !w.stopped {
 			lead := r.lead()
@@ -733,6 +742,25 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 		c.queue.Unlock()
 		close(w.done)
 		return
+	}
+}
+
+// waitForTaskLocked leaves the Work registered after TaskWait. A notice or
+// prompt can arrive even after PiG's last hand-over: check the queue, including
+// reclaimed input, and arm the wait together. Returns with queue held.
+func (r *runner) waitForTaskLocked(ctx context.Context, w *Work) {
+	c := r.c
+	for ctx.Err() == nil && !r.opens(r.ready(), true) {
+		wake := make(chan struct{})
+		w.taskWake = wake
+		c.signalLocked()
+		c.queue.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+		}
+		c.queue.Lock()
+		w.taskWake = nil
 	}
 }
 
@@ -929,6 +957,12 @@ func (r *runner) queueNoticeLocked(n pigruntime.Notice) {
 		return
 	}
 	r.notices = append(r.notices, n)
+	if r != r.c.main {
+		// An ended subagent keeps its notices until it is explicitly resumed.
+		r.work.resumeTaskWaitLocked()
+		r.c.mu.Unlock()
+		return
+	}
 	r.advanceLocked(true)
 }
 
@@ -943,14 +977,14 @@ func (r *runner) takeNotices() []pigruntime.Notice {
 }
 
 // waking reports whether a queued notice may start or continue a turn; it must
-// be called with queue held. The notice StopTask queues for a stopped task
-// never wakes; a subagent's end wakes even without Config.Wake, a shell
-// command's only with it.
+// be called with queue held. For the main session, stops do not wake it and
+// commands wake it only with Config.Wake. A subagent's command can always
+// continue its run, including on stop and in print mode.
 func (r *runner) waking() bool {
 	return slices.ContainsFunc(r.notices, func(n pigruntime.Notice) bool {
 		switch s := n.Shown.(type) {
 		case event.TaskEnded:
-			return s.Status != string(tool.TaskStopped) && (r.c.cfg.Wake || s.Agent != "")
+			return r != r.c.main || s.Status != string(tool.TaskStopped) && (r.c.cfg.Wake || s.Agent != "")
 		case event.UserCommand:
 			return s.State == event.CommandExited
 		}
@@ -958,20 +992,23 @@ func (r *runner) waking() bool {
 	})
 }
 
-// taskWaking reports whether a running task's end would resume the main
-// session's model, by the rule of waking, or a notice that would is already
-// queued: a task that has just ended still counts. It is what TaskWait asks.
-func (c *Controller) taskWaking() bool {
-	// Tasks is never called with queue held.
+// taskWaking reports whether a running task of this session would resume its
+// model, or a notice that would is already queued. It is what TaskWait asks.
+func (r *runner) taskWaking(ctx context.Context) bool {
+	c := r.c
 	running := slices.ContainsFunc(c.cfg.Tasks.List(), func(info tool.TaskInfo) bool {
-		return info.Status == tool.TaskRunning && (c.cfg.Wake || info.Agent != "")
+		return info.Owner == r.id && info.Status == tool.TaskRunning && (r != c.main || c.cfg.Wake || info.Agent != "")
 	})
 	if running {
 		return true
 	}
+	if r != c.main {
+		// A command can appear finished before its watcher queues the notice.
+		c.cfg.Tasks.AwaitOwnedReports(ctx, r.id)
+	}
 	c.queue.Lock()
 	defer c.queue.Unlock()
-	return c.main.waking()
+	return ctx.Err() == nil && r.waking()
 }
 
 // requeue puts notices the model never read back ahead of those queued since;

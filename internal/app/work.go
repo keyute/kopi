@@ -46,6 +46,16 @@ type Work struct {
 	// byHuman is set when the human stopped the Work: by Interrupt, StopTask or
 	// rejecting an ask without a reason.
 	byHuman bool
+	// taskWake is set while the subagent has yielded to TaskWait.
+	taskWake chan struct{}
+}
+
+// resumeTaskWaitLocked signals a queued input for a waiting subagent.
+func (w *Work) resumeTaskWaitLocked() {
+	if w != nil && w.taskWake != nil {
+		close(w.taskWake)
+		w.taskWake = nil
+	}
 }
 
 func (w *Work) ID() string { return w.id }

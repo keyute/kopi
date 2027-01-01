@@ -11,17 +11,18 @@ import (
 )
 
 // Tasks is the background task manager the Controller reports on and controls.
-// OnChange's callback re-enters the Controller, so the Controller never calls
-// a Tasks method with queue or mu held; the exception is a subagent's task,
-// started, run and ended with queue held, for which the callback is never
-// called.
+// OnChange's callback re-enters the Controller. Only List and the agent task
+// methods (which never call OnChange) may be called with queue held.
 type Tasks interface {
 	OnChange(f func(tool.TaskInfo))
 	Begin(ctx context.Context, sh *tool.Shell, command string) (*tool.Live, error)
+	StartOwned(ctx context.Context, sh *tool.Shell, command, owner string) (tool.TaskInfo, error)
 	Detach() bool
 	List() []tool.TaskInfo
+	AwaitOwnedReports(ctx context.Context, owner string)
 	Output(id string) (tool.TaskInfo, error)
 	Stop(id string) (info tool.TaskInfo, stopped bool, err error)
+	StopOwned(id, owner string) (info tool.TaskInfo, stopped bool, err error)
 	StopAll()
 	StartAgent(agent, description string, stop func()) *tool.AgentTask
 }
@@ -34,15 +35,40 @@ const (
 	noticeCommandRunes = 80
 )
 
-// taskChanged is the task manager's OnChange callback. A task the model stops
-// gets no notice: the model's own tool result already says so.
+// taskChanged is the task manager's OnChange callback. A stopped worker
+// command also needs a notice: an external stop may be what ends its wait.
 func (c *Controller) taskChanged(info tool.TaskInfo) {
 	c.relay.emit(event.TasksChanged{})
-	if info.Status != tool.TaskCompleted && info.Status != tool.TaskFailed {
+	var head string
+	switch info.Status {
+	case tool.TaskCompleted, tool.TaskFailed:
+		head = fmt.Sprintf("Background task %s %s (%s): %s", info.ID, info.Status, info.Reason, commandLine(info.Command))
+	case tool.TaskStopped:
+		if info.Owner == Main || info.StoppedByOwner {
+			return
+		}
+		head = fmt.Sprintf("Background task %s stopped: %s", info.ID, commandLine(info.Command))
+	default:
 		return
 	}
-	head := fmt.Sprintf("Background task %s %s (%s): %s", info.ID, info.Status, info.Reason, commandLine(info.Command))
-	c.main.queueNotice(notice(info, head))
+	c.queue.Lock()
+	defer c.queue.Unlock()
+	if r, err := c.runnerLocked(info.Owner); err == nil {
+		r.queueNoticeLocked(notice(info, head))
+	}
+}
+
+// taskRecall names only the state not recoverable through TaskList. Its scope
+// is the same as the tool's, including in the fallback when it is unavailable.
+func (c *Controller) taskRecall(owner string, listCallable bool) string {
+	running := tool.RunningTasks(c.cfg.Tasks.List(), owner)
+	if running == "" {
+		return ""
+	}
+	if listCallable {
+		return "Background tasks were running at compaction."
+	}
+	return "Running when the context was compacted:\n" + running
 }
 
 func notice(info tool.TaskInfo, head string) pigruntime.Notice {
@@ -116,10 +142,9 @@ func (c *Controller) TaskOutput(id string) (tool.TaskInfo, error) {
 	return c.cfg.Tasks.Output(id)
 }
 
-// StopTask stops a running background task for the human. The model is told
-// with the next request but is not woken for it; a subagent's stop is reported
-// by its run's end, like Interrupt's. Stopping a task that has
-// already ended does nothing.
+// StopTask stops a running background task for the human. Stopping a worker's
+// command wakes its wait; other stops don't wake the main model. A subagent's
+// stop is reported by its run's end, like Interrupt's.
 func (c *Controller) StopTask(id string) error {
 	c.mu.Lock()
 	owner := c.main.sess
@@ -149,7 +174,7 @@ func (c *Controller) StopTask(id string) error {
 	if err != nil {
 		return err
 	}
-	if info.Status != tool.TaskStopped {
+	if info.Status != tool.TaskStopped || info.Owner != Main {
 		return nil
 	}
 	head := fmt.Sprintf("Background task %s stopped by the user: %s", info.ID, commandLine(info.Command))

@@ -48,6 +48,10 @@ func (f *fakeTasks) Begin(context.Context, *tool.Shell, string) (*tool.Live, err
 	return nil, errors.New("fake tasks run no command")
 }
 
+func (f *fakeTasks) StartOwned(context.Context, *tool.Shell, string, string) (tool.TaskInfo, error) {
+	return tool.TaskInfo{}, errors.New("fake tasks run no command")
+}
+
 func (f *fakeTasks) Detach() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -60,6 +64,8 @@ func (f *fakeTasks) List() []tool.TaskInfo {
 	defer f.mu.Unlock()
 	return slices.Clone(f.infos)
 }
+
+func (f *fakeTasks) AwaitOwnedReports(context.Context, string) {}
 
 func (f *fakeTasks) Output(id string) (tool.TaskInfo, error) {
 	f.mu.Lock()
@@ -95,6 +101,17 @@ func (f *fakeTasks) Stop(id string) (tool.TaskInfo, bool, error) {
 		return info, running, err
 	}
 	return info, running, nil
+}
+
+func (f *fakeTasks) StopOwned(id, owner string) (tool.TaskInfo, bool, error) {
+	info, err := f.Output(id)
+	if err != nil {
+		return tool.TaskInfo{}, false, err
+	}
+	if owner == "" || info.Owner != owner || info.Agent != "" {
+		return tool.TaskInfo{}, false, tool.ErrUnknownTask
+	}
+	return f.Stop(id)
 }
 
 // StartAgent starts the task in a real registry and mirrors it into infos;

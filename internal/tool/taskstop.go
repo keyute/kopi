@@ -16,10 +16,25 @@ type taskIDArgs struct {
 
 // NewTaskStop returns the tool that stops a background task.
 func NewTaskStop(tasks *Tasks) Tool {
+	return newTaskStop(tasks.Stop, "Stops a running background task, a command or a subagent; a command is killed with the processes it started.")
+}
+
+type ownedTaskStopper interface {
+	StopOwned(id, owner string) (TaskInfo, bool, error)
+}
+
+// NewAgentTaskStop returns the tool that stops only the subagent's commands.
+func NewAgentTaskStop(tasks ownedTaskStopper, owner func() string) Tool {
+	return newTaskStop(func(id string) (TaskInfo, bool, error) {
+		return tasks.StopOwned(id, owner())
+	}, "Stops one of your managed background commands, killing it with the processes it started.")
+}
+
+func newTaskStop(stop func(string) (TaskInfo, bool, error), description string) Tool {
 	return Tool{
 		Name:        "TaskStop",
 		Label:       "TaskStop",
-		Description: "Stops a running background task, a command or a subagent; a command is killed with the processes it started.",
+		Description: description,
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -43,7 +58,7 @@ func NewTaskStop(tasks *Tasks) Tool {
 			if _, err := admit(policy.Target{}); err != nil {
 				return Result{}, err
 			}
-			info, stopped, err := tasks.Stop(args.TaskID)
+			info, stopped, err := stop(args.TaskID)
 			if err != nil {
 				return Result{}, err
 			}

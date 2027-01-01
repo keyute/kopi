@@ -52,6 +52,8 @@ type Tool struct {
 	// when Stream is set, Run delegates to it with a nil callback.
 	Stream  func(ctx context.Context, args json.RawMessage, admit func(policy.Target) (policy.Mode, error), update func(Update)) (Result, error)
 	Display Display
+
+	agentBash func(ownedTaskStarter, func() string) Tool
 }
 
 // Update is either a nonempty Progress label or an Output snapshot, which can

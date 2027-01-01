@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 )
 
 func TestTaskWaitDescribesItself(t *testing.T) {
-	tool := NewTaskWait(func() bool { return true })
+	tool := NewTaskWait(func(context.Context) bool { return true })
 
 	assert.Equal(t, "TaskWait", tool.Name)
 	assert.Equal(t, "TaskWait", tool.Label)
@@ -30,14 +31,14 @@ func TestTaskWaitDescribesItself(t *testing.T) {
 }
 
 func TestTaskWaitEndsTheTurnWhileATaskWouldWakeTheModel(t *testing.T) {
-	out, err := NewTaskWait(func() bool { return true }).Run(t.Context(), json.RawMessage(`{}`), allowTarget)
+	out, err := NewTaskWait(func(context.Context) bool { return true }).Run(t.Context(), json.RawMessage(`{}`), allowTarget)
 
 	require.NoError(t, err)
 	assert.Equal(t, Result{Text: "Waiting.", EndTurn: true}, out)
 }
 
 func TestTaskWaitContinuesTheTurnWithNoWakingTask(t *testing.T) {
-	out, err := NewTaskWait(func() bool { return false }).Run(t.Context(), json.RawMessage(`{}`), allowTarget)
+	out, err := NewTaskWait(func(context.Context) bool { return false }).Run(t.Context(), json.RawMessage(`{}`), allowTarget)
 
 	require.NoError(t, err)
 	assert.Equal(t, Result{Text: "No running task would resume you."}, out)
@@ -51,7 +52,7 @@ func TestTaskWaitIsAdmitted(t *testing.T) {
 		return policy.Execute, nil
 	}
 
-	_, err := NewTaskWait(func() bool { return true }).Run(t.Context(), json.RawMessage(`{}`), admit)
+	_, err := NewTaskWait(func(context.Context) bool { return true }).Run(t.Context(), json.RawMessage(`{}`), admit)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, admitted)
@@ -60,7 +61,7 @@ func TestTaskWaitIsAdmitted(t *testing.T) {
 func TestTaskWaitRefusedCallDoesNotEndTheTurn(t *testing.T) {
 	refused := func(policy.Target) (policy.Mode, error) { return 0, policy.ErrUnknownTool }
 
-	out, err := NewTaskWait(func() bool { return true }).Run(t.Context(), json.RawMessage(`{}`), refused)
+	out, err := NewTaskWait(func(context.Context) bool { return true }).Run(t.Context(), json.RawMessage(`{}`), refused)
 
 	require.ErrorIs(t, err, policy.ErrUnknownTool)
 	assert.Equal(t, Result{}, out)

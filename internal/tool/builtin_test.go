@@ -31,7 +31,7 @@ func TestRootToolsOrder(t *testing.T) {
 
 	got := RootTools(RootOptions{Workspace: ws, Plans: NewPlans(dir), Outputs: NewOutputs(dir), Shell: shell, PlanShell: planShell, Tasks: NewTasks(), UserAgent: "Kopi/test"})
 
-	assert.Equal(t, []string{"Read", "Glob", "Grep", "LS", "Write", "Edit", "Bash", "TaskStop", "WebFetch"}, names(got))
+	assert.Equal(t, []string{"Read", "Glob", "Grep", "LS", "Write", "Edit", "Bash", "TaskStop", "TaskList", "WebFetch"}, names(got))
 }
 
 func TestEveryBuiltInToolSaysWhatItsCallsDo(t *testing.T) {
@@ -63,15 +63,15 @@ func TestEveryBuiltInToolSaysWhatItsCallsDo(t *testing.T) {
 }
 
 func TestSubagentToolNames(t *testing.T) {
-	tools := []Tool{{Name: "Read"}, {Name: "TaskStop"}, {Name: "Bash"}}
+	tools := []Tool{{Name: "Read"}, {Name: "TaskStop"}, {Name: "TaskList"}, {Name: "Bash"}}
 
-	assert.Equal(t, []string{"Read", "Bash", "WebSearch", "Skill"}, SubagentToolNames(tools))
+	assert.Equal(t, []string{"Read", "TaskStop", "TaskList", "Bash", "WebSearch", "Skill", "TaskWait"}, SubagentToolNames(tools))
 }
 
 func TestRuleSpecsKnowToolsTheSessionLacks(t *testing.T) {
 	specs := RuleSpecs([]Tool{{Name: "Read"}})
 
-	for _, name := range []string{"Read", "ToolSearch", "Skill", "WebSearch", "AskUserQuestion", "ExitPlanMode", "Agent", "SendMessage", "TaskWait", "Workflow", "StructuredOutput"} {
+	for _, name := range []string{"Read", "ToolSearch", "Skill", "WebSearch", "AskUserQuestion", "ExitPlanMode", "Agent", "SendMessage", "TaskList", "TaskWait", "Workflow", "StructuredOutput"} {
 		assert.Contains(t, specs, name)
 	}
 }

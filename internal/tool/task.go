@@ -25,9 +25,13 @@ type TaskInfo struct {
 	// Command is the shell command, or the description of an agent call.
 	Command string
 	// Agent is the name of the agent running an agent task, "" for a command.
-	Agent          string
+	Agent string
+	// Owner is the subagent task ID for a command it started, else empty.
+	Owner          string
 	Started, Ended time.Time
 	Status         TaskStatus
+	// StoppedByOwner reports that StopOwned ended the command.
+	StoppedByOwner bool
 	// Reason is why the task completed or failed, "" while running or stopped.
 	Reason string
 	// Result is the final message of a completed agent run.
@@ -75,8 +79,8 @@ type Tasks struct {
 }
 
 type task struct {
-	id, command, agent string
-	started            time.Time
+	id, command, agent, owner string
+	started                   time.Time
 	// p is a command's process; an agent task has a instead.
 	p *process
 	a *agentJob
@@ -104,6 +108,7 @@ type jobOutcome struct {
 	started, ended time.Time
 	status         TaskStatus
 	reason, result string
+	stoppedByOwner bool
 }
 
 func (t *task) job() job {
@@ -130,7 +135,16 @@ func (m *Tasks) OnChange(f func(TaskInfo)) {
 // Start runs command as a background task; ctx is checked only before it
 // starts.
 func (m *Tasks) Start(ctx context.Context, sh *Shell, command string) (TaskInfo, error) {
-	t := &task{command: command, ready: make(chan struct{})}
+	return m.start(ctx, sh, command, "")
+}
+
+// StartOwned starts a background command owned by the subagent with that task ID.
+func (m *Tasks) StartOwned(ctx context.Context, sh *Shell, command, owner string) (TaskInfo, error) {
+	return m.start(ctx, sh, command, owner)
+}
+
+func (m *Tasks) start(ctx context.Context, sh *Shell, command, owner string) (TaskInfo, error) {
+	t := &task{command: command, owner: owner, ready: make(chan struct{})}
 	m.mu.Lock()
 	m.pending[t] = struct{}{}
 	m.mu.Unlock()
@@ -286,7 +300,7 @@ func (m *Tasks) adopt(t *task) TaskInfo {
 	t.watched = make(chan struct{})
 	m.tasks = append(m.tasks, t)
 	// Running whatever the process's state: watch reports its end.
-	return TaskInfo{ID: t.id, Command: t.command, Started: t.started, Status: TaskRunning, Output: t.p.text()}
+	return TaskInfo{ID: t.id, Command: t.command, Owner: t.owner, Started: t.started, Status: TaskRunning, Output: t.p.text()}
 }
 
 func (m *Tasks) watch(t *task) {
@@ -326,8 +340,36 @@ func (m *Tasks) List() []TaskInfo {
 	return infos
 }
 
+// AwaitOwnedReports waits for end callbacks of the owner's commands that have
+// already exited. It does not wait for running commands or the owner's agent
+// task. Callers must not hold locks needed by the callbacks.
+func (m *Tasks) AwaitOwnedReports(ctx context.Context, owner string) {
+	if owner == "" {
+		return
+	}
+	m.mu.Lock()
+	var watches []<-chan struct{}
+	for _, t := range m.tasks {
+		if t.owner == owner && t.p != nil && ended(t.p) {
+			select {
+			case <-t.watched:
+			default:
+				watches = append(watches, t.watched)
+			}
+		}
+	}
+	m.mu.Unlock()
+	for _, watched := range watches {
+		select {
+		case <-watched:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 func (m *Tasks) Output(id string) (TaskInfo, error) {
-	t, err := m.find(id)
+	t, err := m.find(id, nil)
 	if err != nil {
 		return TaskInfo{}, err
 	}
@@ -338,7 +380,17 @@ func (m *Tasks) Output(id string) (TaskInfo, error) {
 // returns its final info once the task has ended; on a task that has already
 // ended it only returns that. stopped reports that this call ended the task.
 func (m *Tasks) Stop(id string) (info TaskInfo, stopped bool, err error) {
-	t, err := m.find(id)
+	return m.stop(id, nil)
+}
+
+// StopOwned stops a command of the given subagent. A task outside its scope
+// is unknown, as is every task when owner is empty.
+func (m *Tasks) StopOwned(id, owner string) (info TaskInfo, stopped bool, err error) {
+	return m.stop(id, &owner)
+}
+
+func (m *Tasks) stop(id string, owner *string) (info TaskInfo, stopped bool, err error) {
+	t, err := m.find(id, owner)
 	if err != nil {
 		return TaskInfo{}, false, err
 	}
@@ -352,8 +404,12 @@ func (m *Tasks) Stop(id string) (info TaskInfo, stopped bool, err error) {
 		info.Output = t.a.text()
 		return info, stop != nil, nil
 	}
+	reason := ErrStopped
+	if owner != nil {
+		reason = errStoppedByOwner
+	}
 	done := t.p.finished()
-	first := t.p.stop(ErrStopped)
+	first := t.p.stop(reason)
 	<-done
 	// A stop that reaches a command after it exited leaves no reason.
 	return t.report(), first && t.p.reason != nil, nil
@@ -408,11 +464,11 @@ func (m *Tasks) StopAll() {
 	}
 }
 
-func (m *Tasks) find(id string) (*task, error) {
+func (m *Tasks) find(id string, owner *string) (*task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, t := range m.tasks {
-		if t.id == id {
+		if t.id == id && (owner == nil || (*owner != "" && t.owner == *owner && t.p != nil)) {
 			return t, nil
 		}
 	}
@@ -433,8 +489,8 @@ func (t *task) info() TaskInfo {
 
 func (t *task) infoOutcome(o jobOutcome) TaskInfo {
 	info := TaskInfo{
-		ID: t.id, Command: t.command, Agent: t.agent, Started: t.started,
-		Ended: o.ended, Status: o.status, Reason: o.reason, Result: o.result,
+		ID: t.id, Command: t.command, Agent: t.agent, Owner: t.owner, Started: t.started,
+		Ended: o.ended, Status: o.status, Reason: o.reason, Result: o.result, StoppedByOwner: o.stoppedByOwner,
 	}
 	if !o.started.IsZero() {
 		info.Started = o.started
@@ -467,6 +523,7 @@ func (p *process) outcome() jobOutcome {
 	switch {
 	case p.reason != nil:
 		o.status = TaskStopped
+		o.stoppedByOwner = errors.Is(p.reason, errStoppedByOwner)
 	case p.err != nil:
 		o.status, o.reason = TaskFailed, p.err.Error()
 	case p.exit == nil:
