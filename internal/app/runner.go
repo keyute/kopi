@@ -678,6 +678,8 @@ func (r *runner) runTurn(ctx context.Context, sess *pigruntime.Session, emit fun
 		r.reclaim(emit, cont)
 		if _, worker := r.role.(*subagentRole); worker && res.EndedByTool && res.Sent {
 			r.waitForTaskLocked(ctx, w)
+			end.Ended = time.Now()
+			end.Elapsed = end.Ended.Sub(start)
 			cancelled, cont = ctx.Err() != nil, !w.stopped
 			if cancelled {
 				res.Outcome, res.Reply = event.Outcome{Status: event.Interrupted}, ""

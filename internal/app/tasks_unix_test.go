@@ -152,6 +152,46 @@ func TestRealTasksDrainCompletionDuringSessionTeardown(t *testing.T) {
 	}
 }
 
+type lateStartTasks struct {
+	Tasks
+	afterFirstSweep func()
+}
+
+func (s lateStartTasks) StopAll() {
+	s.Tasks.StopAll()
+	s.afterFirstSweep()
+}
+
+func TestSessionTeardownStopsLateOwnedCommand(t *testing.T) {
+	sb := pigruntimetest.NewSandbox(t)
+	tasks := tool.NewTasks()
+	sh := tool.NewShell(sb.Workspace, nil)
+	command, _, started, dead := taskCommand(t)
+	owner := tasks.StartAgent("explorer", "run job", nil)
+	owner.End(tool.TaskCompleted, "", "")
+
+	// Model a command adopted after replacement has swept the old tasks.
+	wrapped := lateStartTasks{Tasks: tasks, afterFirstSweep: sync.OnceFunc(func() {
+		_, err := tasks.StartOwned(t.Context(), sh, command, owner.ID())
+		if !assert.NoError(t, err) {
+			return
+		}
+		select {
+		case <-started:
+		case <-time.After(waitLimit):
+			t.Error("timed out waiting for the late command to start")
+		}
+	})}
+	h := newHarness(t, sb, Config{Tasks: wrapped})
+	require.NoError(t, h.c.Open(t.Context(), OpenRequest{}))
+	oldID := h.c.Status().SessionID
+
+	require.NoError(t, h.c.NewSession(t.Context()))
+	assert.NotEqual(t, oldID, h.c.Status().SessionID)
+	require.Empty(t, h.c.Tasks())
+	wait(t, dead)
+}
+
 func workerBash(t *testing.T, sb pigruntimetest.Sandbox, cfg Config, def subagent.Definition) *agentHarness {
 	t.Helper()
 	sh := tool.NewShell(sb.Workspace, nil)
@@ -271,9 +311,14 @@ func TestStoppingWorkerDoesNotStopItsJobAndItCanWaitAgain(t *testing.T) {
 	id := a.launch(t, "explorer", "run job", "go")
 	wait(t, started)
 	first := a.waitForTaskWait(t, id)
+	stopping := time.Now()
 	require.NoError(t, a.c.StopTask(id))
 	wait(t, first.Done())
 	assert.Equal(t, event.Interrupted, first.Outcome().Status)
+	ends := ofType[event.TurnEnd](sessionOf(a.rec.all(), id))
+	require.Len(t, ends, 1)
+	assert.Equal(t, first.ID(), ends[0].WorkID)
+	assert.False(t, ends[0].Ended.Before(stopping), "worker turn ended at %v, before stop at %v", ends[0].Ended, stopping)
 	assert.Equal(t, tool.TaskRunning, a.info(t, "t2").Status)
 
 	outcome, err := a.c.message(t.Context(), id, "resume")
