@@ -70,18 +70,15 @@ func listed(tasks []tool.TaskInfo) ([]taskListRow, int) {
 	}
 
 	list := make([]taskListRow, 0, len(tasks))
-	var ended []taskListRow
 	for _, info := range tasks {
 		if _, owned := children[info.Owner]; owned && info.Agent == "" && info.Status == tool.TaskRunning {
 			continue
 		}
-		row := taskListRow{TaskInfo: info}
 		siblings := children[info.ID]
 		if info.Status != tool.TaskRunning && len(siblings) == 0 {
-			ended = append(ended, row)
 			continue
 		}
-		list = append(list, row)
+		list = append(list, taskListRow{TaskInfo: info})
 		for i, child := range siblings {
 			branch := "├"
 			if i == len(siblings)-1 {
@@ -90,8 +87,14 @@ func listed(tasks []tool.TaskInfo) ([]taskListRow, int) {
 			list = append(list, taskListRow{TaskInfo: child, branch: branch})
 		}
 	}
-	slices.SortStableFunc(ended, func(a, b taskListRow) int { return b.Ended.Compare(a.Ended) })
-	return append(list, ended...), len(list)
+	finished := len(list)
+	for _, info := range tasks {
+		if info.Status != tool.TaskRunning && len(children[info.ID]) == 0 {
+			list = append(list, taskListRow{TaskInfo: info})
+		}
+	}
+	slices.SortStableFunc(list[finished:], func(a, b taskListRow) int { return b.Ended.Compare(a.Ended) })
+	return list, finished
 }
 
 // key goes to the dialog: dismiss leaves the task for the list and the list
@@ -345,11 +348,13 @@ func taskRow(row taskListRow, active bool, now time.Time, frame string, width in
 	if row.branch != "" {
 		lead += "  " + fg(th.muted).Render(row.branch) + " "
 	}
-	bullet := stateBullet(info.Status, frame, th)
+	var bullet string
 	retained := active && info.Status != tool.TaskRunning
 	if retained {
 		bullet = fg(th.muted).Render("•")
 		th.text = th.muted
+	} else {
+		bullet = stateBullet(info.Status, frame, th)
 	}
 	meta := taskTime(info, now)
 	if retained || info.Status == tool.TaskFailed || info.Status == tool.TaskStopped {

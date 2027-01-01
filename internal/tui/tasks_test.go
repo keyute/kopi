@@ -201,6 +201,37 @@ func TestTasksGroupsRunningCommandsUnderTheirOwner(t *testing.T) {
 	})
 }
 
+func TestTasksKeepsSameNamedOwnersSeparate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := groupedTasksModel(t)
+		c.tasks = append(c.tasks, tool.TaskInfo{ID: "t8", Owner: "t6", Command: "make docs", Started: time.Now().Add(-5 * time.Second), Status: tool.TaskRunning})
+		submitText(m, "/tasks")
+
+		rows := dialogRows(t, m)
+		assert.Equal(t, []string{
+			runningRow(false, "explore › find the tests", "50s", 60),
+			childRow(false, "├", "make test", "30s"),
+			childRow(false, "└", "make lint", "10s"),
+			runningRow(false, "workflow › review changes", "40s", 60),
+			runningRow(false, "explore › find the docs", "20s", 60),
+			childRow(false, "└", "make docs", "5s"),
+			"  Finished",
+		}, rows[4:11])
+
+		for range 2 {
+			press(m, down)
+		}
+		press(m, enter)
+		assert.Equal(t, "  t5 · explore t3 · running · 30s · make test", dialogRows(t, m)[1])
+		press(m, escape)
+		for range 4 {
+			press(m, down)
+		}
+		press(m, enter)
+		assert.Equal(t, "  t8 · explore t6 · running · 5s · make docs", dialogRows(t, m)[1])
+	})
+}
+
 func TestTasksKeepsAnEndedOwnerUntilItsLastCommandEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := groupedTasksModel(t)
