@@ -42,6 +42,25 @@ func TestSegmentNames(t *testing.T) {
 	assert.Empty(t, SegmentNames())
 }
 
+func TestShellsInDefaultAndCustomLayouts(t *testing.T) {
+	r, err := Resolve(Defaults())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"$shells", "$tokens", "$elapsed"}, r.Config.Rows.Subagent.Right)
+	assert.Contains(t, r.Config.StatusLine.Right, "$shells")
+	assert.NotContains(t, r.Config.StatusLine.Right, "$own_shells")
+
+	global := globalLayer(t, `{
+		"statusline": {"right": ["$own_shells", "$mode"]},
+		"rows": {"subagent": {"left": ["$agent( $shells)"], "right": ["$elapsed"]}}
+	}`)
+	r, err = Resolve(Defaults(), global)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"$own_shells", "$mode"}, r.Config.StatusLine.Right)
+	assert.Equal(t, []string{"$agent( $shells)"}, r.Config.Rows.Subagent.Left)
+	assert.Equal(t, []string{"$elapsed"}, r.Config.Rows.Subagent.Right)
+	assert.Equal(t, DefaultRows().Workflow, r.Config.Rows.Workflow)
+}
+
 func TestDefaultStatusLineReadsNoPlanLimits(t *testing.T) {
 	line := DefaultStatusLine()
 

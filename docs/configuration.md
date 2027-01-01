@@ -143,7 +143,9 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 | `cwd` | The workspace, home as `~` |
 | `notice` | Transient hints such as `copied` |
 | `sandbox` | `sandboxed` or `unsandboxed` when `Bash` is available; the default, not a call that sets `unsandboxed` |
-| `agents`, `shells`, `workflows` | Running subagents, background shells and workflows (`2 agents`); absent at none |
+| `agents`, `workflows` | Running subagents and workflows (`2 agents`); absent at none |
+| `shells` | Running background shells across the whole session (`2 shells`); absent at none |
+| `own_shells` | Running background shells owned by the open view; absent at none. In the main view this includes your background commands, but not subagents' |
 | `ultracode` | `ultracode` while `Workflow` is callable; absent otherwise |
 | `changes` | Lines added and removed against `HEAD` in tracked files (`+12 -3`); absent with none, outside a repository and with no commit |
 
@@ -164,11 +166,12 @@ A `segments` entry has a name (letters, digits, `_`), either `text` or `command`
 
 ### `rows.subagent`
 
-Defaults: left `$agent`, `$model`; right `$tokens`, `$elapsed`.
+Defaults: left `$agent`, `$model`; right `$shells`, `$tokens`, `$elapsed`.
 
 | Segment | Shows |
 | --- | --- |
 | `agent` | Name and description cut to 36 columns (`explorer › Find the config loader`) |
+| `shells` | This subagent's running background shells; absent at none |
 | `tokens` | Context size (`22.1k tokens`); absent until known |
 | `model` | Model |
 | `effort` | Reasoning level in use; absent when the model does not reason |

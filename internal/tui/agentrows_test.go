@@ -83,6 +83,41 @@ func TestAgentRowsFollowTheStatusLine(t *testing.T) {
 	assert.Equal(t, statusText(m), screen(m)[len(screen(m))-3])
 }
 
+func TestDefaultAgentRowsShowEachSubagentsOwnShells(t *testing.T) {
+	m, c := subagentRowsModel(t, 80, config.DefaultRows().Subagent, explorer("t1"), explorer("t2"), explorer("t3"))
+	c.status.Shells = 7
+	c.status.ShellsByOwner = map[string]int{app.Main: 4, "t1": 1, "t2": 2}
+	send(m, event.TasksChanged{})
+
+	rows := lastRows(m, 4)
+	assert.Equal(t, "  ● main", rows[0])
+	assert.True(t, strings.HasSuffix(rows[1], "1 shell · 22.1k tokens"), rows[1])
+	assert.True(t, strings.HasSuffix(rows[2], "2 shells · 22.1k tokens"), rows[2])
+	assert.NotContains(t, rows[3], "shell")
+	assert.NotContains(t, statusText(m), "4 shells", "the default status line does not show the open view's count")
+	assert.Contains(t, statusText(m), "7 shells · plan")
+}
+
+func TestCustomAgentRowsCanPlaceOrOmitShells(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		line config.Line
+		want string
+	}{
+		{"placed on the left", lineOf([]string{"$id( has $shells)"}), "  ○ t1 has 1 shell"},
+		{"omitted", lineOf([]string{"$id"}), "  ○ t1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, c := subagentRowsModel(t, 60, tc.line, explorer("t1"), explorer("t2"))
+			c.status.Shells = 1
+			c.status.ShellsByOwner = map[string]int{"t1": 1}
+			send(m, event.TasksChanged{})
+
+			assert.Equal(t, []string{"  ● main", tc.want, "  ○ t2"}, lastRows(m, 3))
+		})
+	}
+}
+
 func TestAgentRowsMarkTheShownView(t *testing.T) {
 	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
 

@@ -76,6 +76,29 @@ func TestStatusLine(t *testing.T) {
 	}
 }
 
+func TestStatusLineOwnShellsFollowTheOpenView(t *testing.T) {
+	opts := testOptions()
+	opts.StatusLine = config.StatusLine{Right: []string{"$shells", "(own $own_shells)", "$mode"}, Separator: " · "}
+	m, c := newTestModelWith(t, 60, 20, opts)
+	c.agents = []app.AgentStatus{mainAgent, explorer("t1"), explorer("t2")}
+	c.status.Shells = 3
+	c.status.ShellsByOwner = map[string]int{app.Main: 1, "t1": 2}
+	send(m, event.TasksChanged{})
+
+	assert.Equal(t, "3 shells · own 1 shell · plan", strings.TrimSpace(statusText(m)))
+	display(m, "t1")
+	assert.Equal(t, "3 shells · own 2 shells · plan", strings.TrimSpace(statusText(m)))
+	display(m, "t2")
+	assert.Equal(t, "3 shells · plan", strings.TrimSpace(statusText(m)))
+	display(m, app.Main)
+	assert.Equal(t, "3 shells · own 1 shell · plan", strings.TrimSpace(statusText(m)))
+
+	c.status.Shells = 0
+	c.status.ShellsByOwner = nil
+	send(m, event.TasksChanged{})
+	assert.Equal(t, "plan", strings.TrimSpace(statusText(m)))
+}
+
 func TestStatusLineAndAgentRowKeepTheirOwnPadding(t *testing.T) {
 	left, right := []string{"$model"}, []string{"$tokens"}
 	layout := layoutOf(left, right)

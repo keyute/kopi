@@ -1954,6 +1954,38 @@ func TestStatusReportsShell(t *testing.T) {
 	assert.False(t, denied.c.Status().Shell)
 }
 
+func TestStatusCountsRunningShellsByOwner(t *testing.T) {
+	h := newHarness(t, pigruntimetest.NewSandbox(t), Config{})
+	assert.Empty(t, h.c.Status().ShellsByOwner)
+	h.c.workflows = map[string]*workflowRun{"t3": {}}
+	for _, info := range []tool.TaskInfo{
+		{ID: "t1", Agent: "explorer", Status: tool.TaskRunning},
+		{ID: "t2", Agent: "worker", Status: tool.TaskRunning},
+		{ID: "t3", Agent: tool.WorkflowAgent, Status: tool.TaskRunning},
+		{ID: "t4", Owner: Main, Status: tool.TaskRunning},
+		{ID: "t5", Owner: "t1", Status: tool.TaskRunning},
+		{ID: "t6", Owner: "t1", Status: tool.TaskRunning},
+		{ID: "t7", Owner: "t2", Status: tool.TaskRunning},
+		{ID: "t8", Owner: Main, Status: tool.TaskCompleted},
+		{ID: "t9", Owner: "t1", Status: tool.TaskFailed},
+		{ID: "t10", Owner: "t2", Status: tool.TaskStopped},
+	} {
+		h.tasks.set(info)
+	}
+
+	s := h.c.Status()
+	assert.Equal(t, 4, s.Shells)
+	assert.Equal(t, map[string]int{Main: 1, "t1": 2, "t2": 1}, s.ShellsByOwner)
+	assert.Equal(t, 2, s.Agents)
+	assert.Equal(t, 1, s.Workflows)
+
+	h.tasks.set(tool.TaskInfo{ID: "t7", Owner: "t2", Status: tool.TaskCompleted})
+	next := h.c.Status()
+	assert.Equal(t, 3, next.Shells)
+	assert.Zero(t, next.ShellsByOwner["t2"])
+	assert.Equal(t, 1, s.ShellsByOwner["t2"], "the earlier snapshot stays unchanged")
+}
+
 func TestOpenEmitsConfigErrorsAfterTheSession(t *testing.T) {
 	first, second := errors.New("first"), errors.New("second")
 	h, _ := openHarness(t, Config{Errors: []error{first, second}})

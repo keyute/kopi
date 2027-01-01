@@ -47,7 +47,7 @@ Print mode is the fullscreen interface with no one at the terminal and one promp
 - `init` comes first, `result` last. `result` is also written for a failed or interrupted run, with `status` `failed` or `interrupted` and an `error`; the exit status stays as above. A start that fails before the session opens writes no lines.
 - `tool` is written when a call ends. `status` is `ok`, `failed`, `denied` or `interrupted`. A line carries what the call's row in the transcript shows, never the full result: its `title`, in the form a [row](#transcript) has before it succeeds, which can include a command, a path or an MCP call's arguments, and for a call that did not succeed a one-line `summary` of why, which can be the tool's own error text. Mind who can read the log of a public CI run.
 - `retry` is written when the provider request is retried, and `error` for an error the run reports on the way.
-- `agent` is on a `tool`, `retry` or `error` line that comes from a subagent or workflow agent rather than the main session: a subagent's task id, as [`/tasks`](#commands) lists it, or a workflow agent's session id.
+- `agent` is on a `tool`, `retry` or `error` line that comes from a subagent or workflow agent rather than the main session: a subagent's task id or a workflow agent's session id.
 - `usage` and `cost_usd` are the session's totals, as [`/usage`](#usage-1) shows them.
 
 `kopi -p --output-format stream-json "prompt" | jq -r 'select(.type=="result").result'` prints the reply.
