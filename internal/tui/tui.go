@@ -85,6 +85,7 @@ type Options struct {
 	Version       string
 	Keys          map[string][]string
 	StatusLine    config.StatusLine
+	Trusted       bool
 	Rows          config.Rows
 	ImageDir      string
 	Themes        Themes
@@ -123,7 +124,7 @@ func (f *Frontend) Run(ctx context.Context, interrupts <-chan os.Signal) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if f.commands == nil {
-		f.commands = app.NewStatusCommands(f.c.Status().Workspace, f.opts.StatusLine)
+		f.commands = app.NewStatusCommands(f.c.Status().Workspace, f.opts.Trusted, f.opts.StatusLine)
 	}
 	f.commands.Start(ctx, f.bridge.push)
 	defer f.commands.Close()

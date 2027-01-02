@@ -62,7 +62,7 @@ func TestRunQuitJoinsStatusDescendantCleanup(t *testing.T) {
 		"cmd": {Command: `sh -c 'exec 3>ready; printf r >&3; exec sleep 60' & wait`},
 	}
 	f := New(c, in, &lockedBuffer{}, opts)
-	runner := &heldStatusCommands{StatusCommands: app.NewStatusCommands(dir, opts.StatusLine), cleaned: make(chan struct{}), release: make(chan struct{}), returned: make(chan struct{})}
+	runner := &heldStatusCommands{StatusCommands: app.NewStatusCommands(dir, opts.Trusted, opts.StatusLine), cleaned: make(chan struct{}), release: make(chan struct{}), returned: make(chan struct{})}
 	f.commands = runner
 	defer close(runner.release)
 	done := make(chan error, 1)

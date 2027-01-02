@@ -47,7 +47,7 @@ type StatusCommands struct {
 	active    sync.WaitGroup
 }
 
-func NewStatusCommands(workspace string, line config.StatusLine) *StatusCommands {
+func NewStatusCommands(workspace string, trusted bool, line config.StatusLine) *StatusCommands {
 	s := &StatusCommands{workspace: workspace, runner: shellRunner{}}
 	seen := map[string]bool{}
 	names := config.SegmentNames(line.Left, line.Right)
@@ -60,7 +60,7 @@ func NewStatusCommands(workspace string, line config.StatusLine) *StatusCommands
 		interval, _ := time.ParseDuration(def.Interval)
 		s.commands = append(s.commands, &statusCommand{name: name, command: def.Command, interval: interval})
 	}
-	if slices.Contains(names, "changes") && gitBranch(workspace) != "" {
+	if trusted && slices.Contains(names, "changes") && gitBranch(workspace) != "" {
 		s.commands = append(s.commands, &statusCommand{name: "changes", command: changesCommand, changes: true})
 	}
 	return s

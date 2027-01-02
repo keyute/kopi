@@ -73,7 +73,7 @@ func (r *contextRunner) run(ctx context.Context, _, _ string) (string, error) {
 }
 
 func newTestStatusCommands(segment config.StatusSegment) (*StatusCommands, *fakeRunner, chan event.StatusCommandResult) {
-	s := NewStatusCommands("/work", config.StatusLine{Left: []string{"$git", "$git", "$mode"}, Right: []string{"(: $git)"}, Segments: map[string]config.StatusSegment{"git": segment, "unused": {Command: "never"}, "mode": {Command: "never"}}})
+	s := NewStatusCommands("/work", false, config.StatusLine{Left: []string{"$git", "$git", "$mode"}, Right: []string{"(: $git)"}, Segments: map[string]config.StatusSegment{"git": segment, "unused": {Command: "never"}, "mode": {Command: "never"}}})
 	r := &fakeRunner{release: make(chan runResult)}
 	s.runner = r
 	return s, r, make(chan event.StatusCommandResult, 16)
@@ -117,7 +117,7 @@ func TestStatusCommandsStartAndRefresh(t *testing.T) {
 
 func TestStatusCommandsCompleteIndependently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := NewStatusCommands("/work", config.StatusLine{
+		s := NewStatusCommands("/work", false, config.StatusLine{
 			Left: []string{"$first", "$second"},
 			Segments: map[string]config.StatusSegment{
 				"first":  {Command: "first-command"},
@@ -302,7 +302,7 @@ func newChangesStatusCommands(t *testing.T, repo, head bool, line config.StatusL
 	if head {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600))
 	}
-	s := NewStatusCommands(dir, line)
+	s := NewStatusCommands(dir, true, line)
 	r := &fakeRunner{release: make(chan runResult)}
 	s.runner = r
 	return s, r
@@ -310,10 +310,10 @@ func newChangesStatusCommands(t *testing.T, repo, head bool, line config.StatusL
 
 func TestStatusCommandsChangesRegistration(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		repo, head bool
-		left       []string
-		want       bool
+		name        string
+		repo, head  bool
+		left        []string
+		wantChanges bool
 	}{
 		{"named in a repository", true, true, []string{"$branch( $changes)"}, true},
 		{"outside a repository", false, false, []string{"$branch( $changes)"}, false},
@@ -321,13 +321,17 @@ func TestStatusCommandsChangesRegistration(t *testing.T) {
 		{"not named", true, true, []string{"$branch"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _ := newChangesStatusCommands(t, tc.repo, tc.head, config.StatusLine{Left: tc.left})
-			if !tc.want {
-				assert.Empty(t, s.commands)
-				return
+			line := config.StatusLine{
+				Left: tc.left, Right: []string{"$custom"},
+				Segments: map[string]config.StatusSegment{"custom": {Command: "custom-command"}},
 			}
-			require.Len(t, s.commands, 1)
-			assert.Equal(t, changesCommand, s.commands[0].command)
+			s, _ := newChangesStatusCommands(t, tc.repo, tc.head, line)
+			want := []*statusCommand{{name: "custom", command: "custom-command"}}
+			assert.Equal(t, want, NewStatusCommands(s.workspace, false, line).commands, "only custom commands are registered without trust")
+			if tc.wantChanges {
+				want = append(want, &statusCommand{name: "changes", command: changesCommand, changes: true})
+			}
+			assert.Equal(t, want, s.commands)
 		})
 	}
 }
