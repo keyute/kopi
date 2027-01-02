@@ -233,25 +233,13 @@ type statusLayout struct {
 	left, right []config.Format
 	separator   string
 	segments    map[string]config.StatusSegment
-	// mode is the entry that names the mode segment, the right side's first
-	// else the left side's first; nil when none does.
-	mode config.Format
 }
 
-func namesMode(f config.Format) bool { return slices.Contains(f.Segments(), "mode") }
-
 func newStatusLayout(line config.StatusLine) statusLayout {
-	l := statusLayout{
+	return statusLayout{
 		left: parseFormats(line.Left), right: parseFormats(line.Right),
 		separator: line.Separator, segments: line.Segments,
 	}
-	for _, side := range [][]config.Format{l.right, l.left} {
-		if i := slices.IndexFunc(side, namesMode); i >= 0 {
-			l.mode = side[i]
-			break
-		}
-	}
-	return l
 }
 
 // parseFormats parses entries the config has already validated.
@@ -261,41 +249,6 @@ func parseFormats(entries []string) []config.Format {
 		fs[i], _ = config.ParseFormat(e)
 	}
 	return fs
-}
-
-// renderParts draws f: lookup gives a segment's text, literal styles literal
-// text. A group draws only when a segment inside it does.
-func renderParts(f config.Format, lookup func(string) (string, bool), literal func(string) string) (string, bool) {
-	var b strings.Builder
-	shown := false
-	for _, p := range f {
-		switch p.Kind {
-		case config.Literal:
-			b.WriteString(literal(p.Text))
-		case config.Segment:
-			if text, ok := lookup(p.Text); ok {
-				b.WriteString(text)
-				shown = true
-			}
-		case config.Group:
-			if text, ok := renderParts(p.Parts, lookup, literal); ok {
-				b.WriteString(text)
-				shown = true
-			}
-		}
-	}
-	return b.String(), shown
-}
-
-// renderEntries draws each entry, leaving out those that draw nothing.
-func renderEntries(fs []config.Format, lookup func(string) (string, bool), literal func(string) string) []string {
-	var parts []string
-	for _, f := range fs {
-		if text, _ := renderParts(f, lookup, literal); text != "" {
-			parts = append(parts, text)
-		}
-	}
-	return parts
 }
 
 func (l statusLayout) lookup(in statusInput, th theme) func(string) (string, bool) {
@@ -308,10 +261,6 @@ func (l statusLayout) lookup(in statusInput, th theme) func(string) (string, boo
 		}
 		return "", false
 	}
-}
-
-func (l statusLayout) render(fs []config.Format, in statusInput, th theme) []string {
-	return renderEntries(fs, l.lookup(in, th), func(s string) string { return fg(th.text).Render(s) })
 }
 
 func renderUserSegment(name string, def config.StatusSegment, in statusInput, th theme) (string, bool) {
@@ -407,38 +356,16 @@ func isSGR(params string) bool {
 	return !strings.ContainsFunc(params, func(r rune) bool { return (r < '0' || r > '9') && r != ';' && r != ':' })
 }
 
-// statusLine sits two in from both edges. Left entries that do not fit
-// are dropped from its right end. At narrow widths the right side is
-// truncated, preserving the entry that names the mode when it fits.
+// statusLine draws the open view's status and shared session state.
 func statusLine(in statusInput, layout statusLayout, width int, th theme) string {
-	sep := fg(th.dim).Render(layout.separator)
-	right := strings.Join(layout.render(layout.right, in, th), sep) + "  "
-
-	r := row{head: "  ", left: layout.render(layout.left, in, th), sep: sep, right: right}
-	left, n := r.fitLeft(width)
-	if n == 0 {
-		left = ""
+	lookup := layout.lookup(in, th)
+	paint := func(s string) string { return fg(th.text).Render(s) }
+	r := row{
+		head: "  ", sep: fg(th.dim).Render(layout.separator), status: true,
+		left:  renderEntries(layout.left, lookup, paint, "branch"),
+		right: renderEntries(layout.right, lookup, paint, "branch"),
 	}
-	configuredMode := layout.mode != nil
-	var mode string
-	if configuredMode {
-		mode = strings.Join(layout.render([]config.Format{layout.mode}, in, th), "")
-	}
-	if r.rightCost() > width || (configuredMode && !strings.Contains(left+right, mode)) {
-		left = ""
-		right = ansi.Truncate(strings.TrimRight(right, " "), width, "")
-		if configuredMode && lipgloss.Width(mode) <= width {
-			others := slices.DeleteFunc(slices.Clone(layout.right), namesMode)
-			other := strings.Join(layout.render(others, in, th), sep)
-			budget := width - lipgloss.Width(mode) - lipgloss.Width(sep)
-			right = mode
-			if budget > 0 && other != "" {
-				right = ansi.Truncate(other, budget, "") + sep + mode
-			}
-		}
-	}
-	gap := max(0, width-lipgloss.Width(left)-lipgloss.Width(right))
-	return left + strings.Repeat(" ", gap) + right
+	return r.fit(width)
 }
 
 // modelID is the part of a "provider/id" model reference after the first

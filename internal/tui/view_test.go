@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
@@ -200,18 +202,41 @@ func TestBackgroundKeyIsInertInASubagentView(t *testing.T) {
 }
 
 func TestStatusLineFollowsTheShownView(t *testing.T) {
-	m, _ := agentsModel(t)
-	require.Contains(t, statusText(m), "model-1")
-	require.Contains(t, statusText(m), "10.0%")
+	m, c := agentsModel(t)
+	c.agents[0].Effort = "high"
+	send(m, event.TasksChanged{})
+	require.Contains(t, statusText(m), "model-1 high · 10.0%")
 
 	display(m, "t1")
-	assert.Contains(t, statusText(m), "sub-1")
-	assert.Contains(t, statusText(m), "25.0%")
+	assert.Contains(t, statusText(m), "sub-1 · 25.0%")
 	assert.NotContains(t, statusText(m), "model-1")
+	assert.NotContains(t, statusText(m), "high")
 
 	display(m, app.Main)
-	assert.Contains(t, statusText(m), "model-1")
-	assert.Contains(t, statusText(m), "10.0%")
+	assert.Contains(t, statusText(m), "model-1 high · 10.0%")
+}
+
+func TestDefaultSubagentActivityAcrossResizeAndViewSwitch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := agentsModel(t)
+		send(m, sub("t1", event.TurnStart{Prompt: "dig"}),
+			sub("t1", event.ToolStart{CallID: "a", Title: "Read settings.go"}),
+			sub("t1", event.ToolBegan{CallID: "a", At: time.Now()}))
+		footer := func() string { return lastRows(m, 1)[0] }
+		time.Sleep(hintDelay - time.Millisecond)
+		display(m, "t1")
+		assert.NotContains(t, footer(), "Read settings.go", "switching views does not reveal activity early")
+
+		time.Sleep(time.Millisecond)
+		m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 20})
+		assert.Contains(t, footer(), "explore")
+		assert.NotContains(t, footer(), "Read", "the activity gives way before the identity")
+
+		m.Update(tea.WindowSizeMsg{Width: 40, Height: 20})
+		assert.Contains(t, footer(), "explore · Read settings.go")
+		display(m, app.Main)
+		assert.Contains(t, footer(), "explore · Read settings.go", "activity belongs to the subagent, not the shown view")
+	})
 }
 
 func TestSubagentQueueShowsInItsViewOnly(t *testing.T) {

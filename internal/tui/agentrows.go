@@ -273,7 +273,7 @@ func (m *model) agentRow(e entry) string {
 	}
 	return m.row(e.ID, glyph, m.rows.subagentLayout, func(name string) (string, bool) {
 		return subagentSegments[name](e, m.th)
-	}).fit(m.width)
+	}, "agent", "activity").fit(m.width)
 }
 
 // cursorStyle is the gutter of the row id and the painter of its text: plain,
@@ -293,18 +293,17 @@ func (m *model) cursorStyle(id string) (string, func(string) string) {
 
 // row draws the entries of layout for the row id, indented two from the left
 // edge, with lookup giving each segment's text.
-func (m *model) row(id, glyph string, layout rowLayout, lookup func(string) (string, bool)) row {
+func (m *model) row(id, glyph string, layout rowLayout, lookup func(string) (string, bool), shrinkable ...string) row {
 	gutter, paint := m.cursorStyle(id)
 	paintedLookup := func(name string) (string, bool) {
 		text, ok := lookup(name)
 		return paint(text), ok
 	}
-	render := func(fs []config.Format) []string { return renderEntries(fs, paintedLookup, paint) }
-	r := row{head: paint(gutter + glyph + " "), left: render(layout.left), sep: paint(layout.separator)}
-	if parts := render(layout.right); len(parts) > 0 {
-		r.right = strings.Join(parts, r.sep) + "  "
+	return row{
+		head: paint(gutter + glyph + " "), sep: paint(layout.separator),
+		left:  renderEntries(layout.left, paintedLookup, paint, shrinkable...),
+		right: renderEntries(layout.right, paintedLookup, paint, shrinkable...),
 	}
-	return r
 }
 
 // syncFocus drops the focus while a dialog is open or no rows show, and moves a

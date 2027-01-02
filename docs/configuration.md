@@ -107,9 +107,11 @@ How skills are typed. Default `skill`, so `/skill:name`; lowercase letters, digi
 
 ## Status line
 
-`statusline` has `left` and `right` lists of entries. Each entry is a [format](#formats) naming built-in segments or your own `segments`. `separator` goes between entries (default ` · `); an entry that draws nothing is dropped with its separator.
+The status line describes the open view and shared session state. `statusline` has `left` and `right` lists of entries. Each entry is a [format](#formats) naming built-in segments or your own `segments`. `separator` goes between entries (default ` · `); an entry that draws nothing is dropped with its separator.
 
-Defaults: left `$model`, `$context`, `$branch( $changes)`; right `$notice`, `$compaction`, `$shells`, `$ultracode`, `$sandbox`, `$mode`. A `right` list you set replaces the default, so it must name `$compaction` to show it.
+Defaults: left `$model( $effort)`, `$context`, `$branch`; right `$notice`, `$compaction`, `$shells`, `$ultracode`, `$sandbox`, `$mode`. A `right` list you set replaces the default, so it must name `$compaction` to show it.
+
+When space runs out, entries nearest the centre give way first. Put important entries first on the left and last on the right. A configured `$mode` entry stays visible when it fits.
 
 ### Formats
 
@@ -151,7 +153,7 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 
 - `model`, `effort`, `context`, `compaction`, `tokens`, `tools` and `cost` follow the open view; `total` is always the whole session. `cost` and `total` are list-price estimates, see [`/usage`](usage.md#usage-1).
 - `<window>` is `5h`, `wk`, `mo`, `mo_code`, `premium` or `chat`; [Plan limits](providers.md#plan-limits) lists which providers have which. These segments are not in the default layout, and naming one makes Kopi call the provider's usage endpoint.
-- `changes` makes Kopi run `git diff` in the workspace, unsandboxed and in any folder, trusted or not, when the workspace is in a repository at start. A clean or process filter from the repository's or your git config still runs on files `.gitattributes` assigns to it. Untracked files are not counted.
+- `changes` is opt-in. Naming it makes Kopi run `git diff` in the workspace, unsandboxed and in any folder, trusted or not, when the workspace is in a repository at start. A clean or process filter from the repository's or your git config still runs on files `.gitattributes` assigns to it. Untracked files are not counted.
 
 A `segments` entry has a name (letters, digits, `_`), either `text` or `command`, and an optional `color`: a theme role such as `accent`, `#rgb`, `#rrggbb` or 0 to 255. A `command` runs with `sh -c` in the workspace, unsandboxed, with a 5 second timeout: at start, when a turn starts, on every status refresh and on an optional `interval` (`"30s"`, at least 1s). It shows the first line of stdout, and is hidden while the command fails or prints nothing.
 
@@ -162,11 +164,11 @@ A `segments` entry has a name (letters, digits, `_`), either `text` or `command`
 
 ## Rows
 
-`rows` sets the `left` and `right` entries of the rows under the status line, one kind each: `rows.subagent` for a subagent's row in the [agent rows](subagents.md#agent-rows) and `rows.workflow` for a [workflow](workflows.md#footer-row)'s. Entries use the status line's [format syntax](#formats) and each kind has its own `separator`; for example `{"rows": {"subagent": {"left": ["$agent", "$activity"], "right": ["$state( $elapsed)", "$id"]}}}`. The `main` row is fixed, and there are no user-defined segments. At most five rows show.
+Each row below the status line describes its own work, regardless of the open view. `rows` sets the `left` and `right` entries of each kind: `rows.subagent` for a subagent's row in the [agent rows](subagents.md#agent-rows) and `rows.workflow` for a [workflow](workflows.md#footer-row)'s. Entries use the status line's [format syntax](#formats) and give way in the same order. Each kind has its own `separator`; for example `{"rows": {"subagent": {"left": ["$agent", "$activity"], "right": ["$state( $elapsed)", "$id"]}}}`. The `main` row is fixed, and there are no user-defined segments. At most five rows show.
 
 ### `rows.subagent`
 
-Defaults: left `$agent`, `$model`; right `$shells`, `$tokens`, `$elapsed`.
+Defaults: left `$agent`, `$activity`; right `$shells`, `$elapsed`.
 
 | Segment | Shows |
 | --- | --- |
@@ -185,7 +187,7 @@ Defaults: left `$agent`, `$model`; right `$shells`, `$tokens`, `$elapsed`.
 
 ### `rows.workflow`
 
-Defaults: left `workflow › $description`, `$phase`; right `$bar  $progress`, `$failed`, `$elapsed`.
+Defaults: left `workflow › $description`, `$phase`; right `$bar`, `$progress`, `$failed`, `$elapsed`.
 
 | Segment | Shows |
 | --- | --- |

@@ -973,7 +973,7 @@ func TestEntriesSortedWithUnsetKeysAndOrigins(t *testing.T) {
 	assert.Contains(t, entries, Entry{Key: "instructionFallbacks", Value: `["CLAUDE.md"]`, Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "keys.submit", Value: `["enter"]`, Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "keys.newline", Value: `["shift+enter","alt+enter","ctrl+j"]`, Origin: "default"})
-	assert.Contains(t, entries, Entry{Key: "statusline.left", Value: `["$model","$context","$branch( $changes)"]`, Origin: "default"})
+	assert.Contains(t, entries, Entry{Key: "statusline.left", Value: `["$model( $effort)","$context","$branch"]`, Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "statusline.right", Value: `["$notice","$compaction","$shells","$ultracode","$sandbox","$mode"]`, Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "terminal.title", Value: "true", Origin: "default"})
 	assert.Contains(t, entries, Entry{Key: "terminal.progress", Value: "false", Origin: "default"})

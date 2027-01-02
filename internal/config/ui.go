@@ -164,13 +164,13 @@ func DefaultKeys() map[string][]string {
 }
 
 func DefaultStatusLine() StatusLine {
-	return StatusLine{Left: []string{"$model", "$context", "$branch( $changes)"}, Right: []string{"$notice", "$compaction", "$shells", "$ultracode", "$sandbox", "$mode"}, Separator: " · "}
+	return StatusLine{Left: []string{"$model( $effort)", "$context", "$branch"}, Right: []string{"$notice", "$compaction", "$shells", "$ultracode", "$sandbox", "$mode"}, Separator: " · "}
 }
 
 func DefaultRows() Rows {
 	return Rows{
-		Subagent: Line{Left: []string{"$agent", "$model"}, Right: []string{"$shells", "$tokens", "$elapsed"}, Separator: " · "},
-		Workflow: Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar  $progress", "$failed", "$elapsed"}, Separator: " · "},
+		Subagent: Line{Left: []string{"$agent", "$activity"}, Right: []string{"$shells", "$elapsed"}, Separator: " · "},
+		Workflow: Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar", "$progress", "$failed", "$elapsed"}, Separator: " · "},
 	}
 }
 

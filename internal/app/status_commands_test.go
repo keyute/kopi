@@ -293,7 +293,7 @@ func TestStatusCommandsRejectsQueuedExecutionAfterClose(t *testing.T) {
 	assert.Empty(t, r.started())
 }
 
-func newChangesStatusCommands(t *testing.T, repo, head bool, left ...string) (*StatusCommands, *fakeRunner) {
+func newChangesStatusCommands(t *testing.T, repo, head bool, line config.StatusLine) (*StatusCommands, *fakeRunner) {
 	t.Helper()
 	dir := t.TempDir()
 	if repo {
@@ -302,7 +302,7 @@ func newChangesStatusCommands(t *testing.T, repo, head bool, left ...string) (*S
 	if head {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600))
 	}
-	s := NewStatusCommands(dir, config.StatusLine{Left: left})
+	s := NewStatusCommands(dir, line)
 	r := &fakeRunner{release: make(chan runResult)}
 	s.runner = r
 	return s, r
@@ -321,7 +321,7 @@ func TestStatusCommandsChangesRegistration(t *testing.T) {
 		{"not named", true, true, []string{"$branch"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _ := newChangesStatusCommands(t, tc.repo, tc.head, tc.left...)
+			s, _ := newChangesStatusCommands(t, tc.repo, tc.head, config.StatusLine{Left: tc.left})
 			if !tc.want {
 				assert.Empty(t, s.commands)
 				return
@@ -332,18 +332,36 @@ func TestStatusCommandsChangesRegistration(t *testing.T) {
 	}
 }
 
+func TestDefaultStatusCommandsDoNotRunChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg, err := config.Resolve(config.Defaults())
+		require.NoError(t, err)
+		s, _ := newChangesStatusCommands(t, true, true, cfg.Config.StatusLine)
+		r := &contextRunner{started: make(chan context.Context, 1)}
+		s.runner = r
+		s.Start(t.Context(), func(event.Event) {})
+		t.Cleanup(s.Close)
+		synctest.Wait()
+		assert.Empty(t, r.started, "default status line does not run git diff at startup")
+
+		s.Observe(event.TurnStart{})
+		synctest.Wait()
+		assert.Empty(t, r.started, "default status line does not run git diff on refresh")
+	})
+}
+
 func TestStatusCommandsChangesPublishAndTurnStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var logs bytes.Buffer
 		previous := slog.Default()
 		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 		defer slog.SetDefault(previous)
-		s, r := newChangesStatusCommands(t, true, true, "$branch( $changes)")
+		s, r := newChangesStatusCommands(t, true, true, config.StatusLine{Left: []string{"$branch( $changes)"}})
 		published := make(chan event.Event, 4)
 		s.Start(t.Context(), func(ev event.Event) { published <- ev })
 		t.Cleanup(s.Close)
 		synctest.Wait()
-		require.Len(t, r.started(), 1)
+		require.Equal(t, []string{s.workspace + ": " + changesCommand}, r.started())
 		r.release <- runResult{out: " 2 files changed, 12 insertions(+), 3 deletions(-)\n"}
 		assert.Equal(t, event.Changes{Added: 12, Removed: 3}, <-published)
 
@@ -359,7 +377,7 @@ func TestStatusCommandsChangesPublishAndTurnStart(t *testing.T) {
 
 func TestStatusCommandsChangesRefreshDuringRunReruns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, r := newChangesStatusCommands(t, true, true, "$branch( $changes)")
+		s, r := newChangesStatusCommands(t, true, true, config.StatusLine{Left: []string{"$branch( $changes)"}})
 		published := make(chan event.Event, 4)
 		s.Start(t.Context(), func(ev event.Event) { published <- ev })
 		t.Cleanup(s.Close)
@@ -382,7 +400,7 @@ func TestStatusCommandsChangesRefreshDuringRunReruns(t *testing.T) {
 
 func TestStatusCommandsChangesTimeoutKeepsLastCounts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, _ := newChangesStatusCommands(t, true, true, "$branch( $changes)")
+		s, _ := newChangesStatusCommands(t, true, true, config.StatusLine{Left: []string{"$branch( $changes)"}})
 		r := &contextRunner{started: make(chan context.Context, 1)}
 		s.runner = r
 		published := make(chan event.Event, 4)

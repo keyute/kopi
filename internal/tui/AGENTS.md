@@ -30,6 +30,12 @@ These are the rules for adding something.
 - State never rests on the step between two neutrals. A running operation carries a spinner in its marker cell, in the marker's own colour. Group summaries never spin. Every spinner draws the frame of the model's animation timestamp, including on non-tick redraws; the bubbles spinner only ticks.
 - The function that places text records its span. Selection and copy read spans, never what a cell holds.
 
+## Footers
+
+- The status line describes the open view and shared session state. Each row describes its own work.
+- Default to what helps users orient or act. Repeat information only for a different purpose.
+- Put identity first in default rows. Only the row fitter decides what shrinks or disappears.
+
 ## Markdown
 
 - goldmark parses, `markdown.go` draws. Something new is a new case in `block`, `inline` or `code`, never a pass over the text or the rows. `TestMarkdownProperties` holds every case.
