@@ -61,7 +61,7 @@ A launch and its end show as rows in the transcript; the end opens to the final 
 
 ### Agent rows
 
-While a subagent runs, rows show under the status line: `main`, then one per running subagent. Press Down from the last input line to reach them, then Enter to open a subagent's view or the [`stop-agent`](configuration.md#keys) key to stop it. [`rows.subagent`](configuration.md#rowssubagent) sets what a row shows.
+While a subagent runs, rows show under the status line: `main`, then one per running subagent. Press Down from the last input line to reach them, then Enter to open a subagent's view or the [`stop-agent`](configuration.md#keys) key to stop it. [`rows.main`](configuration.md#rowsmain) and [`rows.subagent`](configuration.md#rowssubagent) set what each kind of row shows.
 
 ### Views
 

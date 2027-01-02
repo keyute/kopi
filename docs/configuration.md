@@ -164,7 +164,15 @@ A `segments` entry has a name (letters, digits, `_`), either `text` or `command`
 
 ## Rows
 
-Each row below the status line describes its own work, regardless of the open view. `rows` sets the `left` and `right` entries of each kind: `rows.subagent` for a subagent's row in the [agent rows](subagents.md#agent-rows) and `rows.workflow` for a [workflow](workflows.md#footer-row)'s. Entries use the status line's [format syntax](#formats) and give way in the same order. Each kind has its own `separator`; for example `{"rows": {"subagent": {"left": ["$agent", "$activity"], "right": ["$state( $elapsed)", "$id"]}}}`. The `main` row is fixed, and there are no user-defined segments. At most five rows show.
+Each row below the status line describes its own work, regardless of the open view. `rows.main` and `rows.subagent` configure the [agent rows](subagents.md#agent-rows); `rows.workflow` configures a [workflow](workflows.md#footer-row)'s row. Each kind has `left` and `right` lists and its own `separator` (default ` · `). Entries use the status line's [format syntax](#formats) and give way in the same order. There are no user-defined row segments. At most five rows show.
+
+### `rows.main`
+
+Defaults: left `$agent`; right empty. The available segments are the same as for [`rows.subagent`](#rowssubagent) except `state` and `id`, which are rejected. `$agent` shows `main`, and `$shells` counts only the main session's background shells, including your background commands.
+
+```json
+{"rows":{"main":{"left":["$agent","$activity"],"right":["$context","$elapsed"]}}}
+```
 
 ### `rows.subagent`
 

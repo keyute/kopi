@@ -55,8 +55,11 @@ var LimitSegments = func() []string {
 // StatusSegments lists every segment the status line can show.
 var StatusSegments = slices.Concat([]string{"model", "effort", "context", "tools", "cost", "total", "branch", "mode", "notice", "compaction", "sandbox", "agents", "shells", "own_shells", "workflows", "ultracode", "tokens", "changes", "cwd"}, LimitSegments)
 
+// MainSegments lists every segment the main row can show.
+var MainSegments = []string{"agent", "shells", "tokens", "model", "effort", "context", "tools", "cost", "elapsed", "activity"}
+
 // SubagentSegments lists every segment a subagent row can show.
-var SubagentSegments = []string{"agent", "shells", "tokens", "model", "effort", "context", "tools", "cost", "elapsed", "state", "activity", "id"}
+var SubagentSegments = slices.Concat(MainSegments, []string{"state", "id"})
 
 // WorkflowSegments lists every segment a workflow row can show.
 var WorkflowSegments = []string{"description", "bar", "progress", "failed", "phase", "elapsed", "id"}
@@ -82,6 +85,7 @@ type Line struct {
 
 // Rows holds the layout of each kind of row under the status line.
 type Rows struct {
+	Main     Line `koanf:"main"`
 	Subagent Line `koanf:"subagent"`
 	Workflow Line `koanf:"workflow"`
 }
@@ -97,6 +101,7 @@ type rowKind struct {
 // kinds lists every kind of row; a new kind is one entry here.
 func (r Rows) kinds() []rowKind {
 	return []rowKind{
+		{"rows.main", r.Main, MainSegments},
 		{"rows.subagent", r.Subagent, SubagentSegments},
 		{"rows.workflow", r.Workflow, WorkflowSegments},
 	}
@@ -169,6 +174,7 @@ func DefaultStatusLine() StatusLine {
 
 func DefaultRows() Rows {
 	return Rows{
+		Main:     Line{Left: []string{"$agent"}, Right: []string{}, Separator: " · "},
 		Subagent: Line{Left: []string{"$agent", "$activity"}, Right: []string{"$shells", "$elapsed"}, Separator: " · "},
 		Workflow: Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar", "$progress", "$failed", "$elapsed"}, Separator: " · "},
 	}

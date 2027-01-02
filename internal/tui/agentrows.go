@@ -9,6 +9,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/app"
@@ -29,24 +30,33 @@ const (
 type entry struct {
 	app.AgentStatus
 	shells int
-	// busy is whether a turn runs in the subagent, as its view saw it.
+	// busy is whether a turn runs in this session, as its view saw it.
 	busy bool
-	// since is when the subagent's running turn started, zero when none runs.
+	// since is when the running turn started, zero when none runs.
 	since time.Time
-	// activity is the title of the tool call running in the subagent, "" when none.
+	// activity is the title of the tool call running in this session, "" when none.
 	activity string
 }
 
 // rowLayout holds the parsed entries on each side of a row and the separator
 // between them.
 type rowLayout struct {
-	left, right []config.Format
-	separator   string
+	left, right               []config.Format
+	separator                 string
+	usesActivity, usesElapsed bool
 }
 
 func newRowLayout(line config.Line) rowLayout {
-	return rowLayout{left: parseFormats(line.Left), right: parseFormats(line.Right), separator: line.Separator}
+	layout := rowLayout{left: parseFormats(line.Left), right: parseFormats(line.Right), separator: line.Separator}
+	for _, f := range slices.Concat(layout.left, layout.right) {
+		names := f.Segments()
+		layout.usesActivity = layout.usesActivity || slices.Contains(names, "activity")
+		layout.usesElapsed = layout.usesElapsed || slices.Contains(names, "elapsed")
+	}
+	return layout
 }
+
+func (l rowLayout) clocked() bool { return l.usesActivity || l.usesElapsed }
 
 // agentTitle is a subagent's or workflow's name and, cut to a width, what it was
 // started for.
@@ -64,6 +74,9 @@ type subagentSegment func(entry, theme) (string, bool)
 // subagentSegments is keyed by the config's subagent segment names.
 var subagentSegments = map[string]subagentSegment{
 	"agent": func(e entry, _ theme) (string, bool) {
+		if e.ID == app.Main {
+			return "main", true
+		}
 		return agentTitle(e.Agent, e.Description), true
 	},
 	"shells": func(e entry, _ theme) (string, bool) { return countText(e.shells, "shell"), e.shells > 0 },
@@ -92,10 +105,9 @@ var subagentSegments = map[string]subagentSegment{
 // agentRowsState is what the model keeps for the agent and workflow rows: their
 // layouts, the key focus, the window and the workflow dialogs' selections.
 type agentRowsState struct {
+	mainLayout     rowLayout
 	subagentLayout rowLayout
 	workflowLayout rowLayout
-	// usesActivity and usesElapsed report whether the subagent row shows those segments.
-	usesActivity, usesElapsed bool
 	// workflowSel is the number of the agent last selected in each workflow's
 	// dialog.
 	workflowSel map[string]int
@@ -103,6 +115,13 @@ type agentRowsState struct {
 	focus agentFocus
 	// agentFrom is the index of the first entry the agent rows' window shows.
 	agentFrom int
+}
+
+func (s *agentRowsState) agentLayout(id string) rowLayout {
+	if id == app.Main {
+		return s.mainLayout
+	}
+	return s.subagentLayout
 }
 
 // agentFocus is whether the agent rows have the keys and the session id of the
@@ -149,22 +168,18 @@ func (m *model) entries() []entry {
 	var es []entry
 	now := time.Now()
 	for _, a := range m.agents {
-		if a.ID == app.Main {
-			es = append(es, entry{AgentStatus: a})
-			continue
-		}
 		e := entry{AgentStatus: a, shells: m.status.ShellsByOwner[a.ID]}
 		held := false
 		if v := m.views[a.ID]; v != nil {
 			if e.busy = v.busy; e.busy {
 				e.since = v.turnStart
 			}
-			if m.rows.usesActivity {
+			if m.rows.agentLayout(a.ID).usesActivity {
 				e.activity, _ = v.tr.Running(func(c transcript.Call) bool { return due(c.ActiveSince, now) })
 			}
 			held = len(v.unsent) > 0
 		}
-		if !e.busy && !held && a.ID != m.shown {
+		if a.ID != app.Main && !e.busy && !held && a.ID != m.shown {
 			continue
 		}
 		es = append(es, e)
@@ -178,10 +193,12 @@ func (m *model) entries() []entry {
 // entryTicks reports whether an entry's elapsed time or activity, which is held
 // back until it is due, can change with the clock.
 func (m *model) entryTicks() bool {
-	if !m.rows.usesElapsed && !m.rows.usesActivity {
+	if !m.rows.mainLayout.clocked() && !m.rows.subagentLayout.clocked() {
 		return false
 	}
-	return slices.ContainsFunc(m.entries(), func(e entry) bool { return !e.since.IsZero() })
+	return slices.ContainsFunc(m.entries(), func(e entry) bool {
+		return !e.since.IsZero() && m.rows.agentLayout(e.ID).clocked()
+	})
 }
 
 // tickWanted reports whether anything on screen changes with the spinner's
@@ -267,13 +284,14 @@ func (m *model) agentRow(e entry) string {
 	if e.ID == m.shown {
 		glyph = "●"
 	}
-	if e.ID == app.Main {
-		gutter, paint := m.cursorStyle(e.ID)
-		return ansi.Truncate(paint(gutter+glyph+" main"), m.width, "")
-	}
-	return m.row(e.ID, glyph, m.rows.subagentLayout, func(name string) (string, bool) {
+	text := m.row(e.ID, glyph, m.rows.agentLayout(e.ID), func(name string) (string, bool) {
 		return subagentSegments[name](e, m.th)
 	}, "agent", "activity").fit(m.width)
+	if e.ID == app.Main && m.rows.focus.on && m.rows.focus.id == app.Main {
+		// Keep the main cursor and title in one painted span when their colours match.
+		return uv.Lines(uv.NewStyledString(text).Lines(ansi.GraphemeWidth)).Render()
+	}
+	return text
 }
 
 // cursorStyle is the gutter of the row id and the painter of its text: plain,
