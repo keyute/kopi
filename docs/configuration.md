@@ -124,7 +124,7 @@ When space runs out, entries nearest the centre give way first. Put important en
 | `\x` | The character `x`: `\$`, `\(`, `\)`, `\\` (in JSON, `"\\("`) |
 | anything else | Drawn as written |
 
-Every entry and group must name a segment; a bare `"mode"` is an error, as is an unknown segment or an unbalanced parenthesis, and errors stop Kopi at start. `$branch( $changes)` draws `main +12 -3`, `main` when nothing changed, and nothing outside a repository.
+Every entry and group must name a segment; a bare `"mode"` is an error, as is an unknown segment or an unbalanced parenthesis, and errors stop Kopi at start. `$branch( $changes)` draws `main +12 -3` when counts are available, `main` without counts, and nothing outside a repository.
 
 ### Segments
 
@@ -153,7 +153,7 @@ Every entry and group must name a segment; a bare `"mode"` is an error, as is an
 
 - `model`, `effort`, `context`, `compaction`, `tokens`, `tools` and `cost` follow the open view; `total` is always the whole session. `cost` and `total` are list-price estimates, see [`/usage`](usage.md#usage-1).
 - `<window>` is `5h`, `wk`, `mo`, `mo_code`, `premium` or `chat`; [Plan limits](providers.md#plan-limits) lists which providers have which. These segments are not in the default layout, and naming one makes Kopi call the provider's usage endpoint.
-- `changes` is opt-in. Naming it makes Kopi run `git diff` in the workspace, unsandboxed and in any folder, trusted or not, when the workspace is in a repository at start. A clean or process filter from the repository's or your git config still runs on files `.gitattributes` assigns to it. Untracked files are not counted.
+- `changes` is opt-in and runs only when the start directory is [trusted](trust.md#folder-trust) and in a Git repository. Naming it makes Kopi run `git diff` unsandboxed. Git can run clean or process filters configured in the repository's or your Git config for files assigned to them by `.gitattributes`. Untracked files are not counted.
 
 A `segments` entry has a name (letters, digits, `_`), either `text` or `command`, and an optional `color`: a theme role such as `accent`, `#rgb`, `#rrggbb` or 0 to 255. A `command` runs with `sh -c` in the workspace, unsandboxed, with a 5 second timeout: at start, when a turn starts, on every status refresh and on an optional `interval` (`"30s"`, at least 1s). It shows the first line of stdout, and is hidden while the command fails or prints nothing.
 

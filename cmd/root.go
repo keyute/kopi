@@ -653,6 +653,7 @@ func (s *rootStart) newFrontend(c *app.Controller) frontend {
 		Version:       kopiVersion(),
 		Keys:          s.resolved.Config.Keys,
 		StatusLine:    s.resolved.Config.StatusLine,
+		Trusted:       s.set.Trusted,
 		Rows:          s.resolved.Config.Rows,
 		ImageDir:      s.paths.ImageDir,
 		Themes:        s.themes,
