@@ -230,7 +230,10 @@ func TestCursorPaintsTheMainRow(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	require.Equal(t, app.Main, m.rows.focus.id)
 
-	assert.Equal(t, fg(m.th.accent).Render(cursorMark+"● main"), m.agentRows(10)[0])
+	row := m.agentRows(10)[0]
+	accent := fg(m.th.accent)
+	assert.Equal(t, accent.Render(cursorMark+"● ")+accent.Render("main"), row)
+	assert.Equal(t, "❭ ● main", ansi.Strip(row))
 }
 
 func TestStateAndIDSegments(t *testing.T) {
@@ -316,10 +319,12 @@ func TestActivityIsTheLatestCallThatIsDue(t *testing.T) {
 		send(m, sub("t1", event.TurnStart{Prompt: "dig"}),
 			sub("t1", event.ToolStart{CallID: "a", Title: "Bash long"}), sub("t1", event.ToolBegan{CallID: "a", At: now.Add(-time.Minute)}),
 			sub("t1", event.ToolStart{CallID: "b", Title: "Read short"}), sub("t1", event.ToolBegan{CallID: "b", At: now}))
-		assert.Equal(t, "Bash long", m.entries()[1].activity, "the long call shows past a newer short one")
+		m.arrange()
+		assert.Equal(t, []string{"  ● main", "  ○ Bash long"}, lastRows(m, 2), "the long call shows past a newer short one")
 
 		send(m, sub("t1", event.ToolEnd{CallID: "a"}))
-		assert.Empty(t, m.entries()[1].activity, "nothing shows until the remaining call is due")
+		m.arrange()
+		assert.Equal(t, []string{"  ● main", "  ○"}, lastRows(m, 2), "nothing shows until the remaining call is due")
 		assert.True(t, m.entryTicks(), "without $elapsed the ticks still reach the moment it is due")
 
 		time.Sleep(hintDelay)
@@ -570,20 +575,18 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 }
 
 func TestAgentRowShortensActivityBeforeDroppingItsEntry(t *testing.T) {
-	agent := explorer("t1")
-	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "(read: $activity)"}), agent)
-	e := entry{AgentStatus: agent, activity: "Read all loader files"}
-	assert.Equal(t, "  ○ explorer › Find the config loader · read: Read all load…", ansi.Strip(m.agentRow(e)))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "(read: $activity)"}), explorer("t1"))
+	send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Read all loader files"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)}))
+	assert.Equal(t, "  ○ explorer › Find the config loader · read: Read all load…", ansi.Strip(m.agentRows(10)[1]))
 
 	m.Update(tea.WindowSizeMsg{Width: 52, Height: 20})
-	assert.Equal(t, "  ○ explorer › Find the config loader", ansi.Strip(m.agentRow(e)))
+	assert.Equal(t, "  ○ explorer › Find the config loader", ansi.Strip(m.agentRows(10)[1]))
 }
 
 func TestAgentRowKeepsActivityAtItsFloorWhenIdentityShrinksFurther(t *testing.T) {
-	agent := explorer("t1")
-	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), agent)
-	e := entry{AgentStatus: agent, activity: "Read all loader files"}
-	assert.Equal(t, "  ○ explore… Read all lo…", ansi.Strip(m.agentRow(e)))
+	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), explorer("t1"))
+	send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Read all loader files"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)}))
+	assert.Equal(t, "  ○ explore… Read all lo…", ansi.Strip(m.agentRows(10)[1]))
 }
 
 func TestDefaultFootersShrinkAndGrowLikeAFreshScreen(t *testing.T) {

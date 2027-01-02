@@ -9,7 +9,6 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/app"
@@ -166,16 +165,12 @@ func compactCount(n int) string {
 // shown or holding handed-back input. Without a subagent entry there are none.
 func (m *model) entries() []entry {
 	var es []entry
-	now := time.Now()
 	for _, a := range m.agents {
 		e := entry{AgentStatus: a, shells: m.status.ShellsByOwner[a.ID]}
 		held := false
 		if v := m.views[a.ID]; v != nil {
 			if e.busy = v.busy; e.busy {
 				e.since = v.turnStart
-			}
-			if m.rows.agentLayout(a.ID).usesActivity {
-				e.activity, _ = v.tr.Running(func(c transcript.Call) bool { return due(c.ActiveSince, now) })
 			}
 			held = len(v.unsent) > 0
 		}
@@ -284,14 +279,14 @@ func (m *model) agentRow(e entry) string {
 	if e.ID == m.shown {
 		glyph = "●"
 	}
-	text := m.row(e.ID, glyph, m.rows.agentLayout(e.ID), func(name string) (string, bool) {
+	layout := m.rows.agentLayout(e.ID)
+	if v := m.views[e.ID]; layout.usesActivity && v != nil {
+		now := time.Now()
+		e.activity, _ = v.tr.Running(func(c transcript.Call) bool { return due(c.ActiveSince, now) })
+	}
+	return m.row(e.ID, glyph, layout, func(name string) (string, bool) {
 		return subagentSegments[name](e, m.th)
 	}, "agent", "activity").fit(m.width)
-	if e.ID == app.Main && m.rows.focus.on && m.rows.focus.id == app.Main {
-		// Keep the main cursor and title in one painted span when their colours match.
-		return uv.Lines(uv.NewStyledString(text).Lines(ansi.GraphemeWidth)).Render()
-	}
-	return text
 }
 
 // cursorStyle is the gutter of the row id and the painter of its text: plain,
