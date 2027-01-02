@@ -2293,6 +2293,12 @@ func TestScreenProperties(t *testing.T) {
 			return configured(t, func(m *model, _ *fakeController) { history(m); typeText(m, linesOf(10)) })
 		}},
 		{"menu", func(t *testing.T) *model { m, _ := newMenuModel(t, 80, 24); settle(m, keys(m, "/")); return m }},
+		{"resume menu", func(t *testing.T) *model {
+			m, c := newMenuModel(t, 80, 24)
+			c.args["resume"] = []app.Candidate{{Value: "abc123", Label: long, Modified: time.Now()}}
+			settle(m, keys(m, "/resume "))
+			return m
+		}},
 		{"queued input", func(t *testing.T) *model { return configured(t, func(m *model, c *fakeController) { queueTwo(m, c) }) }},
 		{"agent and workflow rows", func(t *testing.T) *model { m, _ := workflowRows(t); return m }},
 		{"focused custom main row while viewing a child", func(t *testing.T) *model {

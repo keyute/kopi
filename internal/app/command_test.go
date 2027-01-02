@@ -50,15 +50,45 @@ func TestArgumentsListsSessionsForResume(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, cs)
 
-	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("answer")})
+	h.faux.SetResponses([]ai.FauxResponseStep{pigruntimetest.Text("first"), pigruntimetest.Text("second"), pigruntimetest.Text("third")})
 	h.turn(t, "first line\nsecond line")
+	saved := h.c.Status().SessionID
 	cs, err = h.c.Arguments("resume", "")
 	require.NoError(t, err)
-	require.Len(t, cs, 1)
-	assert.Equal(t, h.c.Status().SessionID, cs[0].Value)
-	assert.NotEmpty(t, cs[0].Label)
-	assert.Contains(t, cs[0].Description, "first line")
-	assert.NotContains(t, cs[0].Description, "second line")
+	assert.Empty(t, cs, "the active session is not suggested even after it is saved")
+
+	require.NoError(t, h.c.NewSession(t.Context()))
+	h.turn(t, "another prompt")
+	titled := h.c.Status().SessionID
+	require.NoError(t, h.c.main.sess.SetName("Fix flaky tests"))
+	require.NoError(t, h.c.NewSession(t.Context()))
+	h.turn(t, "active prompt")
+	active := h.c.Status().SessionID
+
+	sessions, err := h.c.Sessions()
+	require.NoError(t, err)
+	require.Len(t, sessions, 3, "the underlying list still includes the active session")
+	cs, err = h.c.Arguments("resume", "")
+	require.NoError(t, err)
+	require.Len(t, cs, 2)
+	labels := map[string]string{saved: "first line", titled: "Fix flaky tests"}
+	var want []Candidate
+	for _, s := range sessions {
+		if label, ok := labels[s.ID]; ok {
+			assert.False(t, s.Modified.IsZero())
+			want = append(want, Candidate{Value: s.ID, Label: label, Modified: s.Modified})
+		}
+	}
+	assert.NotContains(t, values(cs), active)
+	assert.Equal(t, want, cs, "the list keeps newest-first order and modification times")
+	assert.Equal(t, []string{saved}, values(Match(Query{Kind: KindArgument, Command: "resume", Text: "fst line"}, cs)))
+	assert.Empty(t, Match(Query{Kind: KindArgument, Command: "resume", Text: "second line"}, cs))
+
+	switched := subscribeTo[event.SessionChanged](h.c)
+	_, err = h.c.Submit(t.Context(), Main, "/resume "+saved)
+	require.NoError(t, err)
+	assert.Equal(t, saved, receiveEvent(t, switched).SessionID)
+	assertSwitchDone(t, h)
 
 	for _, name := range []string{"execute", "nope"} {
 		cs, err := h.c.Arguments(name, "")
