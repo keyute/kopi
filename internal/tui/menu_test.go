@@ -2,10 +2,13 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,6 +17,11 @@ import (
 )
 
 var tab = tea.KeyPressMsg{Code: tea.KeyTab}
+
+var (
+	resumeBugRow   = "fix the bug" + strings.Repeat(" ", 44) + "now"
+	resumeTestsRow = "add tests" + strings.Repeat(" ", 40) + "Yesterday"
+)
 
 func newMenuModel(t *testing.T, width, height int) (*model, *fakeController) {
 	t.Helper()
@@ -27,9 +35,10 @@ func newMenuModel(t *testing.T, width, height int) (*model, *fakeController) {
 		{Name: "help", Summary: "list commands"},
 		{Name: "quit", Summary: "exit kopi"},
 	}
+	now := time.Now()
 	c.args = map[string][]app.Candidate{"plan": {{Value: "open", Description: "edit the plan file"}}, "resume": {
-		{Value: "abc123", Label: "2h ago", Description: "fix the bug"},
-		{Value: "def456", Label: "1d ago", Description: "add tests"},
+		{Value: "abc123", Label: "fix the bug", Modified: now},
+		{Value: "def456", Label: "add tests", Modified: now.AddDate(0, 0, -1)},
 	}}
 	c.files = []app.Candidate{{Value: "a.go"}, {Value: "dir/"}, {Value: "dir/b.go"}, {Value: "my file.txt"}}
 	return m, c
@@ -113,6 +122,57 @@ func TestMenuTruncatesAndDropsDescriptionsWhenNarrow(t *testing.T) {
 	assert.Equal(t, []string{"❭ /plan", "  /execute", "  /status", "  /new", "  /resume", "  1 of 7"}, menuText(m))
 }
 
+func TestResumeMenuFitsTitleAndRightAlignsRecency(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := newMenuModel(t, 56, 30)
+		c.args["resume"] = []app.Candidate{
+			{Value: "abc123", Label: strings.Repeat("界", 30), Modified: time.Now()},
+			{Value: "def456", Modified: time.Date(1985, 12, 4, 12, 0, 0, 0, time.Local)},
+		}
+		settle(m, keys(m, "/resume "))
+
+		rows := menuText(m)
+		require.Len(t, rows, 2)
+		assert.Equal(t, "❭ "+strings.Repeat("界", 24)+"…  now", rows[0], "more than 32 cells of title fit")
+		assert.Equal(t, "  def456"+strings.Repeat(" ", 37)+"Dec 4, 1985", rows[1], "missing title falls back to the ID")
+		for _, row := range rows {
+			assert.Equal(t, m.width, ansi.StringWidth(row), "the recency reaches the right edge")
+		}
+		styled := m.menuRows()
+		assert.Contains(t, styled[0], fg(m.th.accent).Render("now"))
+		assert.Contains(t, styled[1], fg(m.th.text).Render("def456"))
+		assert.Contains(t, styled[1], fg(m.th.muted).Render("Dec 4, 1985"))
+
+		m.Update(tea.WindowSizeMsg{Width: minWidth, Height: 30})
+		assert.Equal(t, []string{"❭ " + strings.Repeat("界", 6) + "…  now", "  def456"}, menuText(m))
+	})
+}
+
+func TestSessionRecency(t *testing.T) {
+	local := time.FixedZone("UTC-8", -8*60*60)
+	now := time.Date(2026, 6, 20, 3, 20, 0, 0, local)
+	newYear := time.Date(2026, 1, 1, 0, 1, 0, 0, local)
+	for _, tc := range []struct {
+		name          string
+		now, modified time.Time
+		want          string
+	}{
+		{"under a minute", now, now.Add(-59 * time.Second), "now"},
+		{"minute boundary", now, now.Add(-time.Minute), "1m ago"},
+		{"minutes", now, now.Add(-12*time.Minute - 35*time.Second), "12m ago"},
+		{"hours", now, now.Add(-3*time.Hour - 12*time.Minute), "3h ago"},
+		{"yesterday less than 24h ago", now, now.Add(-4 * time.Hour), "Yesterday"},
+		{"yesterday more than 24h ago", now, now.Add(-26 * time.Hour), "Yesterday"},
+		{"earlier this year", now, now.AddDate(0, 0, -2), "Jun 18"},
+		{"earlier year", now, time.Date(2025, 12, 4, 20, 0, 0, 0, local), "Dec 4, 2025"},
+		{"yesterday across new year", newYear, newYear.Add(-2 * time.Minute), "Yesterday"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, sessionRecency(tc.now, tc.modified.UTC()))
+		})
+	}
+}
+
 func TestTabFillsCommandThenListsItsArguments(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := newMenuModel(t, 60, 30)
@@ -121,7 +181,7 @@ func TestTabFillsCommandThenListsItsArguments(t *testing.T) {
 		settle(m, press(m, tab))
 
 		assert.Equal(t, "/resume ", m.composer.value())
-		assert.Equal(t, []string{"❭ 2h ago      fix the bug", "  1d ago      add tests"}, menuText(m))
+		assert.Equal(t, []string{"❭ " + resumeBugRow, "  " + resumeTestsRow}, menuText(m))
 
 		press(m, down)
 		settle(m, press(m, enter))
@@ -165,7 +225,7 @@ func TestEnterOnCommandWithArgumentFillsItIn(t *testing.T) {
 
 		assert.Empty(t, c.submitted)
 		assert.Equal(t, "/resume ", m.composer.value())
-		assert.Equal(t, []string{"❭ 2h ago      fix the bug", "  1d ago      add tests"}, menuText(m))
+		assert.Equal(t, []string{"❭ " + resumeBugRow, "  " + resumeTestsRow}, menuText(m))
 	})
 }
 
@@ -235,10 +295,24 @@ func TestEnterSendsAFullArgumentWithTheCursorBeforeIt(t *testing.T) {
 		for range len("def456") {
 			press(m, left)
 		}
-		assert.Equal(t, []string{"  2h ago      fix the bug", "  1d ago      add tests"}, menuText(m), "unlit")
+		assert.Equal(t, []string{"  " + resumeBugRow, "  " + resumeTestsRow}, menuText(m), "unlit")
 
 		press(m, enter)
 		assert.Equal(t, []string{"/resume def456"}, c.submitted)
+	})
+}
+
+func TestResumeSendsTheActiveIDAsTypedEvenWhenAnotherTitleMatches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := newMenuModel(t, 60, 30)
+		m.status.SessionID = "active-id"
+		c.args["resume"] = []app.Candidate{{Value: "saved-id", Label: "Fix active-id handling"}}
+		settle(m, keys(m, "/resume active-id"))
+		require.Equal(t, []string{"  Fix active-id handling"}, menuText(m), "the matching row is unlit")
+
+		press(m, enter)
+
+		assert.Equal(t, []string{"/resume active-id"}, c.submitted)
 	})
 }
 
@@ -250,10 +324,10 @@ func TestForwardDeleteToAFullArgumentUnlightsTheMenu(t *testing.T) {
 			press(m, left)
 		}
 		press(m, down)
-		require.Equal(t, []string{"  2h ago      fix the bug", "❭ 1d ago      add tests"}, menuText(m))
+		require.Equal(t, []string{"  " + resumeBugRow, "❭ " + resumeTestsRow}, menuText(m))
 
 		settle(m, press(m, del))
-		assert.Equal(t, []string{"  2h ago      fix the bug", "  1d ago      add tests"}, menuText(m), "unlit")
+		assert.Equal(t, []string{"  " + resumeBugRow, "  " + resumeTestsRow}, menuText(m), "unlit")
 		press(m, enter)
 		assert.Equal(t, []string{"/resume def456"}, c.submitted)
 	})
@@ -266,21 +340,21 @@ func TestUpDownAndTabLightAnUnlitMenu(t *testing.T) {
 		for range len("def456") {
 			press(m, left)
 		}
-		require.Equal(t, []string{"  2h ago      fix the bug", "  1d ago      add tests"}, menuText(m))
+		require.Equal(t, []string{"  " + resumeBugRow, "  " + resumeTestsRow}, menuText(m))
 		return m
 	}
 	synctest.Test(t, func(t *testing.T) {
 		m := unlit(t)
 		press(m, down)
-		assert.Equal(t, []string{"❭ 2h ago      fix the bug", "  1d ago      add tests"}, menuText(m))
+		assert.Equal(t, []string{"❭ " + resumeBugRow, "  " + resumeTestsRow}, menuText(m))
 
 		m = unlit(t)
 		press(m, up)
-		assert.Equal(t, []string{"  2h ago      fix the bug", "❭ 1d ago      add tests"}, menuText(m))
+		assert.Equal(t, []string{"  " + resumeBugRow, "❭ " + resumeTestsRow}, menuText(m))
 
 		m = unlit(t)
 		press(m, tab)
-		assert.Equal(t, []string{"❭ 2h ago      fix the bug", "  1d ago      add tests"}, menuText(m))
+		assert.Equal(t, []string{"❭ " + resumeBugRow, "  " + resumeTestsRow}, menuText(m))
 		assert.Equal(t, "/resume def456", m.composer.value(), "tab fills in only a lit row")
 		press(m, tab)
 		assert.Equal(t, "/resume abc123", m.composer.value())
@@ -601,8 +675,8 @@ func TestTypedArgumentMenuShowsNothingWhenTheLoadFails(t *testing.T) {
 func TestListArgumentIsLoadedOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c := newTypedMenuModel(t)
-		settle(m, keys(m, "/resume d"))
-		assert.Equal(t, []string{"❭ 1d ago      add tests"}, menuText(m))
+		settle(m, keys(m, "/resume tst"))
+		assert.Equal(t, []string{"❭ " + resumeTestsRow}, menuText(m))
 		assert.Equal(t, []string{"resume "}, c.asks)
 	})
 }
