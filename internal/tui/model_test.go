@@ -1943,7 +1943,9 @@ func TestCommandSegmentResultsRenderAndRecover(t *testing.T) {
 }
 
 func TestChangesEventRendersInStatusLine(t *testing.T) {
-	m, c := newTestModel(t, 60, 20)
+	opts := testOptions()
+	opts.StatusLine.Left = []string{"$branch( $changes)"}
+	m, c := newTestModelWith(t, 60, 20, opts)
 	c.status.Branch = "main"
 	send(m, event.ModeChanged{}, event.Changes{Added: 12, Removed: 3})
 	assert.Contains(t, ansi.Strip(statusText(m)), "main +12 -3")
@@ -1984,7 +1986,7 @@ func TestPromptHidesTheFooterAndTheDialogEndsTheScreen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, c := subagentRowsModel(t, 60, config.DefaultRows().Subagent, explorer("t1"))
 			status := strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " ")
-			require.Contains(t, screen(m), "  ○ explorer › Find the config loader         22.1k tokens")
+			require.Contains(t, screen(m), "  ○ explorer › Find the config loader")
 			require.Equal(t, status, statusText(m))
 			tc.open(m, c)
 
@@ -2048,7 +2050,7 @@ func TestClosingTheLastPromptBringsTheFooterBack(t *testing.T) {
 
 	require.Nil(t, m.front())
 	assert.Positive(t, m.geo.agents)
-	assert.Contains(t, screen(m), "  ○ explorer › Find the config loader         22.1k tokens")
+	assert.Contains(t, screen(m), "  ○ explorer › Find the config loader")
 	assert.Equal(t, strings.TrimRight(ansi.Strip(statusLine(m.statusInput(), m.layout, m.width, m.th)), " "), statusText(m))
 }
 

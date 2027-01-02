@@ -11,8 +11,10 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/clipperhouse/displaywidth"
 
 	"github.com/keyute/kopi/internal/app"
+	"github.com/keyute/kopi/internal/config"
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/policy"
 	"github.com/keyute/kopi/internal/tool"
@@ -894,50 +896,315 @@ func texts(rows []line) []string {
 	return out
 }
 
-// row holds rendered entries before they are fitted to a width.
+// row holds the visible entries in their configured order. A status row is
+// padded to the screen width even when nothing draws on the right.
 type row struct {
-	head  string
-	left  []string
-	sep   string
-	right string
+	head, sep   string
+	left, right []rowEntry
+	status      bool
 }
 
-// leftOf is the head and the first n left entries.
-func (r row) leftOf(n int) string { return r.head + strings.Join(r.left[:n], r.sep) }
-
-// rightCost is the width of the right side and its minimum gap.
-func (r row) rightCost() int {
-	if r.right == "" {
-		return 0
-	}
-	return lipgloss.Width(r.right) + 1
+type rowEntry struct {
+	text  string
+	parts []rowPart
+	mode  bool
 }
 
-// used is the width of the row with its first n left entries.
-func (r row) used(n int) int { return lipgloss.Width(r.leftOf(n)) + r.rightCost() }
+type rowPart struct {
+	text     string
+	width    int // zero for literals and other fixed text
+	identity bool
+}
 
-// fitLeft returns the longest prefix that fits beside the right side and its
-// entry count. The head remains even when no entry fits.
-func (r row) fitLeft(width int) (string, int) {
-	width -= r.rightCost()
-	for n := len(r.left); n > 0; n-- {
-		// Graphemes can join across entry boundaries.
-		left := r.leftOf(n)
-		if lipgloss.Width(left) <= width {
-			return left, n
+// renderEntries resolves groups before fitting, retaining the parts of each
+// visible entry so only its shrinkable segments can be shortened.
+func renderEntries(fs []config.Format, lookup func(string) (string, bool), paint func(string) string, shrinkable ...string) []rowEntry {
+	var entries []rowEntry
+	for _, f := range fs {
+		parts, _, mode := renderParts(nil, f, lookup, paint, shrinkable)
+		var b strings.Builder
+		for _, p := range parts {
+			b.WriteString(p.text)
+		}
+		if b.Len() > 0 {
+			entries = append(entries, rowEntry{text: b.String(), parts: parts, mode: mode})
 		}
 	}
-	return r.head, 0
+	return entries
 }
 
-// fit drops left entries that do not fit, then truncates the row to width.
-func (r row) fit(width int) string {
-	left, _ := r.fitLeft(width)
-	gap := 0
-	if r.right != "" {
-		gap = max(1, width-lipgloss.Width(left)-lipgloss.Width(r.right))
+func renderParts(parts []rowPart, f config.Format, lookup func(string) (string, bool), paint func(string) string, shrinkable []string) ([]rowPart, bool, bool) {
+	var shown, mode bool
+	for _, p := range f {
+		switch p.Kind {
+		case config.Literal:
+			parts = append(parts, rowPart{text: paint(p.Text)})
+		case config.Segment:
+			mode = mode || p.Text == "mode"
+			if text, ok := lookup(p.Text); ok {
+				part := rowPart{text: text}
+				if slices.Contains(shrinkable, p.Text) {
+					part.width = lipgloss.Width(part.text)
+					part.identity = p.Text == "agent" || p.Text == "description"
+				}
+				parts = append(parts, part)
+				shown = true
+			}
+		case config.Group:
+			group, visible, hasMode := renderParts(parts, p.Parts, lookup, paint, shrinkable)
+			mode = mode || hasMode
+			if visible {
+				parts, shown = group, true
+			}
+		}
 	}
-	return ansi.Truncate(left+strings.Repeat(" ", gap)+r.right, width, "")
+	return parts, shown, mode
+}
+
+func (r row) draw(width int) (string, bool) {
+	join := func(head string, side []rowEntry) string {
+		var b strings.Builder
+		b.WriteString(head)
+		for i, e := range side {
+			if i > 0 {
+				b.WriteString(r.sep)
+			}
+			b.WriteString(e.text)
+		}
+		return b.String()
+	}
+	head := r.head
+	if r.status && len(r.left) == 0 {
+		head = ""
+		if len(r.right) == 0 {
+			return strings.Repeat(" ", width), true
+		}
+	}
+	left := join(head, r.left)
+	if !r.status && len(r.right) == 0 {
+		return left, lipgloss.Width(left) <= width
+	}
+	right := join("", r.right) + "  "
+	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap >= 1 || (gap == 0 && left == "") {
+		return left + strings.Repeat(" ", gap) + right, true
+	}
+	// A protected mode on its own may use the inset.
+	if len(r.left) == 1 && r.left[0].mode && len(r.right) == 0 {
+		text := r.left[0].text
+		if pad := width - lipgloss.Width(text); pad >= 0 {
+			return strings.Repeat(" ", min(2, pad)) + text + strings.Repeat(" ", max(0, pad-2)), true
+		}
+	}
+	if len(r.right) == 1 && r.right[0].mode && len(r.left) == 0 {
+		text := r.right[0].text
+		if pad := width - lipgloss.Width(text); pad >= 0 {
+			return strings.Repeat(" ", max(0, pad-2)) + text + strings.Repeat(" ", min(2, pad)), true
+		}
+	}
+	return "", false
+}
+
+// fit drops whole entries, from the centre out, unless shortening the text
+// of the yielding entry makes everything fit.
+func (r row) fit(width int) string {
+	if text, ok := r.draw(width); ok {
+		return text
+	}
+	r.left, r.right = slices.Clone(r.left), slices.Clone(r.right)
+	r.protectMode(width)
+	// The protected entry consumes columns but does not give either side
+	// more priority when choosing which entry to drop.
+	depth := func(side []rowEntry) int {
+		if slices.ContainsFunc(side, func(e rowEntry) bool { return e.mode }) {
+			return len(side) - 1
+		}
+		return len(side)
+	}
+	leftDepth, rightDepth := depth(r.left), depth(r.right)
+	for leftDepth+rightDepth > 0 {
+		side, i := &r.left, len(r.left)-1
+		if rightDepth > leftDepth {
+			side, i = &r.right, 0
+			if r.right[i].mode {
+				i++
+			}
+			rightDepth--
+		} else {
+			if r.left[i].mode {
+				i--
+			}
+			leftDepth--
+		}
+		e := &(*side)[i]
+		if text, ok := r.shrink(width, false, e); ok {
+			return text
+		}
+		if len(r.left) <= 1 && len(r.right) <= 1 {
+			if text, ok := r.fitOutside(width, e); ok {
+				return text
+			}
+		}
+		*side = slices.Delete(*side, i, i+1)
+		if text, ok := r.draw(width); ok {
+			return text
+		}
+	}
+	// Only a mode entry that can fit by shortening its text remains.
+	text, _ := r.fitOutside(width, nil)
+	return text
+}
+
+// protectMode keeps the first configured mode entry on the right, else the
+// first on the left, provided it can fit by itself.
+func (r row) protectMode(width int) {
+	found := false
+	for _, side := range [][]rowEntry{r.right, r.left} {
+		for i := range side {
+			e := &side[i]
+			if !e.mode {
+				continue
+			}
+			if found {
+				e.mode = false
+				continue
+			}
+			if lipgloss.Width(e.text) > width {
+				alone := row{right: []rowEntry{*e}}
+				_, e.mode = alone.shrink(width, true, &alone.right[0])
+			}
+			found = e.mode
+		}
+	}
+}
+
+func (r row) fitOutside(width int, tried *rowEntry) (string, bool) {
+	if len(r.left) == 0 {
+		if len(r.right) == 0 {
+			return r.head, true
+		}
+		return r.shrink(width, true, &r.right[0])
+	}
+	left := &r.left[0]
+	if len(r.right) == 0 {
+		return r.shrink(width, true, left)
+	}
+	right := &r.right[0]
+	other := right
+	if tried == right {
+		other = left
+	}
+	if text, ok := r.shrink(width, false, other); ok {
+		return text, true
+	}
+	if text, ok := r.shrink(width, false, left, right); ok {
+		return text, true
+	}
+	if text, ok := r.shrink(width, true, left, right); ok {
+		return text, true
+	}
+	// If the pair cannot fit, let metadata go before the left identity.
+	if !left.hasIdentity() || right.mode || right.hasIdentity() {
+		return "", false
+	}
+	r.right = nil
+	if text, ok := r.draw(width); ok {
+		return text, true
+	}
+	return r.shrink(width, true, left)
+}
+
+func (e rowEntry) hasIdentity() bool {
+	return slices.ContainsFunc(e.parts, func(p rowPart) bool { return p.identity })
+}
+
+const usefulPrefixFloor = 2 // a useful prefix and an ellipsis
+
+func (e rowEntry) partFloor(p rowPart, outside bool) int {
+	if outside && (p.identity || e.mode) {
+		return usefulPrefixFloor
+	}
+	return descriptionFloor
+}
+
+func (r row) shrink(width int, outside bool, entries ...*rowEntry) (string, bool) {
+	floor := descriptionFloor
+	if outside {
+		floor = usefulPrefixFloor
+	}
+	largest := 0
+	bounds := []int{floor}
+	var originals []string
+	for _, e := range entries {
+		shrinkable := false
+		for _, p := range e.parts {
+			if p.width > e.partFloor(p, outside) {
+				shrinkable = true
+				largest = max(largest, p.width)
+				if p.width <= width+2 {
+					bounds = append(bounds, p.width)
+				}
+			}
+		}
+		// At the normal floor, a fixed entry adds nothing to a single-entry retry.
+		if !outside && !shrinkable {
+			return "", false
+		}
+		originals = append(originals, e.text)
+	}
+	if largest == 0 {
+		return "", false
+	}
+	bounds = append(bounds, min(largest, width+3))
+	slices.Sort(bounds)
+	bounds = slices.Compact(bounds)
+	// While the same parts are clipped, they all end in an ellipsis and
+	// the row grows with the cap. A part that goes whole can join an adjacent
+	// grapheme instead, so search each such interval separately.
+	for i := len(bounds) - 1; i > 0; i-- {
+		lo, hi := bounds[i-1], bounds[i]-1
+		best := ""
+		for lo <= hi {
+			mid := lo + (hi-lo)/2
+			useful := true
+			for _, e := range entries {
+				text, ok := e.shortened(mid, outside)
+				e.text, useful = text, useful && ok
+			}
+			if text, ok := r.draw(width); ok {
+				if useful {
+					best = text
+				}
+				lo = mid + 1
+			} else {
+				hi = mid - 1
+			}
+		}
+		if best != "" {
+			return best, true
+		}
+	}
+	for i, e := range entries {
+		e.text = originals[i]
+	}
+	return "", false
+}
+
+func (e rowEntry) shortened(limit int, outside bool) (string, bool) {
+	var b strings.Builder
+	useful := true
+	for _, p := range e.parts {
+		n := max(limit, e.partFloor(p, outside))
+		text := p.text
+		if p.width > n {
+			// ansi.Truncate can split a grapheme that starts with ASCII.
+			opt := displaywidth.Options{ControlSequences: strings.Contains(text, "\x1b")}
+			text = opt.TruncateString(text, n, "…")
+			useful = useful && strings.TrimSpace(strings.TrimSuffix(ansi.Strip(text), "…")) != ""
+		}
+		b.WriteString(text)
+	}
+	return b.String(), useful
 }
 
 // inset is s with its text from col on, to the end of the row; a col past the

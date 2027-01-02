@@ -54,6 +54,8 @@ func TestStatusLine(t *testing.T) {
 		{"layout without notice", full, custom, "hello", 30, "  main" + strings.Repeat(" ", 10) + "18.0% · plan  "},
 		{"notice on the left", full, noticeLeft, "hello", 30, "  hello · main" + strings.Repeat(" ", 10) + "plan  "},
 		{"long notice drops left", full, defaultLayout, "ctrl+c again to exit", 40, "  claude-x ctrl+c again to exit · plan  "},
+		{"long notice keeps priority over sandbox", app.Status{Model: "anthropic/claude-x", Shell: true, Sandboxed: true}, defaultLayout, "ctrl+c again to exit", 40, "  claude-x ctrl+c again to exit · plan  "},
+		{"only the notice and mode fit", full, defaultLayout, "ctrl+c again to exit", 37, strings.Repeat(" ", 8) + "ctrl+c again to exit · plan  "},
 		{"sandboxed shell", app.Status{Model: "a/b", Shell: true, Sandboxed: true}, defaultLayout, "", 30, "  b" + strings.Repeat(" ", 9) + "sandboxed · plan  "},
 		{"unsandboxed shell", app.Status{Model: "a/b", Shell: true}, defaultLayout, "", 30, "  b" + strings.Repeat(" ", 7) + "unsandboxed · plan  "},
 		{"no shell", app.Status{Model: "a/b", Sandboxed: true}, defaultLayout, "", 30, "  b" + strings.Repeat(" ", 21) + "plan  "},
@@ -288,14 +290,29 @@ func TestStatusLineKeepsTheWholeModeEntryAtNarrowWidths(t *testing.T) {
 		width int
 		want  string
 	}{
-		{40, strings.Repeat("x", 20) + " · sandboxed execute"},
-		{25, strings.Repeat("x", 5) + " · sandboxed execute"},
-		{20, "   sandboxed execute"},
+		{40, strings.Repeat("x", 17) + "… · sandboxed execute  "},
+		{25, "      sandboxed execute  "},
+		{20, " sandboxed execute  "},
 		{17, "sandboxed execute"},
-		{10, strings.Repeat("x", 10)},
+		{10, strings.Repeat(" ", 10)},
 	} {
 		got := ansi.Strip(statusLine(statusInput{Status: s}, layout, tc.width, mocha()))
 		assert.Equal(t, tc.want, got, "width %d", tc.width)
+	}
+}
+
+func TestStatusLineShortensTheBranchToKeepItsModeEntry(t *testing.T) {
+	for _, tc := range []struct {
+		entry, branch, want string
+	}{
+		{"$branch · $mode", "feature/long-name", "feature/l… · execute"},
+		{"$branch · status $mode", "界の長いブランチ名", "界… · status execute"},
+		{"$branch · status: $mode", "界の長いブランチ名", strings.Repeat(" ", minWidth)},
+	} {
+		in := statusInput{Status: app.Status{Branch: tc.branch, Mode: policy.Execute}}
+		got := statusLine(in, layoutOf(nil, []string{tc.entry}), minWidth, mocha())
+		assert.Equal(t, tc.want, ansi.Strip(got), tc.entry)
+		assert.Equal(t, minWidth, ansi.StringWidth(got), tc.entry)
 	}
 }
 
@@ -303,7 +320,41 @@ func TestStatusLineKeepsTheRightModeEntryWhenModeIsOnBothSides(t *testing.T) {
 	layout := layoutOf([]string{"$mode"}, []string{"$branch", "$sandbox $mode"})
 	s := app.Status{Branch: strings.Repeat("x", 30), Shell: true, Sandboxed: true, Mode: policy.Execute}
 	got := ansi.Strip(statusLine(statusInput{Status: s}, layout, 25, mocha()))
-	assert.Equal(t, strings.Repeat("x", 5)+" · sandboxed execute", got)
+	assert.Equal(t, "      sandboxed execute  ", got)
+}
+
+func TestStatusLineProtectedModeDoesNotCountTowardDepth(t *testing.T) {
+	in := statusInput{Status: app.Status{Model: "mock/model-1", Shells: 2}, notice: "copied"}
+	for _, tc := range []struct {
+		name  string
+		line  statusLayout
+		width int
+		want  string
+	}{
+		{"protected on the right", layoutOf([]string{"$model"}, []string{"$notice", "$mode"}), 20, "     copied · plan  "},
+		{"protected on the left", layoutOf([]string{"$mode", "$model"}, []string{"$shells", "$notice"}), 27, "  plan · model-1   copied  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, ansi.Strip(statusLine(in, tc.line, tc.width, mocha())))
+		})
+	}
+}
+
+func TestStatusLineKeepsModeInItsConfiguredPosition(t *testing.T) {
+	layout := layoutOf([]string{"$model"}, []string{"$notice", "[mode: $mode]", "$shells"})
+	in := statusInput{Status: app.Status{Model: "a/b", Shells: 2}, notice: "a very long notice"}
+	assert.Equal(t, "  b"+strings.Repeat(" ", 10)+"[mode: plan] · 2 shells  ", ansi.Strip(statusLine(in, layout, 38, mocha())))
+	assert.Equal(t, "       [mode: plan]  ", ansi.Strip(statusLine(in, layout, 21, mocha())))
+
+	layout = layoutOf(nil, []string{"[current mode: (($mode))]"})
+	in.Mode = policy.Execute
+	assert.Equal(t, "[current mode: execute]", ansi.Strip(statusLine(in, layout, 23, mocha())))
+}
+
+func TestStatusLineDefaultGroupsModelAndEffort(t *testing.T) {
+	in := statusInput{Status: app.Status{Model: "mock/example", Branch: "main"}, Effort: "high", added: 12, removed: 2}
+	assert.Equal(t, "  example high · main      plan  ", ansi.Strip(statusLine(in, defaultLayout, 33, mocha())))
+	assert.Equal(t, strings.Repeat(" ", 14)+"plan  ", ansi.Strip(statusLine(in, defaultLayout, minWidth, mocha())))
 }
 
 func TestStatusLineFormats(t *testing.T) {
@@ -342,6 +393,20 @@ func TestStatusLineColoursLiteralText(t *testing.T) {
 	th := mocha()
 	got := statusLine(statusInput{Status: app.Status{Model: "a/b"}}, layoutOf([]string{"at $model"}, nil), 40, th)
 	assert.Contains(t, got, fg(th.text).Render("at "))
+}
+
+func TestStatusLineShortensOnlyTheBranchInsideAnEntry(t *testing.T) {
+	th := mocha()
+	layout := layoutOf([]string{"here $branch( <$tools>)", "($notice)"}, nil)
+	in := statusInput{Status: app.Status{Branch: strings.Repeat("界", 10)}, ToolCalls: 2}
+	got := statusLine(in, layout, 36, th)
+	branch := strings.Repeat("界", 7) + "…"
+	assert.Contains(t, got, fg(th.accent).Render(branch))
+	assert.Equal(t, "  here "+branch+" <2 tools>    ", ansi.Strip(got))
+
+	in.Branch = "\x1b[31m" + in.Branch + "\x1b[0m"
+	got = statusLine(in, layout, 36, th)
+	assert.Contains(t, got, fg(th.accent).Render("\x1b[31m"+branch+"\x1b[0m")+fg(th.text).Render(" <"))
 }
 
 func TestStatusLineDropsAnEntryWholeAtANarrowWidth(t *testing.T) {

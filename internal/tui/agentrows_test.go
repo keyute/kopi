@@ -78,7 +78,7 @@ func TestAgentRowsFollowTheStatusLine(t *testing.T) {
 	assert.Equal(t, 20-chromeRows-m.composer.height()-2, m.transcriptHeight())
 	assert.Equal(t, []string{
 		"  ● main",
-		"  ○ explorer › Find the config loader · gpt-5.6         22.1k tokens",
+		"  ○ explorer › Find the config loader",
 	}, lastRows(m, 2))
 	assert.Equal(t, statusText(m), screen(m)[len(screen(m))-3])
 }
@@ -91,8 +91,8 @@ func TestDefaultAgentRowsShowEachSubagentsOwnShells(t *testing.T) {
 
 	rows := lastRows(m, 4)
 	assert.Equal(t, "  ● main", rows[0])
-	assert.True(t, strings.HasSuffix(rows[1], "1 shell · 22.1k tokens"), rows[1])
-	assert.True(t, strings.HasSuffix(rows[2], "2 shells · 22.1k tokens"), rows[2])
+	assert.True(t, strings.HasSuffix(rows[1], "1 shell"), rows[1])
+	assert.True(t, strings.HasSuffix(rows[2], "2 shells"), rows[2])
 	assert.NotContains(t, rows[3], "shell")
 	assert.NotContains(t, statusText(m), "4 shells", "the default status line does not show the open view's count")
 	assert.Contains(t, statusText(m), "7 shells · plan")
@@ -473,11 +473,11 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 	}{
 		{"drops left segments from the right end", 40, lineOf([]string{"$agent", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader"}},
 		{"keeps what fits", 60, lineOf([]string{"$agent", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6"}},
-		{"keeps the right side of the default row", 40, config.DefaultRows().Subagent, []string{"  ● main", "  ○" + strings.Repeat(" ", 23) + "22.1k tokens"}},
-		{"shows the default row whole", 70, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6" + strings.Repeat(" ", 9) + "22.1k tokens"}},
+		{"fits the default identity", 40, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explorer › Find the config loader"}},
+		{"shortens the default identity", minWidth, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explorer › Find…"}},
 		{"aligns the right segments", 60, lineOf([]string{"$agent"}, "$model"), []string{"  ● main", "  ○ explorer › Find the config loader" + strings.Repeat(" ", 14) + "gpt-5.6"}},
-		{"drops left segments for the right ones", 28, lineOf([]string{"$agent", "$tokens"}, "$model"), []string{"  ● main", "  ○" + strings.Repeat(" ", 16) + "gpt-5.6"}},
-		{"truncates to the width", 20, lineOf([]string{"$agent"}, "$model", "$tokens"), []string{"  ● main", "  ○  gpt-5.6 · 22.1k"}},
+		{"shortens the agent to keep the outer pair", 28, lineOf([]string{"$agent", "$tokens"}, "$model"), []string{"  ● main", "  ○ explorer › Fi… gpt-5.6"}},
+		{"drops a right entry whole and keeps identity", 20, lineOf([]string{"$agent"}, "$model", "$tokens"), []string{"  ● main", "  ○ explorer › Find…"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := subagentRowsModel(t, tc.width, tc.line, explorer("t1"))
@@ -488,6 +488,64 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAgentRowShortensActivityBeforeDroppingItsEntry(t *testing.T) {
+	agent := explorer("t1")
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "(read: $activity)"}), agent)
+	e := entry{AgentStatus: agent, activity: "Read all loader files"}
+	assert.Equal(t, "  ○ explorer › Find the config loader · read: Read all load…", ansi.Strip(m.agentRow(e)))
+
+	m.Update(tea.WindowSizeMsg{Width: 52, Height: 20})
+	assert.Equal(t, "  ○ explorer › Find the config loader", ansi.Strip(m.agentRow(e)))
+}
+
+func TestAgentRowKeepsActivityAtItsFloorWhenIdentityShrinksFurther(t *testing.T) {
+	agent := explorer("t1")
+	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), agent)
+	e := entry{AgentStatus: agent, activity: "Read all loader files"}
+	assert.Equal(t, "  ○ explore… Read all lo…", ansi.Strip(m.agentRow(e)))
+}
+
+func TestDefaultFootersShrinkAndGrowLikeAFreshScreen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const wide, height = 96, 20
+		const activity = "Read config and workflow source files"
+		now := time.Now()
+		build := func(width int) *model {
+			m, c := subagentRowsModel(t, width, config.DefaultRows().Subagent, explorer("t1"))
+			c.agents[0].Effort = "low"
+			c.status.Branch = strings.Repeat("界", 12)
+			c.status.Shells, c.status.ShellsByOwner = 2, map[string]int{"t1": 2}
+			run, _ := workflowFixture(now)
+			c.workflows = []app.WorkflowStatus{run}
+			send(m, sub("t1", event.TurnStart{Prompt: "dig"}), sub("t1", event.ToolStart{CallID: "a", Title: activity}),
+				sub("t1", event.ToolBegan{CallID: "a", At: now.Add(-hintDelay)}), event.TasksChanged{})
+			return m
+		}
+		m := build(wide)
+		check := func(width int) {
+			m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+			got := lastRows(m, 4)
+			assert.Equal(t, lastRows(build(width), 4), got, "width %d", width)
+			for _, row := range got {
+				assert.LessOrEqual(t, lipgloss.Width(row), width)
+			}
+			assert.Contains(t, got[0], "plan", "width %d", width)
+			assert.Contains(t, got[2], "explor", "width %d", width)
+			assert.Contains(t, got[3], "workflow › a", "width %d", width)
+		}
+		for width := wide; width >= minWidth; width-- {
+			check(width)
+		}
+		for width := minWidth; width <= wide; width++ {
+			check(width)
+		}
+		rows := lastRows(m, 4)
+		assert.Contains(t, rows[0], "model-1 low")
+		assert.Contains(t, rows[2], activity)
+		assert.True(t, strings.HasSuffix(rows[2], "2 shells · 0s"), rows[2])
+	})
 }
 
 // focused has the rows focused with the cursor on main.
@@ -761,7 +819,7 @@ func TestAWorkflowRowDrawsAloneWithoutAMainRow(t *testing.T) {
 		m, _ := workflowModel(t, 100)
 
 		assert.Equal(t, 1, m.geo.agents)
-		assert.Equal(t, "  ○ workflow › audit route handlers · Review             ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  1/4 · 1 failed · 2m 10s", lastRows(m, 1)[0])
+		assert.Equal(t, "  ○ workflow › audit route handlers · Review            ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱ · 1/4 · 1 failed · 2m 10s", lastRows(m, 1)[0])
 		assert.NotContains(t, strings.Join(screen(m), "\n"), "main")
 	})
 }

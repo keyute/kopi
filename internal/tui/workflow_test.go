@@ -140,26 +140,32 @@ func flush(left, right string, width int) string {
 	return left + strings.Repeat(" ", width-lipgloss.Width(left)-lipgloss.Width(right)-2) + right
 }
 
-func TestWorkflowRowShrinksTheDescriptionThenDropsEntries(t *testing.T) {
+func TestWorkflowRowFitsEntriesFromTheCentreAndKeepsTheDescription(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const right = "▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · 2m 10s"
+		const clock = "2m 10s"
+		const failures = "1 failed · " + clock
+		const counts = "5/9 · " + failures
+		const right = "▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱ · " + counts
+		const left = "  ○ workflow › audit route handlers"
+		const phase = " · Review"
 		m, c := workflowModel(t, 120)
 		c.workflows[0].Done, c.workflows[0].Queued = 5, 2
 		send(m, event.TasksChanged{})
-		row := func(left string, width int) string { return flush(left, right, width) }
 		for _, tc := range []struct {
 			name  string
 			width int
 			want  string
 		}{
-			{"the whole row fits", 120, row("  ○ workflow › audit route handlers · Review", 120)},
-			{"as wide as the whole row", 88, row("  ○ workflow › audit route handlers · Review", 88)},
-			{"the description shrinks", 87, row("  ○ workflow › audit route handle… · Review", 87)},
-			{"the description is at the floor", 80, row("  ○ workflow › audit route… · Review", 80)},
-			{"the phase goes and the description takes the room", 79, row("  ○ workflow › audit route handlers", 79)},
-			{"the description shrinks again", 78, row("  ○ workflow › audit route handle…", 78)},
-			{"the description is at the floor without the phase", 71, row("  ○ workflow › audit route…", 71)},
-			{"the description goes, the right side stays", 70, row("  ○ ", 70)},
+			{"the whole row fits", 120, flush(left+phase, right, 120)},
+			{"as wide as the whole row", 89, flush(left+phase, right, 89)},
+			{"the bar goes", 88, flush(left+phase, counts, 88)},
+			{"the progress count goes", 69, flush(left+phase, failures, 69)},
+			{"the phase goes before failures", 63, flush(left, failures, 63)},
+			{"the failure count goes", 53, flush(left, clock, 53)},
+			{"the description shrinks", 43, flush("  ○ workflow › audit route handle…", clock, 43)},
+			{"the description reaches the floor", 36, flush("  ○ workflow › audit route…", clock, 36)},
+			{"the description shrinks past the floor", 26, flush("  ○ workflow › a…", clock, 26)},
+			{"elapsed goes to leave room for identity", minWidth, "  ○ workflow › audi…"},
 		} {
 			m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 30})
 			assert.Equal(t, tc.want, lastRows(m, 1)[0], tc.name)
@@ -182,21 +188,27 @@ func TestWorkflowRowDescriptionEdgeCases(t *testing.T) {
 		for width := 79; width <= 82; width++ {
 			assert.Contains(t, set("監査ルートハンドラーを確認する", config.DefaultRows().Workflow, width), " · Review", "width %d", width)
 		}
-		assert.Equal(t, "  ○ workflow › 監査ルート… · Review  ▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱  5/9 · 1 failed · 2m 10s", set("監査ルートハンドラーを確認する", config.DefaultRows().Workflow, 80))
+		assert.Equal(t, "  ○ workflow › 監査ルートハンドラーを確認する · Review 5/9 · 1 failed · 2m 10s", set("監査ルートハンドラーを確認する", config.DefaultRows().Workflow, 80))
 
 		assert.Equal(t, "  ○ workflow › audit route handlers · w1", set("audit route handlers", lineOf([]string{"workflow › $description", "$id"}), 40))
 
 		const long = "audit route handlers and the payment module"
-		assert.Equal(t, "  ○ audit route han… · audit route han…", set(long, lineOf([]string{"$description", "$description"}), 40))
+		assert.Equal(t, "  ○ audit route handlers and the paymen…", set(long, lineOf([]string{"$description", "$description"}), 40))
 		assert.Equal(t, "  ○ audit route hand…/audit route hand…", set(long, lineOf([]string{"$description/$description"}), 40))
+		assert.Equal(t, "  ○ (audit route han… / audit route han…)", set(long, lineOf([]string{`(\($description / $description\))`}), 41))
 		assert.Equal(t, "  ○ audit route h… audit route h…", set(long, lineOf([]string{"$description"}, "$description"), 35))
-		assert.Equal(t, "  ○  audit route… · audit route…", set(long, lineOf(nil, "$description", "$description"), 34))
-		assert.Equal(t, "  ○ 監査ルート… · 監査ルート…", set("監査ルートハンドラーを確認する", lineOf([]string{"$description", "$description"}), 30))
+		assert.Equal(t, "  ○  audit route handlers and t…", set(long, lineOf(nil, "$description", "$description"), 34))
+		assert.Equal(t, "  ○ 監査ルートハンドラーを確…", set("監査ルートハンドラーを確認する", lineOf([]string{"$description", "$description"}), 30))
 		assert.Equal(t, "  ○  audit route …", set(long, lineOf(nil, "$description"), 20))
 		assert.Equal(t, "  ○ 123456789012345678👩\u200d💻/123456789012345678👩\u200d💻",
 			set("123456789012345678👩", lineOf([]string{"$description\u200d💻/$description\u200d💻", "$bar"}), 45))
-		assert.Equal(t, "  ○ "+strings.Repeat("a\U0001F3FB", 9)+"a…",
-			set(strings.Repeat("a\U0001F3FB", 30), lineOf([]string{"$description"}), 20))
+		const cluster = "a\U0001F3FB"
+		for width := minWidth; width <= minWidth+4; width++ {
+			gotCluster := set(strings.Repeat(cluster, 30), lineOf([]string{"$description"}), width)
+			assert.Contains(t, gotCluster, strings.Repeat(cluster, 5))
+			assert.Empty(t, strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(gotCluster, "  ○ "), "…"), cluster, ""))
+			assert.LessOrEqual(t, lipgloss.Width(gotCluster), width)
+		}
 
 		got := set(long, lineOf(nil, "$description", "$elapsed"), 30)
 		assert.Equal(t, "  ○  audit route h… · 2m 10s", got)

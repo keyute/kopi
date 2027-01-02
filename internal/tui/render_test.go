@@ -1765,34 +1765,44 @@ func TestWrapLinesRecordHowRowsJoin(t *testing.T) {
 	assert.Equal(t, joinLine, spanned("abc", []string{"xyz"})[0].spans[0].join, "a row not in the text starts a line")
 }
 
+func TestRowFitsFromTheCentreOut(t *testing.T) {
+	r := row{
+		head: "  ", sep: " | ",
+		left:  []rowEntry{{text: "Alpha"}, {text: "Bravo"}, {text: "Chris"}},
+		right: []rowEntry{{text: "Xenia"}, {text: "Yanni"}, {text: "Zelda"}},
+	}
+	for _, tc := range []struct {
+		width int
+		want  []string
+	}{
+		{47, []string{"Alpha", "Bravo", "Chris", "Xenia", "Yanni", "Zelda"}},
+		{39, []string{"Alpha", "Bravo", "Xenia", "Yanni", "Zelda"}},
+		{31, []string{"Alpha", "Bravo", "Yanni", "Zelda"}},
+		{23, []string{"Alpha", "Yanni", "Zelda"}},
+		{20, []string{"Alpha", "Zelda"}},
+	} {
+		got := r.fit(tc.width)
+		assert.Equal(t, tc.want, strings.Fields(strings.ReplaceAll(got, "|", "")), "width %d", tc.width)
+		assert.Len(t, got, tc.width)
+		assert.True(t, strings.HasSuffix(got, "Zelda  "), "width %d", tc.width)
+	}
+}
+
 func TestRowFitsJoinedStyledUnicode(t *testing.T) {
 	th := mocha()
 	first := fg(th.text).Render("世界 café tools") + "👩"
 	second := "💻" + fg(th.text).Render("!")
-	r := row{head: "  ○ ", left: []string{first, second}, sep: "\u200d", right: fg(th.success).Render("完了") + "  "}
+	right := fg(th.success).Render("完了")
+	r := row{head: "  ○ ", left: []rowEntry{{text: first}, {text: second}}, sep: "\u200d", right: []rowEntry{{text: right}}}
 	whole := r.head + first + r.sep + second
 	const exact = 29 // 22 cells for left, 1 for the gap and 6 for right.
 
-	left, n := r.fitLeft(exact)
-	assert.Equal(t, whole, left)
-	assert.Equal(t, 2, n)
-	assert.Equal(t, exact, r.used(n))
-	assert.Equal(t, whole+" "+r.right, r.fit(exact))
+	assert.Equal(t, whole+" "+right+"  ", r.fit(exact))
+	assert.Equal(t, r.head+first+" "+right+"  ", r.fit(exact-1))
+	assert.Equal(t, r.head+strings.Repeat(" ", exact-12)+right+"  ", r.fit(exact-2))
 
-	left, n = r.fitLeft(exact - 1)
-	assert.Equal(t, r.head+first, left)
-	assert.Equal(t, 1, n)
-	assert.Equal(t, r.head+first+" "+r.right, r.fit(exact-1))
-
-	left, n = r.fitLeft(exact - 2)
-	assert.Equal(t, r.head, left)
-	assert.Zero(t, n)
-
-	r.right = ""
-	left, n = r.fitLeft(22)
-	assert.Equal(t, whole, left)
-	assert.Equal(t, 2, n)
-	assert.Equal(t, 22, r.used(n))
+	r.right = nil
+	assert.Equal(t, whole, r.fit(22))
 	assert.Equal(t, whole, r.fit(exact), "an empty right side adds no padding")
 }
 

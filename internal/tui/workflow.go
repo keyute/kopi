@@ -11,7 +11,6 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/app"
@@ -93,58 +92,11 @@ var workflowSegments = map[string]workflowSegment{
 	"id": func(w app.WorkflowStatus, _ theme) (string, bool) { return w.ID, true },
 }
 
-// workflowRow is a running workflow's agent row. The description is whole when
-// the row fits. Otherwise it takes the room the other entries leave, at least
-// descriptionFloor, and only an entry that does not fit beside those columns is
-// dropped; the description then takes back the room that frees.
+// workflowRow is a running workflow's footer row.
 func (m *model) workflowRow(w app.WorkflowStatus) string {
-	desc := oneLine(w.Description)
-	draw := func(descWidth int) row {
-		return m.row(w.ID, "○", m.rows.workflowLayout, func(name string) (string, bool) {
-			if name == "description" {
-				return cut(desc, descWidth), true
-			}
-			return workflowSegments[name](w, m.th)
-		})
-	}
-	whole := draw(lipgloss.Width(desc))
-	if whole.used(len(whole.left)) <= m.width {
-		return whole.fit(m.width)
-	}
-	floored := draw(descriptionFloor)
-	_, n := floored.fitLeft(m.width)
-	if n == 0 && floored.used(n) > m.width {
-		return floored.fit(m.width)
-	}
-	// A cut ends in "…" unless it is the whole description. Nothing before "…"
-	// joins it and what follows joins it the same way at every width, so among
-	// those cuts a wider one never makes a narrower row and they are searched.
-	// The whole description can join the literal after it into one grapheme
-	// cluster and make a narrower row than a cut does, so it is measured on its
-	// own; a cut that comes back whole draws this same row.
-	if whole.used(n) <= m.width {
-		return whole.fit(m.width)
-	}
-	// No cut wider than the terminal fits a row, so the search runs over the
-	// description cut two columns past the terminal: that cut stands in for the
-	// one a character shorter, itself too wide for the row, and a draw then
-	// costs the terminal's width, not the description's. When that cut is no
-	// wider than the terminal, because the description is short or
-	// ansi.Truncate counted it wider than lipgloss.Width measures it, the
-	// description stays whole.
-	lo, hi, best := descriptionFloor, lipgloss.Width(desc)-1, floored
-	if short := cut(desc, m.width+2); lipgloss.Width(short) > m.width {
-		desc, hi = short, min(hi, m.width+2)
-	}
-	for lo < hi {
-		mid := lo + (hi-lo+1)/2
-		if r := draw(mid); r.used(n) <= m.width {
-			lo, best = mid, r
-		} else {
-			hi = mid - 1
-		}
-	}
-	return best.fit(m.width)
+	return m.row(w.ID, "○", m.rows.workflowLayout, func(name string) (string, bool) {
+		return workflowSegments[name](w, m.th)
+	}, "description").fit(m.width)
 }
 
 // workflowDialog is the progress dialog of one workflow run, drawn in the
