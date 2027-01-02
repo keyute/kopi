@@ -68,9 +68,9 @@ func agentOf(n int, id, agent, label, phase string, state tool.TaskStatus) app.W
 // describe it.
 func workflowFixture(now time.Time) (app.WorkflowStatus, []app.WorkflowAgent) {
 	done := agentOf(1, "s1", "explorer", "list route files", "Survey", tool.TaskCompleted)
-	done.Started, done.Ended, done.ContextTokens = now.Add(-100*time.Second), now.Add(-60*time.Second), 12_300
+	done.Started, done.Ended, done.ContextTokens, done.ToolCalls = now.Add(-100*time.Second), now.Add(-60*time.Second), 12_300, 2
 	running := agentOf(2, "s2", "reviewer", "users.ts", "Review", tool.TaskRunning)
-	running.Started, running.ContextTokens, running.ContextWindow, running.Model = now.Add(-48*time.Second), 18_200, 100_000, "mock/rev-1"
+	running.Started, running.ContextTokens, running.ContextWindow, running.Model, running.ToolCalls = now.Add(-48*time.Second), 18_200, 100_000, "mock/rev-1", 1
 	failed := agentOf(3, "s3", "reviewer", "pay.ts", "Review", tool.TaskFailed)
 	failed.Started, failed.Ended, failed.ContextTokens, failed.Reason = now.Add(-100*time.Second), now.Add(-37*time.Second), 9_000, "boom"
 	queued := agentOf(4, "", "reviewer", "auth.ts", "Review", app.WorkflowQueued)
@@ -275,15 +275,73 @@ func TestWorkflowDialogGroupsAgentsByPhase(t *testing.T) {
 			"",
 			"❭ • agent #5",
 			"  Survey · 1/1",
-			"    • explorer › list route files      40s · 12.3k",
+			flush("    • explorer › list route files", "2 tools · 40s", 52),
 			"  Review · 0/3",
-			"    " + spinnerFrame(time.Now()) + " reviewer › users.ts              48s · 18.2k",
-			"    • reviewer › pay.ts      failed · 1m 3s · 9.0k",
-			"    • reviewer › auth.ts                    queued",
+			flush("    "+spinnerFrame(time.Now())+" reviewer › users.ts", "1 tool · 48s", 52),
+			flush("    • failed reviewer › pay.ts", "1m 3s", 52),
+			"    • queued reviewer › auth.ts",
 			"",
 			"  enter to view · esc to close",
 			rule,
 		}, workflowBox(t, m))
+	})
+}
+
+func TestWorkflowDialogUsesItsOwnSidesAndSeparator(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 88)
+		footer := lastRows(m, 1)[0]
+		m.rows.workflowAgentLayout = newRowLayout(config.Line{
+			Left:  []string{"$description", "$agent", "$model( $effort)"},
+			Right: []string{"$tokens", "$context", "$cost", "($state)"}, Separator: " / ",
+		})
+		setRun(m, c, func(r *fakeRun) {
+			r.agents[1].Effort, r.agents[1].Cost = "high", 0.42
+			r.agents[3].Description = ""
+			r.agents = append(r.agents, agentOf(5, "", "explorer", "staged", "Review", tool.TaskStopped))
+		})
+		assert.Equal(t, footer, lastRows(m, 1)[0])
+		w := openFromRow(t, m)
+		row := func(n int) string { return strings.TrimRight(ansi.Strip(w.cache[n].row.text), " ") }
+		assert.Equal(t, flush("    "+m.spinnerFrame()+" users.ts / reviewer / rev-1 high", "18.2k tokens / 18.2% / $0.42 / running", 88), row(2))
+		assert.Equal(t, flush("    • reviewer #4", "queued", 88), row(4), "description stays absent without a label")
+		for n, state := range map[int]string{1: "completed", 2: "running", 3: "failed", 4: "queued", 5: "stopped"} {
+			assert.True(t, strings.HasSuffix(row(n), state), row(n))
+			assert.Equal(t, 1, strings.Count(row(n), state), row(n))
+		}
+	})
+}
+
+func TestWorkflowDialogShowsActivityWhenDueAndUsesSnapshotToolCounts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, c := workflowModel(t, 80)
+		w := openFromRow(t, m)
+		running := func() string { return strings.TrimRight(ansi.Strip(w.cache[2].row.text), " ") }
+		now := time.Now()
+		send(m, sub("s2", event.ToolStart{CallID: "a", Title: "Read users.ts"}), sub("s2", event.ToolBegan{CallID: "a", At: now}))
+		reads := c.workflowReads
+		time.Sleep(hintDelay - time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		assert.NotContains(t, running(), "Read users.ts")
+		time.Sleep(time.Millisecond)
+		m.Update(tea.FocusMsg{})
+		assert.Equal(t, flush("    "+m.spinnerFrame()+" reviewer › users.ts · Read users.ts", "1 tool · 50s", 80), running())
+		assert.Equal(t, reads, c.workflowReads, "passing the delay needs no new snapshot")
+
+		run := c.runs["w1"]
+		run.agents[1].ToolCalls++
+		c.runs["w1"] = run
+		send(m, sub("s2", event.ToolEnd{CallID: "a"}))
+		assert.Equal(t, flush("    "+m.spinnerFrame()+" reviewer › users.ts", "2 tools · 50s", 80), running())
+
+		setRun(m, c, func(r *fakeRun) {
+			r.agents[1].State, r.agents[1].Ended = tool.TaskCompleted, time.Now()
+		})
+		ended := running()
+		assert.Equal(t, flush("    • reviewer › users.ts", "2 tools · 50s", 80), ended)
+		time.Sleep(time.Minute)
+		m.arrange()
+		assert.Equal(t, ended, running())
 	})
 }
 
@@ -293,11 +351,12 @@ func TestWorkflowDialogCopiesTheFullAgentRow(t *testing.T) {
 		width       int
 		state       tool.TaskStatus
 		elapsed     time.Duration
-		tokens      int
+		tools       int
 		show, copy  string
 	}{
-		{"wide label", "Review", 40, tool.TaskCompleted, 40 * time.Second, 12_300, "❭   • 審査 › 資料" + strings.Repeat(" ", 10) + "40s · 12.3k", "審査 › 資料 40s · 12.3k"},
-		{"clipped metadata", "Review", minWidth, tool.TaskFailed, 63 * time.Second, 9000, "❭   • …  failed ·", "… failed ·"},
+		{"wide label", "Review", 40, tool.TaskCompleted, 40 * time.Second, 2, flush("❭   • 審査 › 資料", "2 tools · 40s", 40), "審査 › 資料 2 tools · 40s"},
+		{"narrow failed", "Review", minWidth, tool.TaskFailed, 63 * time.Second, 1, "❭   • failed 審査", "failed 審査"},
+		{"narrow stopped", "Review", minWidth, tool.TaskStopped, 63 * time.Second, 1, "❭   • stopped 審査", "stopped 審査"},
 		{"no metadata", "", minWidth, tool.TaskCompleted, 0, 0, "❭ • 審査 › 資料", "審査 › 資料"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -308,7 +367,7 @@ func TestWorkflowDialogCopiesTheFullAgentRow(t *testing.T) {
 					a.Ended = time.Now()
 					a.Started = a.Ended.Add(-tc.elapsed)
 				}
-				a.ContextTokens = tc.tokens
+				a.ToolCalls = tc.tools
 				r.agents = []app.WorkflowAgent{a}
 			})
 			openFromRow(t, m)
@@ -413,7 +472,7 @@ func TestWorkflowDialogHeaderResizesAndKeepsTheAgentVisible(t *testing.T) {
 			m.Update(tea.WindowSizeMsg{Width: width, Height: 4})
 			box := workflowBox(t, m)
 			require.Len(t, box, 4)
-			assert.Contains(t, box[2], "❭   • reviewer › pay.ts", "the selected agent stays between the rules")
+			assert.Contains(t, box[2], "❭   • failed reviewer › pay.ts", "the selected agent stays between the rules")
 		}
 	})
 }
@@ -512,15 +571,15 @@ func TestWorkflowDialogRunningTimesAdvanceEachSecond(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, _ := workflowModel(t, 52)
 		openFromRow(t, m)
-		assert.Contains(t, workflowBox(t, m)[7], "48s · 18.2k")
+		assert.Contains(t, workflowBox(t, m)[7], "1 tool · 48s")
 
 		time.Sleep(3 * time.Second)
 		m.arrange()
 
 		box := workflowBox(t, m)
-		assert.Contains(t, box[7], "51s · 18.2k")
+		assert.Contains(t, box[7], "1 tool · 51s")
 		assert.Contains(t, box[2], "2m 13s")
-		assert.Contains(t, box[5], "40s · 12.3k", "an ended agent's time is fixed")
+		assert.Contains(t, box[5], "2 tools · 40s", "an ended agent's time is fixed")
 	})
 }
 
@@ -539,7 +598,7 @@ func TestWorkflowDialogElapsedSecondsFollowEachStart(t *testing.T) {
 			box := workflowBox(t, m)
 			assert.Contains(t, box[2], " · "+header)
 			assert.Contains(t, box[7], frame+" reviewer › users.ts")
-			assert.Contains(t, box[7], agent+" · 18.2k")
+			assert.Contains(t, box[7], "1 tool · "+agent)
 			assert.Same(t, settled, &w.cache[1].row.spans[0])
 		}
 		check("2m 9s", "47s")
@@ -594,6 +653,17 @@ func TestWorkflowDialogEnterWatchesARunningAgent(t *testing.T) {
 		assert.Contains(t, body(m), "❯ review users.ts")
 		assert.Equal(t, []string{"  watching reviewer › users.ts", "", "  esc to go back"}, workflowBoxFoot(t, m))
 	})
+}
+
+func TestWorkflowDialogWatchTitleDoesNotDependOnConfiguredEntries(t *testing.T) {
+	m, c := workflowModel(t, 60)
+	m.rows.workflowAgentLayout = newRowLayout(lineOf([]string{"$description"}))
+	setRun(m, c, func(r *fakeRun) { r.agents[1].Description = "" })
+	w := openFromRow(t, m)
+	press(m, down)
+	assert.Empty(t, w.cache[2].row.spans, "the absent description draws no text after the marker")
+	press(m, enter)
+	assert.Equal(t, "  watching reviewer #2", workflowBoxFoot(t, m)[0])
 }
 
 func TestWorkflowDialogWatchNoteKeepsOneRow(t *testing.T) {

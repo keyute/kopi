@@ -18,7 +18,7 @@ The script itself has no files, network, timers or imports. It is limited to 128
 
 ## Workflow agents
 
-A workflow agent is not a [subagent](subagents.md): it runs the one prompt and returns the reply. It has no task or row, cannot be messaged and is not among the 20 subagents.
+A workflow agent is not a [subagent](subagents.md): it runs the one prompt and returns the reply. It has no task or footer row, cannot be messaged and is not among the 20 subagents.
 
 - Without `agentType` it has the instruction files, the default effort and all tools available to workflow agents. With one it uses that [definition](subagents.md#format)'s effort, tool list, `instructions`, `mode` and prompt; an unknown name makes `agent()` reject. No definitions are needed.
 - It never gets `TaskList`, `TaskStop` or `TaskWait`, nor a tool [a subagent never gets](subagents.md#what-a-subagent-gets). Its `Bash` runs only in the foreground. Its `Read` and `Grep` reach the session's [saved output](tools.md#saved-output).
@@ -36,19 +36,19 @@ A workflow agent is not a [subagent](subagents.md): it runs the one prompt and r
 
 ## What you see
 
-The call returns a task id such as `t3` and its row opens to the script; the end row opens to the returned value. The main agent can wait for the end with [`TaskWait`](tools.md#background-tasks). The agents' cost shows in the status line's `total` and in `/usage` as the agents run.
+The call returns a task id such as `t3` and its row opens to the script; the end row opens to the returned value. The main agent can wait for the end with [`TaskWait`](tools.md#background-tasks). The agents' cost contributes to [`$total`](configuration.md#model-and-usage-segments) and `/usage` as they run.
 
 A workflow is a [background task](tools.md#background-tasks): `/tasks` lists it as `workflow › <description>`, stops it with the [`stop-agent`](configuration.md#keys) key and opens its progress dialog with Enter. It stops on `/new`, `/resume` and exit, does not survive a restart, and `kopi -p` waits for a running one and prints the reply that follows its result.
 
 ### Footer row
 
-While a workflow runs, it has a row with the [agent rows](subagents.md#agent-rows); [`rows.workflow`](configuration.md#rowsworkflow) sets what it shows. Enter opens the progress dialog and `stop-agent` stops the workflow.
+While a workflow runs, it has a row with the [agent rows](subagents.md#agent-rows); [`rows.workflow`](configuration.md#default-layouts) sets what it shows. Enter opens the progress dialog and `stop-agent` stops the workflow.
 
 ### Progress dialog
 
-It opens from the footer row or `/tasks`; there is no `/workflows` command. It shows the agents grouped by phase, each as `<agent type> › <label>` with state, elapsed time and context tokens, and stays available after the workflow ends, until `/new`, `/resume` or exit.
+Open the dialog from the footer row or `/tasks`; there is no `/workflows` command. It lists agents by phase and stays available after the workflow ends, until `/new`, `/resume` or exit. [`rows.workflowAgent`](configuration.md#default-layouts) sets the agent list layout.
 
-Enter views the selected agent; `stop-agent` stops that agent only. The script goes on without its result if it handles that, as `parallel()` and `pipeline()` do; otherwise the workflow fails.
+Enter opens the selected agent's view once it has started. [`stop-agent`](configuration.md#keys) stops only the selected agent, if queued or running. The script goes on without its result if it handles that, as `parallel()` and `pipeline()` do; otherwise the workflow fails.
 
 ### Viewing an agent
 

@@ -24,7 +24,10 @@ import (
 )
 
 func TestSubagentSegmentsMatchConfig(t *testing.T) {
-	assert.ElementsMatch(t, config.SubagentSegments, slices.Collect(maps.Keys(subagentSegments)))
+	assert.ElementsMatch(t, config.SubagentSegments, slices.Collect(maps.Keys(agentRowSegments)))
+	for _, name := range config.WorkflowAgentSegments {
+		assert.Contains(t, agentRowSegments, name)
+	}
 }
 
 func TestWorkflowSegmentsMatchConfig(t *testing.T) {
@@ -122,7 +125,7 @@ func TestAgentRowsMarkTheShownView(t *testing.T) {
 	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent"}), explorer("t1"))
 
 	display(m, "t1")
-	assert.Equal(t, []string{"  ○ main", "  ● explorer › Find the config loader"}, lastRows(m, 2))
+	assert.Equal(t, []string{"  ○ main", "  ● explorer"}, lastRows(m, 2))
 }
 
 func TestAgentRowsDropAnEndedSubagentUnlessShown(t *testing.T) {
@@ -135,51 +138,49 @@ func TestAgentRowsDropAnEndedSubagentUnlessShown(t *testing.T) {
 	assert.Equal(t, statusText(m), screen(m)[len(screen(m))-1], "no rows")
 
 	display(m, "t1")
-	assert.Equal(t, []string{"  ○ main", "  ● explorer › Find the config loader"}, lastRows(m, 2))
+	assert.Equal(t, []string{"  ○ main", "  ● explorer"}, lastRows(m, 2))
 
 	display(m, app.Main)
 	assert.Equal(t, statusText(m), screen(m)[len(screen(m))-1])
 }
 
-func TestAgentSegment(t *testing.T) {
+func TestAgentAndDescriptionSegments(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		e    entry
-		want string
-		ok   bool
+		name, agent, desc, want string
 	}{
-		{"described", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "explorer", Description: "Find it"}}, "explorer › Find it", true},
-		{"undescribed", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "explorer"}}, "explorer", true},
-		{"multiline description", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "x", Description: "a\n  b"}}, "x › a b", true},
-		{"control sequences", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "x\x1b[31m", Description: "a\x1b]52;c;aGk=\x07 \x1b[2Jb"}}, "x › a b", true},
-		{"exactly 36", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "x", Description: strings.Repeat("a", 36)}}, "x › " + strings.Repeat("a", 36), true},
-		{"cut at a word", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "x", Description: "Find every place the configuration loader is called"}}, "x › Find every place the configuration…", true},
-		{"cut on a space", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "x", Description: strings.Repeat("a", 35) + " bbb"}}, "x › " + strings.Repeat("a", 35) + "…", true},
-		{"cut without a word boundary", entry{AgentStatus: app.AgentStatus{ID: "t1", Agent: "x", Description: strings.Repeat("a", 40)}}, "x › " + strings.Repeat("a", 35) + "…", true},
+		{"described", "explorer", "Find it", "explorer · Find it"},
+		{"undescribed", "explorer", "", "explorer"},
+		{"multiline description", "x", "a\n  b", "x · a b"},
+		{"control sequences", "x\x1b[31m", "a\x1b]52;c;aGk=\x07 \x1b[2Jb", "x · a b"},
+		{"exactly 36", "x", strings.Repeat("a", 36), "x · " + strings.Repeat("a", 36)},
+		{"cut at a word", "x", "Find every place the configuration loader is called", "x · Find every place the configuration…"},
+		{"cut on a space", "x", strings.Repeat("a", 35) + " bbb", "x · " + strings.Repeat("a", 35) + "…"},
+		{"cut without a word boundary", "x", strings.Repeat("a", 40), "x · " + strings.Repeat("a", 35) + "…"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := subagentSegments["agent"](tc.e, testThemes.dark)
-			assert.Equal(t, tc.want, got)
-			assert.Equal(t, tc.ok, ok)
+			a := explorer("t1")
+			a.Agent, a.Description = tc.agent, tc.desc
+			m, _ := subagentRowsModel(t, 64, lineOf([]string{"$agent", "$description"}), a)
+			assert.Equal(t, "  ○ "+tc.want, lastRows(m, 1)[0])
 		})
 	}
 }
 
 func TestTokensSegment(t *testing.T) {
 	for tokens, want := range map[int]string{850: "850 tokens", 999: "999 tokens", 1000: "1.0k tokens", 22_100: "22.1k tokens", 999_949: "999.9k tokens", 999_950: "1.0m tokens", 1_200_000: "1.2m tokens"} {
-		got, ok := subagentSegments["tokens"](entry{AgentStatus: app.AgentStatus{ContextTokens: tokens}}, testThemes.dark)
+		got, ok := agentRowSegments["tokens"](entry{AgentStatus: app.AgentStatus{ContextTokens: tokens}}, testThemes.dark)
 		assert.True(t, ok)
 		assert.Equal(t, want, got)
 	}
-	_, ok := subagentSegments["tokens"](entry{}, testThemes.dark)
+	_, ok := agentRowSegments["tokens"](entry{}, testThemes.dark)
 	assert.False(t, ok, "unknown")
 }
 
 func TestModelSegmentMatchesTheStatusLine(t *testing.T) {
-	got, ok := subagentSegments["model"](entry{AgentStatus: app.AgentStatus{Model: "mock/gpt-5.6"}}, testThemes.dark)
+	got, ok := agentRowSegments["model"](entry{AgentStatus: app.AgentStatus{Model: "mock/gpt-5.6"}}, testThemes.dark)
 	assert.True(t, ok)
 	assert.Equal(t, modelID("mock/gpt-5.6"), got)
-	_, ok = subagentSegments["model"](entry{}, testThemes.dark)
+	_, ok = agentRowSegments["model"](entry{}, testThemes.dark)
 	assert.False(t, ok)
 }
 
@@ -187,13 +188,13 @@ func TestEffortContextToolsAndCostSegments(t *testing.T) {
 	th := testThemes.dark
 	full := entry{AgentStatus: app.AgentStatus{Effort: "high", ContextTokens: 18_000, ContextWindow: 100_000, ToolCalls: 12, Cost: 0.424}}
 	for name, want := range map[string]string{"effort": "high", "context": "18.0%", "tools": "12 tools", "cost": "$0.42"} {
-		got, ok := subagentSegments[name](full, th)
+		got, ok := agentRowSegments[name](full, th)
 		assert.True(t, ok, name)
 		assert.Equal(t, want, ansi.Strip(got), name)
-		_, ok = subagentSegments[name](entry{}, th)
+		_, ok = agentRowSegments[name](entry{}, th)
 		assert.False(t, ok, "%s absent when empty", name)
 	}
-	got, _ := subagentSegments["tools"](entry{AgentStatus: app.AgentStatus{ToolCalls: 1}}, th)
+	got, _ := agentRowSegments["tools"](entry{AgentStatus: app.AgentStatus{ToolCalls: 1}}, th)
 	assert.Equal(t, "1 tool", got)
 }
 
@@ -237,14 +238,14 @@ func TestCursorPaintsTheMainRow(t *testing.T) {
 }
 
 func TestStateAndIDSegments(t *testing.T) {
-	state := subagentSegments["state"]
+	state := agentRowSegments["state"]
 	got, ok := state(entry{AgentStatus: app.AgentStatus{ID: "t1", State: "failed"}}, testThemes.dark)
 	assert.True(t, ok)
 	assert.Equal(t, "failed", got)
 	_, ok = state(entry{AgentStatus: app.AgentStatus{ID: "t1"}}, testThemes.dark)
 	assert.False(t, ok)
 
-	got, ok = subagentSegments["id"](entry{AgentStatus: app.AgentStatus{ID: "t1"}}, testThemes.dark)
+	got, ok = agentRowSegments["id"](entry{AgentStatus: app.AgentStatus{ID: "t1"}}, testThemes.dark)
 	assert.True(t, ok)
 	assert.Equal(t, "t1", got)
 }
@@ -282,7 +283,7 @@ func TestActivitySegment(t *testing.T) {
 		{"control characters", "Grep foo\x00bar", "Grep foobar", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := subagentSegments["activity"](entry{activity: tc.title}, testThemes.dark)
+			got, ok := agentRowSegments["activity"](entry{activity: tc.title}, testThemes.dark)
 			assert.Equal(t, tc.want, got)
 			assert.Equal(t, tc.ok, ok)
 		})
@@ -555,13 +556,13 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 		line  config.Line
 		want  []string
 	}{
-		{"drops left segments from the right end", 40, lineOf([]string{"$agent", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader"}},
-		{"keeps what fits", 60, lineOf([]string{"$agent", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6"}},
+		{"drops left segments from the right end", 40, lineOf([]string{"$agent( › $description)", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader"}},
+		{"keeps what fits", 60, lineOf([]string{"$agent( › $description)", "$model", "$tokens"}), []string{"  ● main", "  ○ explorer › Find the config loader · gpt-5.6"}},
 		{"fits the default identity", 40, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explorer › Find the config loader"}},
-		{"shortens the default identity", minWidth, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explorer › Find…"}},
-		{"aligns the right segments", 60, lineOf([]string{"$agent"}, "$model"), []string{"  ● main", "  ○ explorer › Find the config loader" + strings.Repeat(" ", 14) + "gpt-5.6"}},
-		{"shortens the agent to keep the outer pair", 28, lineOf([]string{"$agent", "$tokens"}, "$model"), []string{"  ● main", "  ○ explorer › Fi… gpt-5.6"}},
-		{"drops a right entry whole and keeps identity", 20, lineOf([]string{"$agent"}, "$model", "$tokens"), []string{"  ● main", "  ○ explorer › Find…"}},
+		{"shortens the default identity", minWidth, config.DefaultRows().Subagent, []string{"  ● main", "  ○ explo… › Find …"}},
+		{"aligns the right segments", 60, lineOf([]string{"$agent( › $description)"}, "$model"), []string{"  ● main", "  ○ explorer › Find the config loader" + strings.Repeat(" ", 14) + "gpt-5.6"}},
+		{"shortens the agent to keep the outer pair", 28, lineOf([]string{"$agent( › $description)", "$tokens"}, "$model"), []string{"  ● main", "  ○ expl… › Find…  gpt-5.6"}},
+		{"drops a right entry whole and keeps identity", 20, lineOf([]string{"$agent( › $description)"}, "$model", "$tokens"), []string{"  ● main", "  ○ explo… › Find …"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := subagentRowsModel(t, tc.width, tc.line, explorer("t1"))
@@ -575,7 +576,7 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 }
 
 func TestAgentRowShortensActivityBeforeDroppingItsEntry(t *testing.T) {
-	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "(read: $activity)"}), explorer("t1"))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent( › $description)", "(read: $activity)"}), explorer("t1"))
 	send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Read all loader files"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)}))
 	assert.Equal(t, "  ○ explorer › Find the config loader · read: Read all load…", ansi.Strip(m.agentRows(10)[1]))
 
@@ -584,7 +585,9 @@ func TestAgentRowShortensActivityBeforeDroppingItsEntry(t *testing.T) {
 }
 
 func TestAgentRowKeepsActivityAtItsFloorWhenIdentityShrinksFurther(t *testing.T) {
-	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), explorer("t1"))
+	a := explorer("t1")
+	a.Agent = "explorer-extended"
+	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), a)
 	send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Read all loader files"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)}))
 	assert.Equal(t, "  ○ explore… Read all lo…", ansi.Strip(m.agentRows(10)[1]))
 }
@@ -614,7 +617,7 @@ func TestDefaultFootersShrinkAndGrowLikeAFreshScreen(t *testing.T) {
 				assert.LessOrEqual(t, lipgloss.Width(row), width)
 			}
 			assert.Contains(t, got[0], "plan", "width %d", width)
-			assert.Contains(t, got[2], "explor", "width %d", width)
+			assert.Contains(t, got[2], "exp", "width %d", width)
 			assert.Contains(t, got[3], "workflow › a", "width %d", width)
 		}
 		for width := wide; width >= minWidth; width-- {
@@ -644,7 +647,7 @@ var keyX = tea.KeyPressMsg{Code: 'x', Text: "x"}
 func TestDownAtTheBottomEntersTheRowsAtMain(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	assert.Equal(t, app.Main, m.rows.focus.id)
-	assert.Equal(t, []string{"❭ ● main", "  ○ explorer › Find the config loader"}, lastRows(m, 2))
+	assert.Equal(t, []string{"❭ ● main", "  ○ explorer"}, lastRows(m, 2))
 }
 
 func TestDownDoesNotEnterWhileItCanStillMove(t *testing.T) {
@@ -742,7 +745,7 @@ func TestFocusedSubmitShowsTheEntry(t *testing.T) {
 	assert.True(t, m.rows.focus.on)
 	assert.Equal(t, "t1", m.rows.focus.id)
 	assert.Empty(t, c.submitted)
-	assert.Equal(t, []string{"  ○ main", "❭ ● explorer › Find the config loader"}, lastRows(m, 2))
+	assert.Equal(t, []string{"  ○ main", "❭ ● explorer"}, lastRows(m, 2))
 }
 
 func TestFocusEndsWhenEnterOnMainDropsTheRows(t *testing.T) {
@@ -912,7 +915,7 @@ func TestWorkflowRowsFollowTheAgentEntries(t *testing.T) {
 
 		rows := lastRows(m, 3)
 		assert.Equal(t, "  ● main", rows[0])
-		assert.Equal(t, "  ○ explorer › Find the config loader", rows[1])
+		assert.Equal(t, "  ○ explorer", rows[1])
 		assert.True(t, strings.HasPrefix(rows[2], "  ○ workflow › audit route handlers · Review  "), rows[2])
 	})
 }

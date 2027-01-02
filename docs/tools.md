@@ -57,7 +57,7 @@ Tasks are background commands (yours included), [subagents](subagents.md) and [w
   - Enter opens a command's output, with its task ID and owner in the header. To stop a running command, choose `Stop`. Esc returns to the list.
   - To stop a running subagent or an entire workflow, select it in the list and press [`stop-agent`](configuration.md#keys) (`x` by default) instead of Enter.
   - Enter on a subagent opens its [view](subagents.md#views). Open `main` to return to the main transcript; Esc interrupts the subagent's turn instead.
-  - Enter on a workflow opens its [progress dialog](workflows.md#progress-dialog). There, Enter views the selected workflow agent, and `stop-agent` stops only that agent. Esc returns from the agent's view to the progress dialog.
+  - Enter on a workflow opens its [progress dialog](workflows.md#progress-dialog), where you can view or stop individual agents.
 - `TaskList()` takes no arguments. It lists running tasks with their id, name, owner and [output path](#saved-output) when available. The main agent can list and stop any task; a subagent can list and stop only its own background commands.
 - `TaskStop` stops a subagent or workflow, or kills a background command's process group (on Windows, only the shell), whatever mode it started in.
 

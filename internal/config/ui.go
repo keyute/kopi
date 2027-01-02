@@ -55,11 +55,17 @@ var LimitSegments = func() []string {
 // StatusSegments lists every segment the status line can show.
 var StatusSegments = slices.Concat([]string{"model", "effort", "context", "tools", "cost", "total", "branch", "mode", "notice", "compaction", "sandbox", "agents", "shells", "own_shells", "workflows", "ultracode", "tokens", "changes", "cwd"}, LimitSegments)
 
+// agentSegments are the segments shared by all agent rows.
+var agentSegments = []string{"agent", "tokens", "model", "effort", "context", "tools", "cost", "elapsed", "activity"}
+
 // MainSegments lists every segment the main row can show.
-var MainSegments = []string{"agent", "shells", "tokens", "model", "effort", "context", "tools", "cost", "elapsed", "activity"}
+var MainSegments = slices.Concat(agentSegments, []string{"shells"})
 
 // SubagentSegments lists every segment a subagent row can show.
-var SubagentSegments = slices.Concat(MainSegments, []string{"state", "id"})
+var SubagentSegments = slices.Concat(MainSegments, []string{"description", "state", "id"})
+
+// WorkflowAgentSegments lists every segment a workflow agent row can show.
+var WorkflowAgentSegments = slices.Concat(agentSegments, []string{"description", "state"})
 
 // WorkflowSegments lists every segment a workflow row can show.
 var WorkflowSegments = []string{"description", "bar", "progress", "failed", "phase", "elapsed", "id"}
@@ -83,11 +89,12 @@ type Line struct {
 	Separator string `koanf:"separator"`
 }
 
-// Rows holds the layout of each kind of row under the status line.
+// Rows holds the layouts of the footer rows and workflow dialog agent rows.
 type Rows struct {
-	Main     Line `koanf:"main"`
-	Subagent Line `koanf:"subagent"`
-	Workflow Line `koanf:"workflow"`
+	Main          Line `koanf:"main"`
+	Subagent      Line `koanf:"subagent"`
+	Workflow      Line `koanf:"workflow"`
+	WorkflowAgent Line `koanf:"workflowAgent"`
 }
 
 // rowKind is one kind of row: its key under rows, its layout and the segments
@@ -104,6 +111,7 @@ func (r Rows) kinds() []rowKind {
 		{"rows.main", r.Main, MainSegments},
 		{"rows.subagent", r.Subagent, SubagentSegments},
 		{"rows.workflow", r.Workflow, WorkflowSegments},
+		{"rows.workflowAgent", r.WorkflowAgent, WorkflowAgentSegments},
 	}
 }
 
@@ -173,10 +181,12 @@ func DefaultStatusLine() StatusLine {
 }
 
 func DefaultRows() Rows {
+	const identity = "$agent( › $description)"
 	return Rows{
-		Main:     Line{Left: []string{"$agent"}, Right: []string{}, Separator: " · "},
-		Subagent: Line{Left: []string{"$agent", "$activity"}, Right: []string{"$shells", "$tools", "$elapsed"}, Separator: " · "},
-		Workflow: Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar", "$progress", "$failed", "$elapsed"}, Separator: " · "},
+		Main:          Line{Left: []string{"$agent"}, Right: []string{}, Separator: " · "},
+		Subagent:      Line{Left: []string{identity, "$activity"}, Right: []string{"$shells", "$tools", "$elapsed"}, Separator: " · "},
+		Workflow:      Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar", "$progress", "$failed", "$elapsed"}, Separator: " · "},
+		WorkflowAgent: Line{Left: []string{identity, "$activity"}, Right: []string{"$tools", "$elapsed"}, Separator: " · "},
 	}
 }
 

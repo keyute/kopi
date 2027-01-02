@@ -20,8 +20,7 @@ const (
 	// maxAgentRows is the most entry rows drawn; the rest scroll behind the
 	// "more" rows.
 	maxAgentRows = 5
-	// descriptionWidth is the columns of a subagent's description the agent
-	// segment shows.
+	// descriptionWidth is the most columns of a subagent's description to show.
 	descriptionWidth = 36
 )
 
@@ -31,8 +30,9 @@ type entry struct {
 	shells int
 	// busy is whether a turn runs in this session, as its view saw it.
 	busy bool
-	// since is when the running turn started, zero when none runs.
-	since time.Time
+	// since is when the running turn or workflow agent started, zero before start or between turns.
+	since   time.Time
+	elapsed time.Duration
 	// activity is the title of the tool call running in this session, "" when none.
 	activity string
 }
@@ -43,6 +43,7 @@ type rowLayout struct {
 	left, right               []config.Format
 	separator                 string
 	usesActivity, usesElapsed bool
+	usesState                 bool
 }
 
 func newRowLayout(line config.Line) rowLayout {
@@ -51,6 +52,7 @@ func newRowLayout(line config.Line) rowLayout {
 		names := f.Segments()
 		layout.usesActivity = layout.usesActivity || slices.Contains(names, "activity")
 		layout.usesElapsed = layout.usesElapsed || slices.Contains(names, "elapsed")
+		layout.usesState = layout.usesState || slices.Contains(names, "state")
 	}
 	return layout
 }
@@ -60,29 +62,26 @@ func (l rowLayout) clocked() bool { return l.usesActivity || l.usesElapsed }
 // agentTitle is a subagent's or workflow's name and, cut to a width, what it was
 // started for.
 func agentTitle(agent, description string) string {
-	name, desc := oneLine(agent), strings.Join(strings.Fields(oneLine(description)), " ")
+	name, desc := oneLine(agent), subagentDescription(description)
 	if desc == "" {
 		return name
 	}
-	return name + " › " + cutWords(desc, descriptionWidth)
+	return name + " › " + desc
 }
 
-// subagentSegment renders one part of a subagent row; false draws nothing.
-type subagentSegment func(entry, theme) (string, bool)
+func subagentDescription(description string) string {
+	return cutWords(strings.Join(strings.Fields(oneLine(description)), " "), descriptionWidth)
+}
 
-// subagentSegments is keyed by the config's subagent segment names.
-var subagentSegments = map[string]subagentSegment{
-	"agent": func(e entry, _ theme) (string, bool) {
-		if e.ID == app.Main {
-			return "main", true
-		}
-		return agentTitle(e.Agent, e.Description), true
-	},
-	"shells": func(e entry, _ theme) (string, bool) { return countText(e.shells, "shell"), e.shells > 0 },
-	"tokens": func(e entry, _ theme) (string, bool) { return tokensText(e.ContextTokens), e.ContextTokens > 0 },
-	"model":  func(e entry, _ theme) (string, bool) { return modelID(e.Model), e.Model != "" },
+// agentRowSegments formats the segments of main, subagent and workflow agent rows.
+var agentRowSegments = map[string]func(entry, theme) (string, bool){
+	"agent":       func(e entry, _ theme) (string, bool) { return e.Agent, e.Agent != "" },
+	"description": func(e entry, _ theme) (string, bool) { return e.Description, e.Description != "" },
+	"shells":      func(e entry, _ theme) (string, bool) { return countText(e.shells, "shell"), e.shells > 0 },
+	"tokens":      func(e entry, _ theme) (string, bool) { return tokensText(e.ContextTokens), e.ContextTokens > 0 },
+	"model":       func(e entry, _ theme) (string, bool) { return modelID(e.Model), e.Model != "" },
 	"elapsed": func(e entry, _ theme) (string, bool) {
-		return formatDuration(time.Since(e.since)), !e.since.IsZero()
+		return formatDuration(e.elapsed), !e.since.IsZero()
 	},
 	"state": func(e entry, _ theme) (string, bool) {
 		return string(e.State), e.State != ""
@@ -104,9 +103,10 @@ var subagentSegments = map[string]subagentSegment{
 // agentRowsState is what the model keeps for the agent and workflow rows: their
 // layouts, the key focus, the window and the workflow dialogs' selections.
 type agentRowsState struct {
-	mainLayout     rowLayout
-	subagentLayout rowLayout
-	workflowLayout rowLayout
+	mainLayout          rowLayout
+	subagentLayout      rowLayout
+	workflowLayout      rowLayout
+	workflowAgentLayout rowLayout
 	// workflowSel is the number of the agent last selected in each workflow's
 	// dialog.
 	workflowSel map[string]int
@@ -280,13 +280,29 @@ func (m *model) agentRow(e entry) string {
 		glyph = "●"
 	}
 	layout := m.rows.agentLayout(e.ID)
-	if v := m.views[e.ID]; layout.usesActivity && v != nil {
-		now := time.Now()
-		e.activity, _ = v.tr.Running(func(c transcript.Call) bool { return due(c.ActiveSince, now) })
+	now := time.Now()
+	if e.ID == app.Main {
+		e.Agent = "main"
+	} else {
+		e.Agent, e.Description = oneLine(e.Agent), subagentDescription(e.Description)
+	}
+	if layout.usesActivity {
+		e.activity = m.agentActivity(e.ID, now)
+	}
+	if layout.usesElapsed && !e.since.IsZero() {
+		e.elapsed = now.Sub(e.since)
 	}
 	return m.row(e.ID, glyph, layout, func(name string) (string, bool) {
-		return subagentSegments[name](e, m.th)
-	}, "agent", "activity").fit(m.width)
+		return agentRowSegments[name](e, m.th)
+	}, "agent", "description", "activity").fit(m.width)
+}
+
+func (m *model) agentActivity(id string, now time.Time) string {
+	if v := m.views[id]; v != nil && !v.closed {
+		title, _ := v.tr.Running(func(c transcript.Call) bool { return due(c.ActiveSince, now) })
+		return title
+	}
+	return ""
 }
 
 // cursorStyle is the gutter of the row id and the painter of its text: plain,

@@ -11,9 +11,11 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/keyute/kopi/internal/app"
+	"github.com/keyute/kopi/internal/config"
 	"github.com/keyute/kopi/internal/event"
 	"github.com/keyute/kopi/internal/tool"
 )
@@ -139,12 +141,12 @@ type workflowDialog struct {
 // runningAgentRow locates a running agent and its row shared by an option.
 type runningAgentRow struct{ agent, row int }
 
-// drawnAgent keeps a row for the agent's state, elapsed seconds and frame.
+// drawnAgent keeps a row and the snapshot and live inputs it was drawn with.
 type drawnAgent struct {
-	a       app.WorkflowAgent
-	elapsed time.Duration
-	frame   string
-	row     line
+	a               app.WorkflowAgent
+	elapsed         time.Duration
+	activity, frame string
+	row             line
 }
 
 // openWorkflow opens the progress dialog of run id on the agent last selected
@@ -220,12 +222,13 @@ func (w *workflowDialog) liveElapsed(now, start time.Time) time.Duration {
 // refreshLive replaces only changed agent rows, in the backing array shared
 // with the options. The run's elapsed time can advance without running agents.
 func (w *workflowDialog) refreshLive(now time.Time, frame string) {
-	due := !w.nextElapsed.IsZero() && !now.Before(w.nextElapsed)
-	if !due && (frame == w.frame || len(w.running) == 0) {
+	layout := w.m.rows.workflowAgentLayout
+	elapsedDue := !w.nextElapsed.IsZero() && !now.Before(w.nextElapsed)
+	if !elapsedDue && (len(w.running) == 0 || frame == w.frame && !layout.usesActivity) {
 		return
 	}
 	w.frame = frame
-	if due {
+	if elapsedDue {
 		w.nextElapsed = time.Time{}
 		if w.run.Ended.IsZero() {
 			if elapsed := w.liveElapsed(now, w.run.Started); elapsed != w.headerElapsed {
@@ -237,11 +240,15 @@ func (w *workflowDialog) refreshLive(now time.Time, frame string) {
 		a := w.agents[pos.agent]
 		c := w.cache[a.N]
 		elapsed := c.elapsed
-		if due && !a.Started.IsZero() {
+		if elapsedDue && layout.usesElapsed && !a.Started.IsZero() {
 			elapsed = w.liveElapsed(now, a.Started)
 		}
-		if c.frame != frame || c.elapsed != elapsed {
-			c.frame, c.elapsed, c.row = frame, elapsed, w.drawAgent(a, elapsed)
+		activity := ""
+		if layout.usesActivity {
+			activity = w.m.agentActivity(a.ID, now)
+		}
+		if c.frame != frame || c.elapsed != elapsed || c.activity != activity {
+			c.frame, c.elapsed, c.activity, c.row = frame, elapsed, activity, w.drawAgent(a, elapsed, activity)
 			w.cache[a.N], w.rows[pos.row] = c, c.row
 		}
 	}
@@ -259,18 +266,23 @@ func (w *workflowDialog) build(now time.Time) {
 	var phases []*group
 	byPhase := map[string]*group{}
 	var plain []int
+	layout := w.m.rows.workflowAgentLayout
 	for i, a := range w.agents {
 		running := a.State == tool.TaskRunning
 		var elapsed time.Duration
-		if !a.Started.IsZero() {
+		if layout.usesElapsed && !a.Started.IsZero() {
 			if running {
 				elapsed = w.liveElapsed(now, a.Started)
 			} else {
 				elapsed = max(0, a.Ended.Sub(a.Started))
 			}
 		}
-		if c, ok := w.cache[a.N]; !ok || c.a != a || (running && (c.elapsed != elapsed || c.frame != w.frame)) {
-			w.cache[a.N] = drawnAgent{a: a, elapsed: elapsed, frame: w.frame, row: w.drawAgent(a, elapsed)}
+		activity := ""
+		if running && layout.usesActivity {
+			activity = w.m.agentActivity(a.ID, now)
+		}
+		if c, ok := w.cache[a.N]; !ok || c.a != a || (running && (c.elapsed != elapsed || c.frame != w.frame || c.activity != activity)) {
+			w.cache[a.N] = drawnAgent{a: a, elapsed: elapsed, activity: activity, frame: w.frame, row: w.drawAgent(a, elapsed, activity)}
 		}
 		if a.Phase == "" {
 			plain = append(plain, i)
@@ -414,26 +426,41 @@ func stateBullet(state tool.TaskStatus, frame string, th theme) string {
 	return bullet.Render(t.marker("•", frame))
 }
 
-// drawAgent is agent a's row: its bullet in the colour of its state, what it
-// is, and flush right its state, elapsed time and context.
-func (w *workflowDialog) drawAgent(a app.WorkflowAgent, elapsed time.Duration) line {
+// drawAgent fits the configured entries after the agent's state marker.
+func (w *workflowDialog) drawAgent(a app.WorkflowAgent, elapsed time.Duration, activity string) line {
 	indent := dialogInset
 	if a.Phase != "" {
-		indent = 4
+		indent += step
 	}
-	what := agentWhat(a)
-	var meta []string
-	if a.State != tool.TaskRunning && a.State != tool.TaskCompleted {
-		meta = append(meta, string(a.State))
+	e := entry{AgentStatus: a.AgentStatus, since: a.Started, elapsed: elapsed, activity: activity}
+	e.Agent, e.Description = cmp.Or(oneLine(a.Agent), "agent"), oneLine(a.Description)
+	if e.Description == "" {
+		e.Agent = agentWhat(a)
 	}
-	if !a.Started.IsZero() {
-		meta = append(meta, formatDuration(elapsed))
-	}
-	if a.ContextTokens > 0 {
-		meta = append(meta, compactCount(a.ContextTokens))
-	}
+	layout := w.m.rows.workflowAgentLayout
 	lead := strings.Repeat(" ", indent) + stateBullet(a.State, w.frame, w.th) + " "
-	return stateRow(lead, what, strings.Join(meta, " · "), dialogRowWidth(w.width), w.th)
+	r := row{head: lead, inset: dialogInset, sep: layout.separator}
+	if !layout.usesState {
+		switch a.State {
+		case app.WorkflowQueued, tool.TaskFailed, tool.TaskStopped:
+			_, word := taskTone(a.State).styles(w.th)
+			r.label = word.Render(string(a.State))
+		}
+	}
+	render := func(formats []config.Format, style lipgloss.Style) []rowEntry {
+		paint := func(text string) string {
+			if strings.Contains(text, "\x1b") {
+				return text
+			}
+			return style.Render(text)
+		}
+		return renderEntries(formats, func(name string) (string, bool) {
+			text, ok := agentRowSegments[name](e, w.th)
+			return paint(text), ok
+		}, paint, "agent", "description", "activity")
+	}
+	r.left, r.right = render(layout.left, fg(w.th.text)), render(layout.right, fg(w.th.muted))
+	return r.fitRow(w.width).line(indent + 2)
 }
 
 // selected is the selected agent, false without agents.

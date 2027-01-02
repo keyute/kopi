@@ -184,10 +184,11 @@ func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model
 		terminal:   opts.Terminal,
 		term:       terminalState{resume: opts.ResumeCommand},
 		rows: agentRowsState{
-			mainLayout:     newRowLayout(opts.Rows.Main),
-			subagentLayout: newRowLayout(opts.Rows.Subagent),
-			workflowLayout: newRowLayout(opts.Rows.Workflow),
-			workflowSel:    map[string]int{},
+			mainLayout:          newRowLayout(opts.Rows.Main),
+			subagentLayout:      newRowLayout(opts.Rows.Subagent),
+			workflowLayout:      newRowLayout(opts.Rows.Workflow),
+			workflowAgentLayout: newRowLayout(opts.Rows.WorkflowAgent),
+			workflowSel:         map[string]int{},
 		},
 	}
 	m.composer.setHistory(c.History())
