@@ -50,7 +50,7 @@ var segments = withLimitSegments(map[string]segment{
 		return fg(th.accent).Render(modelID(s.Model)), s.Model != ""
 	},
 	"effort": func(s statusInput, th theme) (string, bool) {
-		return fg(th.text).Render(s.Effort), s.Effort != ""
+		return fg(th.accent).Render(s.Effort), s.Effort != ""
 	},
 	"context": func(s statusInput, th theme) (string, bool) {
 		text, ok := contextText(s.ContextTokens, s.ContextWindow)

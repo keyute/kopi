@@ -176,7 +176,7 @@ Defaults: left `$agent`; right empty. The available segments are the same as for
 
 ### `rows.subagent`
 
-Defaults: left `$agent`, `$activity`; right `$shells`, `$elapsed`.
+Defaults: left `$agent`, `$activity`; right `$shells`, `$tools`, `$elapsed`.
 
 | Segment | Shows |
 | --- | --- |

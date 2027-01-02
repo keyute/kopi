@@ -175,7 +175,7 @@ func DefaultStatusLine() StatusLine {
 func DefaultRows() Rows {
 	return Rows{
 		Main:     Line{Left: []string{"$agent"}, Right: []string{}, Separator: " · "},
-		Subagent: Line{Left: []string{"$agent", "$activity"}, Right: []string{"$shells", "$elapsed"}, Separator: " · "},
+		Subagent: Line{Left: []string{"$agent", "$activity"}, Right: []string{"$shells", "$tools", "$elapsed"}, Separator: " · "},
 		Workflow: Line{Left: []string{"workflow › $description", "$phase"}, Right: []string{"$bar", "$progress", "$failed", "$elapsed"}, Separator: " · "},
 	}
 }

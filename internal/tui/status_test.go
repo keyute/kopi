@@ -353,8 +353,12 @@ func TestStatusLineKeepsModeInItsConfiguredPosition(t *testing.T) {
 
 func TestStatusLineDefaultGroupsModelAndEffort(t *testing.T) {
 	in := statusInput{Status: app.Status{Model: "mock/example", Branch: "main"}, Effort: "high", added: 12, removed: 2}
-	assert.Equal(t, "  example high · main      plan  ", ansi.Strip(statusLine(in, defaultLayout, 33, mocha())))
-	assert.Equal(t, strings.Repeat(" ", 14)+"plan  ", ansi.Strip(statusLine(in, defaultLayout, minWidth, mocha())))
+	th := mocha()
+	got := statusLine(in, defaultLayout, 33, th)
+	assert.Contains(t, got, fg(th.accent).Render("example"))
+	assert.Contains(t, got, fg(th.accent).Render("high"))
+	assert.Equal(t, "  example high · main      plan  ", ansi.Strip(got))
+	assert.Equal(t, strings.Repeat(" ", 14)+"plan  ", ansi.Strip(statusLine(in, defaultLayout, minWidth, th)))
 }
 
 func TestStatusLineFormats(t *testing.T) {

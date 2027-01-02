@@ -45,7 +45,7 @@ func TestSegmentNames(t *testing.T) {
 func TestShellsInDefaultAndCustomLayouts(t *testing.T) {
 	r, err := Resolve(Defaults())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"$shells", "$elapsed"}, r.Config.Rows.Subagent.Right)
+	assert.Equal(t, []string{"$shells", "$tools", "$elapsed"}, r.Config.Rows.Subagent.Right)
 	assert.Contains(t, r.Config.StatusLine.Right, "$shells")
 	assert.NotContains(t, r.Config.StatusLine.Right, "$own_shells")
 
