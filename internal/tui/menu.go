@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -16,8 +18,8 @@ const (
 	menuMax = 5
 	// The label column is the widest label plus a gap, within these bounds.
 	menuLabelMin, menuLabelMax, menuGap = 12, 32, 2
-	// menuDescMin is the narrowest description worth showing.
-	menuDescMin = 10
+	// Minimum room for a truncated description or session title.
+	menuTextMin = 10
 )
 
 // menu is the completion menu for the token at the cursor.
@@ -210,11 +212,12 @@ func (mn *menu) want() int {
 	return h
 }
 
-// lit reports whether the selected row is the one Enter takes. It is not when
-// the draft already runs as typed: an optional argument left out, or an
+// menuLit reports whether the selected row is the one Enter takes. It is not
+// when the draft already runs as typed: an optional argument left out, or an
 // argument typed in full, nor while the rows are for older text. Up, Down or
 // Tab lights it.
-func (mn *menu) lit() bool {
+func (m *model) menuLit() bool {
+	mn := &m.menu
 	if mn.pending {
 		return false
 	}
@@ -223,6 +226,9 @@ func (mn *menu) lit() bool {
 	}
 	if mn.arg == "" {
 		return !mn.optional
+	}
+	if mn.q.Command == "resume" && mn.arg == m.status.SessionID {
+		return false
 	}
 	return !slices.ContainsFunc(mn.items, func(cd app.Candidate) bool { return cd.Value == mn.arg || cd.Value == mn.arg+"/" })
 }
@@ -244,6 +250,11 @@ func (m *model) menuRows() []string {
 	}
 	start := around(mn.sel, 1, n, len(mn.shown))
 	window := mn.shown[start : start+n]
+	resume := mn.q.Kind == app.KindArgument && mn.q.Command == "resume"
+	var now time.Time
+	if resume {
+		now = time.Now()
+	}
 
 	labels := make([]string, n)
 	labelW, described := 0, false
@@ -252,21 +263,40 @@ func (m *model) menuRows() []string {
 		if mn.q.Kind == app.KindCommand {
 			labels[i] = "/" + labels[i]
 		}
-		labelW = max(labelW, ansi.StringWidth(labels[i]))
-		described = described || cd.Description != ""
+		if !resume {
+			labelW = max(labelW, ansi.StringWidth(labels[i]))
+			described = described || cd.Description != ""
+		}
 	}
 	width := m.width - 2
 	col := width
 	if described {
 		col = min(max(labelW+menuGap, menuLabelMin), menuLabelMax)
-		if width-col < menuDescMin {
+		if width-col < menuTextMin {
 			described, col = false, width
 		}
 	}
 
 	rows := make([]string, 0, h)
 	for i, cd := range window {
+		marker, ls, ds := "  ", fg(th.text), fg(th.muted)
+		if start+i == mn.sel && m.menuLit() {
+			marker, ls, ds = cursorMark, fg(th.accent), fg(th.accent)
+			marker = ls.Render(marker)
+		}
 		label := labels[i]
+		if resume {
+			when := sessionRecency(now, cd.Modified)
+			room := width - minFlushGap - ansi.StringWidth(when)
+			if when != "" && room >= min(menuTextMin, ansi.StringWidth(label)) {
+				left := line{text: marker + ls.Render(cut(label, room))}
+				row, _ := flushRight(left, ds.Render(when), m.width)
+				rows = append(rows, row.text)
+			} else {
+				rows = append(rows, marker+ls.Render(cut(label, width)))
+			}
+			continue
+		}
 		if described {
 			label = ansi.Truncate(label, col-menuGap, "…")
 			label += strings.Repeat(" ", col-ansi.StringWidth(label))
@@ -277,17 +307,39 @@ func (m *model) menuRows() []string {
 		if described {
 			desc = ansi.Truncate(oneLine(cd.Description), width-col, "…")
 		}
-		marker, ls, ds := "  ", fg(th.text), fg(th.muted)
-		if start+i == mn.sel && mn.lit() {
-			marker, ls, ds = cursorMark, fg(th.accent), fg(th.accent)
-			marker = ls.Render(marker)
-		}
 		rows = append(rows, ansi.Truncate(marker+ls.Render(label)+ds.Render(desc), m.width, ""))
 	}
 	if len(mn.shown) > n && n < h {
 		rows = append(rows, positionRow(mn.sel, len(mn.shown), m.width, th))
 	}
 	return rows
+}
+
+// sessionRecency uses the render time's local calendar, not elapsed 24-hour days.
+func sessionRecency(now, modified time.Time) string {
+	if modified.IsZero() {
+		return ""
+	}
+	modified = modified.In(now.Location())
+	yesterday := now.AddDate(0, 0, -1)
+	switch {
+	case modified.Year() == now.Year() && modified.YearDay() == now.YearDay():
+		age := now.Sub(modified)
+		switch {
+		case age < time.Minute:
+			return "now"
+		case age < time.Hour:
+			return fmt.Sprintf("%dm ago", age/time.Minute)
+		default:
+			return fmt.Sprintf("%dh ago", age/time.Hour)
+		}
+	case modified.Year() == yesterday.Year() && modified.YearDay() == yesterday.YearDay():
+		return "Yesterday"
+	case modified.Year() == now.Year():
+		return modified.Format("Jan 2")
+	default:
+		return modified.Format("Jan 2, 2006")
+	}
 }
 
 // navKey reports whether k picks a row of the menu.
@@ -312,18 +364,18 @@ func (m *model) menuKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		mn.sel = (mn.sel - 1 + len(mn.shown)) % len(mn.shown)
 		mn.picked = true
 	case key.Matches(k, km.menuDown):
-		if mn.lit() {
+		if m.menuLit() {
 			mn.sel = (mn.sel + 1) % len(mn.shown)
 		}
 		mn.picked = true
 	case key.Matches(k, km.complete):
-		if !mn.lit() {
+		if !m.menuLit() {
 			mn.picked = true
 			return nil, true
 		}
 		return m.accept(false), true
 	case key.Matches(k, km.submit):
-		if !mn.lit() {
+		if !m.menuLit() {
 			return nil, false
 		}
 		return m.accept(true), true

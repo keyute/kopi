@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -182,32 +183,45 @@ func QueryAt(text string, line, col int) (Query, bool) {
 }
 
 // Candidate is one completion: Value is inserted, Label is shown in its place
-// when set, and Description is shown beside it.
-type Candidate struct{ Value, Label, Description string }
+// when set, and Description is shown beside it. Modified is for saved sessions.
+type Candidate struct {
+	Value, Label, Description string
+	Modified                  time.Time
+}
 
 // Shown is what the menu displays for c.
 func (c Candidate) Shown() string { return cmp.Or(c.Label, c.Value) }
 
 // Match is the candidates matching q.Text on what they show, best first; all of
-// them in order when q.Text is empty. An argument also matches on its
-// description, ranked by the better of the two.
+// them in order when q.Text is empty. Arguments also match on their description;
+// /resume matches on the title or first line and full local timestamp instead.
 // For a reference it leaves out the directory q.Text names exactly.
 func Match(q Query, cs []Candidate) []Candidate {
 	if q.Text == "" {
 		return cs
 	}
+	resume := q.Kind == KindArgument && q.Command == "resume"
 	values := make([]string, 0, len(cs))
 	for _, c := range cs {
-		values = append(values, c.Shown())
+		if resume {
+			values = append(values, c.Label)
+		} else {
+			values = append(values, c.Shown())
+		}
 	}
 	matches := fuzzy.Find(q.Text, values)
 	if q.Kind == KindArgument {
-		descs := make([]string, 0, len(cs))
-		for _, c := range cs {
-			descs = append(descs, c.Description)
+		descs := make([]string, len(cs))
+		for i, c := range cs {
+			switch {
+			case !resume:
+				descs[i] = c.Description
+			case !c.Modified.IsZero():
+				descs[i] = c.Modified.Local().Format(time.DateTime)
+			}
 		}
-		// Matched apart from the value: as one string the matcher would latch
-		// onto scattered characters of an ID.
+		// Score the fields separately so neither can pick up scattered letters
+		// from the other.
 		best := map[int]fuzzy.Match{}
 		for _, m := range append(matches, fuzzy.Find(q.Text, descs)...) {
 			if b, ok := best[m.Index]; !ok || m.Score > b.Score {

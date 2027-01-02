@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -190,15 +191,29 @@ func TestMatch(t *testing.T) {
 	dirs := []Candidate{{Value: "src/"}, {Value: "src/a.go"}}
 	assert.Equal(t, []Candidate{{Value: "src/a.go"}}, Match(Query{Kind: KindReference, Text: "src/"}, dirs))
 
+	args := []Candidate{{Value: "x-id", Label: "first", Description: "add tests"}}
+	assert.Equal(t, args, Match(Query{Kind: KindArgument, Text: "tests"}, args))
+	assert.Empty(t, Match(Query{Kind: KindArgument, Text: "x-id"}, args), "the hidden ID does not match")
+	assert.Empty(t, Match(Query{Kind: KindCommand, Text: "tests"}, args))
+}
+
+func TestMatchResume(t *testing.T) {
 	sessions := []Candidate{
-		{Value: "0a1b2c3d", Label: "2026-11-01 10:00:00", Description: "fix the parser"},
-		{Value: "4e5f6a7b", Label: "2026-11-02 11:00:00", Description: "add tests"},
+		{Value: "4e5f6a7b", Label: "add tests", Modified: time.Date(2026, 11, 2, 11, 12, 23, 0, time.Local).UTC()},
+		{Value: "0a1b2c3d", Label: "fix the parser", Modified: time.Date(2026, 11, 1, 10, 0, 0, 0, time.Local).UTC()},
 	}
-	assert.Equal(t, sessions[1:], Match(Query{Kind: KindArgument, Text: "tests"}, sessions))
-	assert.Equal(t, sessions[:1], Match(Query{Kind: KindArgument, Text: "parser"}, sessions))
-	assert.Equal(t, sessions[1:], Match(Query{Kind: KindArgument, Text: "11-02"}, sessions))
-	assert.Empty(t, Match(Query{Kind: KindArgument, Text: "4e5f"}, sessions), "the hidden ID does not match")
-	assert.Empty(t, Match(Query{Kind: KindCommand, Text: "tests"}, sessions))
+	for _, tc := range []struct {
+		text string
+		want []Candidate
+	}{
+		{"", sessions},
+		{"tsts", sessions[:1]},
+		{"parser", sessions[1:]},
+		{"2026-11-02 11:12:23", sessions[:1]},
+		{"4e5f", []Candidate{}},
+	} {
+		assert.Equal(t, tc.want, Match(Query{Kind: KindArgument, Command: "resume", Text: tc.text}, sessions), tc.text)
+	}
 }
 
 func TestReference(t *testing.T) {

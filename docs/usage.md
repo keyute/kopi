@@ -70,7 +70,7 @@ In print mode tools, rules, the sandbox, subagents, workflows and MCP servers ar
 | `/execute` | Switch to execute mode |
 | `/effort <level>` | Set the main agent's reasoning effort until Kopi exits |
 | `/new` | Start a new session |
-| `/resume <id>` | Resume a session; the menu lists sessions by title, else by first message |
+| `/resume <id>` | Resume a session by ID. Type `/resume` followed by a space to browse other sessions in this directory, newest first. The menu shows the title (or the first line of the first message, or the ID) and when the session was last updated. Filter by title, first line when there’s no title, or local date and time. |
 | `/model <provider/id>` | Switch the model until Kopi exits |
 | `/add-dir <path>` | Add a directory to the workspace |
 | `/remove-dir <path>` | Remove an added directory |

@@ -8,7 +8,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/keyute/kopi/internal/config"
 	"github.com/keyute/kopi/internal/event"
@@ -342,13 +341,19 @@ func (c *Controller) sessionCandidates(_ string) ([]Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.mu.Lock()
+	active := c.sessID
+	c.mu.Unlock()
 	out := make([]Candidate, 0, len(sessions))
 	for _, s := range sessions {
-		desc := s.Title
-		if desc == "" {
-			desc, _, _ = strings.Cut(s.FirstMessage, "\n")
+		if s.ID == active {
+			continue
 		}
-		out = append(out, Candidate{Value: s.ID, Label: s.Modified.Local().Format(time.DateTime), Description: desc})
+		label := s.Title
+		if label == "" {
+			label, _, _ = strings.Cut(s.FirstMessage, "\n")
+		}
+		out = append(out, Candidate{Value: s.ID, Label: label, Modified: s.Modified})
 	}
 	return out, nil
 }
