@@ -54,6 +54,7 @@ func TestStatusLine(t *testing.T) {
 		{"layout without notice", full, custom, "hello", 30, "  main" + strings.Repeat(" ", 10) + "18.0% · plan  "},
 		{"notice on the left", full, noticeLeft, "hello", 30, "  hello · main" + strings.Repeat(" ", 10) + "plan  "},
 		{"long notice drops left", full, defaultLayout, "ctrl+c again to exit", 40, "  claude-x ctrl+c again to exit · plan  "},
+		{"long notice keeps priority over sandbox", app.Status{Model: "anthropic/claude-x", Shell: true, Sandboxed: true}, defaultLayout, "ctrl+c again to exit", 40, "  claude-x ctrl+c again to exit · plan  "},
 		{"only the notice and mode fit", full, defaultLayout, "ctrl+c again to exit", 37, strings.Repeat(" ", 8) + "ctrl+c again to exit · plan  "},
 		{"sandboxed shell", app.Status{Model: "a/b", Shell: true, Sandboxed: true}, defaultLayout, "", 30, "  b" + strings.Repeat(" ", 9) + "sandboxed · plan  "},
 		{"unsandboxed shell", app.Status{Model: "a/b", Shell: true}, defaultLayout, "", 30, "  b" + strings.Repeat(" ", 7) + "unsandboxed · plan  "},
@@ -345,7 +346,7 @@ func TestStatusLineKeepsModeInItsConfiguredPosition(t *testing.T) {
 	assert.Equal(t, "  b"+strings.Repeat(" ", 10)+"[mode: plan] · 2 shells  ", ansi.Strip(statusLine(in, layout, 38, mocha())))
 	assert.Equal(t, "       [mode: plan]  ", ansi.Strip(statusLine(in, layout, 21, mocha())))
 
-	layout = layoutOf(nil, []string{"[current mode: $mode]"})
+	layout = layoutOf(nil, []string{"[current mode: (($mode))]"})
 	in.Mode = policy.Execute
 	assert.Equal(t, "[current mode: execute]", ansi.Strip(statusLine(in, layout, 23, mocha())))
 }

@@ -500,6 +500,13 @@ func TestAgentRowShortensActivityBeforeDroppingItsEntry(t *testing.T) {
 	assert.Equal(t, "  ○ explorer › Find the config loader", ansi.Strip(m.agentRow(e)))
 }
 
+func TestAgentRowKeepsActivityAtItsFloorWhenIdentityShrinksFurther(t *testing.T) {
+	agent := explorer("t1")
+	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), agent)
+	e := entry{AgentStatus: agent, activity: "Read all loader files"}
+	assert.Equal(t, "  ○ explore… Read all lo…", ansi.Strip(m.agentRow(e)))
+}
+
 func TestDefaultFootersShrinkAndGrowLikeAFreshScreen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const wide, height = 96, 20

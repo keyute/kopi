@@ -164,7 +164,7 @@ func DefaultKeys() map[string][]string {
 }
 
 func DefaultStatusLine() StatusLine {
-	return StatusLine{Left: []string{"$model( $effort)", "$context", "$branch"}, Right: []string{"$notice", "$compaction", "$shells", "$ultracode", "$sandbox", "$mode"}, Separator: " · "}
+	return StatusLine{Left: []string{"$model( $effort)", "$context", "$branch"}, Right: []string{"$compaction", "$shells", "$ultracode", "$sandbox", "$notice", "$mode"}, Separator: " · "}
 }
 
 func DefaultRows() Rows {

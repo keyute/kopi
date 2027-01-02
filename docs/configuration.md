@@ -109,7 +109,7 @@ How skills are typed. Default `skill`, so `/skill:name`; lowercase letters, digi
 
 The status line describes the open view and shared session state. `statusline` has `left` and `right` lists of entries. Each entry is a [format](#formats) naming built-in segments or your own `segments`. `separator` goes between entries (default ` · `); an entry that draws nothing is dropped with its separator.
 
-Defaults: left `$model( $effort)`, `$context`, `$branch`; right `$notice`, `$compaction`, `$shells`, `$ultracode`, `$sandbox`, `$mode`. A `right` list you set replaces the default, so it must name `$compaction` to show it.
+Defaults: left `$model( $effort)`, `$context`, `$branch`; right `$compaction`, `$shells`, `$ultracode`, `$sandbox`, `$notice`, `$mode`. A `right` list you set replaces the default, so it must name `$compaction` to show it.
 
 When space runs out, entries nearest the centre give way first. Put important entries first on the left and last on the right. A configured `$mode` entry stays visible when it fits.
 

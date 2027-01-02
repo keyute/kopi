@@ -921,25 +921,26 @@ type rowPart struct {
 func renderEntries(fs []config.Format, lookup func(string) (string, bool), paint func(string) string, shrinkable ...string) []rowEntry {
 	var entries []rowEntry
 	for _, f := range fs {
-		parts, _ := renderParts(nil, f, lookup, paint, shrinkable)
+		parts, _, mode := renderParts(nil, f, lookup, paint, shrinkable)
 		var b strings.Builder
 		for _, p := range parts {
 			b.WriteString(p.text)
 		}
 		if b.Len() > 0 {
-			entries = append(entries, rowEntry{text: b.String(), parts: parts, mode: slices.Contains(f.Segments(), "mode")})
+			entries = append(entries, rowEntry{text: b.String(), parts: parts, mode: mode})
 		}
 	}
 	return entries
 }
 
-func renderParts(parts []rowPart, f config.Format, lookup func(string) (string, bool), paint func(string) string, shrinkable []string) ([]rowPart, bool) {
-	shown := false
+func renderParts(parts []rowPart, f config.Format, lookup func(string) (string, bool), paint func(string) string, shrinkable []string) ([]rowPart, bool, bool) {
+	var shown, mode bool
 	for _, p := range f {
 		switch p.Kind {
 		case config.Literal:
 			parts = append(parts, rowPart{text: paint(p.Text)})
 		case config.Segment:
+			mode = mode || p.Text == "mode"
 			if text, ok := lookup(p.Text); ok {
 				part := rowPart{text: text}
 				if slices.Contains(shrinkable, p.Text) {
@@ -950,12 +951,14 @@ func renderParts(parts []rowPart, f config.Format, lookup func(string) (string, 
 				shown = true
 			}
 		case config.Group:
-			if group, ok := renderParts(parts, p.Parts, lookup, paint, shrinkable); ok {
+			group, visible, hasMode := renderParts(parts, p.Parts, lookup, paint, shrinkable)
+			mode = mode || hasMode
+			if visible {
 				parts, shown = group, true
 			}
 		}
 	}
-	return parts, shown
+	return parts, shown, mode
 }
 
 func (r row) draw(width int) (string, bool) {
@@ -1133,15 +1136,21 @@ func (r row) shrink(width int, outside bool, entries ...*rowEntry) (string, bool
 	bounds := []int{floor}
 	var originals []string
 	for _, e := range entries {
-		originals = append(originals, e.text)
+		shrinkable := false
 		for _, p := range e.parts {
 			if p.width > e.partFloor(p, outside) {
+				shrinkable = true
 				largest = max(largest, p.width)
 				if p.width <= width+2 {
 					bounds = append(bounds, p.width)
 				}
 			}
 		}
+		// At the normal floor, a fixed entry adds nothing to a single-entry retry.
+		if !outside && !shrinkable {
+			return "", false
+		}
+		originals = append(originals, e.text)
 	}
 	if largest == 0 {
 		return "", false
