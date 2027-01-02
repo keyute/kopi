@@ -167,11 +167,6 @@ type model struct {
 
 func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model {
 	th, km := opts.Themes.dark, newKeyMap(opts.Keys)
-	subagentLayout := newRowLayout(opts.Rows.Subagent)
-	var agentNames []string
-	for _, f := range slices.Concat(subagentLayout.left, subagentLayout.right) {
-		agentNames = append(agentNames, f.Segments()...)
-	}
 	m := &model{
 		ctx: ctx, c: c, bridge: b, version: opts.Version,
 		th: th, themes: opts.Themes, keys: km, composer: newComposer(th, km.newline), spinner: newSpinner(),
@@ -189,10 +184,9 @@ func newModel(ctx context.Context, c Controller, b *bridge, opts Options) *model
 		terminal:   opts.Terminal,
 		term:       terminalState{resume: opts.ResumeCommand},
 		rows: agentRowsState{
-			subagentLayout: subagentLayout,
+			mainLayout:     newRowLayout(opts.Rows.Main),
+			subagentLayout: newRowLayout(opts.Rows.Subagent),
 			workflowLayout: newRowLayout(opts.Rows.Workflow),
-			usesActivity:   slices.Contains(agentNames, "activity"),
-			usesElapsed:    slices.Contains(agentNames, "elapsed"),
 			workflowSel:    map[string]int{},
 		},
 	}

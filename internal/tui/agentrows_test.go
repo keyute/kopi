@@ -230,7 +230,10 @@ func TestCursorPaintsTheMainRow(t *testing.T) {
 	m, _ := focused(t, explorer("t1"))
 	require.Equal(t, app.Main, m.rows.focus.id)
 
-	assert.Equal(t, fg(m.th.accent).Render(cursorMark+"● main"), m.agentRows(10)[0])
+	row := m.agentRows(10)[0]
+	accent := fg(m.th.accent)
+	assert.Equal(t, accent.Render(cursorMark+"● ")+accent.Render("main"), row)
+	assert.Equal(t, "❭ ● main", ansi.Strip(row))
 }
 
 func TestStateAndIDSegments(t *testing.T) {
@@ -316,10 +319,12 @@ func TestActivityIsTheLatestCallThatIsDue(t *testing.T) {
 		send(m, sub("t1", event.TurnStart{Prompt: "dig"}),
 			sub("t1", event.ToolStart{CallID: "a", Title: "Bash long"}), sub("t1", event.ToolBegan{CallID: "a", At: now.Add(-time.Minute)}),
 			sub("t1", event.ToolStart{CallID: "b", Title: "Read short"}), sub("t1", event.ToolBegan{CallID: "b", At: now}))
-		assert.Equal(t, "Bash long", m.entries()[1].activity, "the long call shows past a newer short one")
+		m.arrange()
+		assert.Equal(t, []string{"  ● main", "  ○ Bash long"}, lastRows(m, 2), "the long call shows past a newer short one")
 
 		send(m, sub("t1", event.ToolEnd{CallID: "a"}))
-		assert.Empty(t, m.entries()[1].activity, "nothing shows until the remaining call is due")
+		m.arrange()
+		assert.Equal(t, []string{"  ● main", "  ○"}, lastRows(m, 2), "nothing shows until the remaining call is due")
 		assert.True(t, m.entryTicks(), "without $elapsed the ticks still reach the moment it is due")
 
 		time.Sleep(hintDelay)
@@ -334,6 +339,85 @@ func TestMainRowIgnoresTheSubagentRow(t *testing.T) {
 
 	send(m, event.TurnStart{Prompt: "go"})
 	assert.Equal(t, "  ● main", m.agentRow(m.entries()[0]))
+}
+
+func TestCustomMainRowFitsWithItsOwnSeparator(t *testing.T) {
+	opts := testOptions()
+	opts.Rows.Main = config.Line{
+		Left: []string{"$agent( $effort)", "$tokens", "$context"}, Right: []string{"$shells", "$model"}, Separator: " / ",
+	}
+	m, c := newTestModelWith(t, 60, 20, opts)
+	c.agents = []app.AgentStatus{mainAgent, explorer("t1")}
+	c.agents[0].Effort = "high"
+	c.status.ShellsByOwner = map[string]int{app.Main: 2}
+	m.viewOf("t1").busy = true
+	send(m, event.TasksChanged{})
+
+	assert.Equal(t, "  ● main high / 850 tokens"+strings.Repeat(" ", 14)+"2 shells / model-1", lastRows(m, 2)[0])
+	m.Update(tea.WindowSizeMsg{Width: 24, Height: 20})
+	assert.Equal(t, "  ● main high  model-1", lastRows(m, 2)[0])
+}
+
+func TestCustomMainRowUsesMainStatsWhileViewingAChild(t *testing.T) {
+	opts := testOptions()
+	opts.Rows.Main = lineOf([]string{"$agent", "$model( $effort)", "$tokens", "$context", "$tools", "$cost", "$shells"})
+	m, c := newTestModelWith(t, 100, 20, opts)
+	c.agents = []app.AgentStatus{mainAgent, explorer("t1")}
+	c.agents[0].Effort, c.agents[0].ContextWindow = "high", 5000
+	c.agents[0].ToolCalls, c.agents[0].Cost = 12, 0.42
+	c.agents[1].Effort, c.agents[1].ContextWindow = "low", 100_000
+	c.agents[1].ToolCalls, c.agents[1].Cost = 8, 0.19
+	c.status.Shells = 7
+	c.status.ShellsByOwner = map[string]int{app.Main: 2, "t1": 5}
+	send(m, event.TasksChanged{})
+	assert.Zero(t, m.geo.agents, "a custom layout does not add a main row by itself")
+
+	display(m, "t1")
+	assert.Contains(t, statusText(m), "gpt-5.6 low · 22.1%")
+	assert.Equal(t, "  ○ main · model-1 high · 850 tokens · 17.0% · 12 tools · $0.42 · 2 shells", lastRows(m, 2)[0])
+	press(m, down)
+	assert.Equal(t, "❭ ○ main · model-1 high · 850 tokens · 17.0% · 12 tools · $0.42 · 2 shells", lastRows(m, 2)[0])
+	press(m, enter)
+	assert.Equal(t, app.Main, m.shown)
+	assert.Zero(t, m.geo.agents)
+}
+
+func TestMainRowClockAndActivityWhileViewingAnIdleChild(t *testing.T) {
+	for _, tc := range []struct {
+		segment, before, after string
+	}{
+		{"elapsed", "  ○ main · 1s", "  ○ main · 2s"},
+		{"activity", "  ○ main", "  ○ main · Read main.go"},
+	} {
+		t.Run(tc.segment, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				opts := testOptions()
+				opts.Rows.Main = lineOf([]string{"$agent", "($" + tc.segment + ")"})
+				opts.Rows.Subagent = lineOf([]string{"$agent"})
+				m, c := newTestModelWith(t, 60, 20, opts)
+				c.agents = []app.AgentStatus{mainAgent, explorer("t1")}
+				send(m, sub("t1", event.TurnStart{Prompt: "dig"}), event.TasksChanged{})
+				assert.False(t, m.entryTicks(), "the main layout does not clock the child")
+				send(m, sub("t1", event.TurnEnd{}))
+				display(m, "t1")
+				assert.False(t, m.tickWanted())
+
+				send(m, event.TurnStart{Prompt: "go"}, event.ToolStart{CallID: "a", Title: "Read main.go"}, event.ToolBegan{CallID: "a", At: time.Now()})
+				assert.True(t, m.spinning, "the main row starts ticks behind an idle view")
+				time.Sleep(hintDelay - time.Millisecond)
+				m.arrange()
+				assert.Equal(t, tc.before, lastRows(m, 2)[0])
+				time.Sleep(time.Millisecond)
+				m.arrange()
+				assert.Equal(t, tc.after, lastRows(m, 2)[0])
+
+				send(m, event.ToolEnd{CallID: "a"}, event.TurnEnd{})
+				assert.Equal(t, "  ○ main", lastRows(m, 2)[0])
+				_, cmd := m.Update(m.spinner.Tick())
+				assert.Nil(t, cmd)
+			})
+		})
+	}
 }
 
 func TestAgentRowsShrinkToTheHeightThatIsLeft(t *testing.T) {
@@ -491,20 +575,18 @@ func TestAgentRowFitsTheWidth(t *testing.T) {
 }
 
 func TestAgentRowShortensActivityBeforeDroppingItsEntry(t *testing.T) {
-	agent := explorer("t1")
-	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "(read: $activity)"}), agent)
-	e := entry{AgentStatus: agent, activity: "Read all loader files"}
-	assert.Equal(t, "  ○ explorer › Find the config loader · read: Read all load…", ansi.Strip(m.agentRow(e)))
+	m, _ := subagentRowsModel(t, 60, lineOf([]string{"$agent", "(read: $activity)"}), explorer("t1"))
+	send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Read all loader files"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)}))
+	assert.Equal(t, "  ○ explorer › Find the config loader · read: Read all load…", ansi.Strip(m.agentRows(10)[1]))
 
 	m.Update(tea.WindowSizeMsg{Width: 52, Height: 20})
-	assert.Equal(t, "  ○ explorer › Find the config loader", ansi.Strip(m.agentRow(e)))
+	assert.Equal(t, "  ○ explorer › Find the config loader", ansi.Strip(m.agentRows(10)[1]))
 }
 
 func TestAgentRowKeepsActivityAtItsFloorWhenIdentityShrinksFurther(t *testing.T) {
-	agent := explorer("t1")
-	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), agent)
-	e := entry{AgentStatus: agent, activity: "Read all loader files"}
-	assert.Equal(t, "  ○ explore… Read all lo…", ansi.Strip(m.agentRow(e)))
+	m, _ := subagentRowsModel(t, 25, lineOf([]string{"$agent ($activity)"}), explorer("t1"))
+	send(m, sub("t1", event.ToolStart{CallID: "a", Title: "Read all loader files"}), sub("t1", event.ToolBegan{CallID: "a", At: time.Now().Add(-hintDelay)}))
+	assert.Equal(t, "  ○ explore… Read all lo…", ansi.Strip(m.agentRows(10)[1]))
 }
 
 func TestDefaultFootersShrinkAndGrowLikeAFreshScreen(t *testing.T) {

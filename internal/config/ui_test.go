@@ -61,6 +61,39 @@ func TestShellsInDefaultAndCustomLayouts(t *testing.T) {
 	assert.Equal(t, DefaultRows().Workflow, r.Config.Rows.Workflow)
 }
 
+func TestMainRowDefaultAndOverride(t *testing.T) {
+	r, err := Resolve(Defaults())
+	require.NoError(t, err)
+	assert.Equal(t, Line{Left: []string{"$agent"}, Right: []string{}, Separator: " · "}, r.Config.Rows.Main)
+	assert.Equal(t, "default", r.Origins["rows.main.right"])
+
+	global := globalLayer(t, `{"rows":{"main":{"right":["$model( $effort)","$shells","$tokens","$context","$tools","$cost","$activity","$elapsed"],"separator":""}}}`)
+	r, err = Resolve(Defaults(), global)
+	require.NoError(t, err)
+	want := DefaultRows()
+	want.Main.Right = []string{"$model( $effort)", "$shells", "$tokens", "$context", "$tools", "$cost", "$activity", "$elapsed"}
+	want.Main.Separator = ""
+	assert.Equal(t, want, r.Config.Rows)
+	assert.Equal(t, "default", r.Origins["rows.main.left"])
+	assert.Equal(t, global.Name, r.Origins["rows.main.right"])
+	assert.Equal(t, global.Name, r.Origins["rows.main.separator"])
+}
+
+func TestMainRowRejectsInvalidSettings(t *testing.T) {
+	for _, tc := range []struct{ line, want string }{
+		{`"left":["$state"]`, `rows.main.left: unknown segment "state"`},
+		{`"right":["(task $id)"]`, `rows.main.right: unknown segment "id"`},
+		{`"left":["($agent"]`, `rows.main.left: "($agent": unclosed "("`},
+		{`"separator":"\n"`, `rows.main.separator: control character`},
+	} {
+		global := globalLayer(t, `{"rows":{"main":{`+tc.line+`}}}`)
+		_, err := Resolve(Defaults(), global)
+		require.ErrorIs(t, err, ErrInvalidValue)
+		assert.ErrorContains(t, err, tc.want)
+		assert.ErrorContains(t, err, global.Name)
+	}
+}
+
 func TestDefaultStatusLineReadsNoPlanLimits(t *testing.T) {
 	line := DefaultStatusLine()
 

@@ -2301,6 +2301,18 @@ func TestScreenProperties(t *testing.T) {
 		}},
 		{"queued input", func(t *testing.T) *model { return configured(t, func(m *model, c *fakeController) { queueTwo(m, c) }) }},
 		{"agent and workflow rows", func(t *testing.T) *model { m, _ := workflowRows(t); return m }},
+		{"focused custom main row while viewing a child", func(t *testing.T) *model {
+			opts := testOptions()
+			opts.Rows.Main = lineOf([]string{"$agent", "$tokens"}, "$model")
+			m, c := newTestModelWith(t, 80, 24, opts)
+			c.agents = []app.AgentStatus{mainAgent, explorer("t1")}
+			send(m, event.TasksChanged{})
+			display(m, "t1")
+			press(m, down)
+			require.True(t, m.rows.focus.on)
+			require.Equal(t, app.Main, m.rows.focus.id)
+			return m
+		}},
 		{"long version", func(t *testing.T) *model {
 			return configured(t, func(m *model, _ *fakeController) {
 				m.version = "0.0.0-20261130101010-abcdef123456+dirty"
