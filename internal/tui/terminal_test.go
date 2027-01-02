@@ -309,15 +309,16 @@ func TestChildRecordsSyncInOneWriteInIDOrder(t *testing.T) {
 	assert.Equal(t, []any{ansi.ClearProgramStatusID("t1") + report("t2", "researcher › two") + report("t3", "researcher › three again")}, *raw)
 }
 
-func TestChildRecordTitleIsTheAgentRowsText(t *testing.T) {
-	m, c := newTestModel(t, 60, 20)
+func TestChildRecordTitleKeepsTheDescriptionWithANameOnlyRow(t *testing.T) {
+	opts := testOptions()
+	opts.Rows.Subagent = lineOf([]string{"$agent"})
+	m, c := newTestModelWith(t, 60, 20, opts)
 	raw := deliveredRecordRaw(m)
 	r := app.AgentStatus{ID: "t1", Agent: "researcher", Description: "a long description of what this agent was started to look into", State: tool.TaskRunning}
 	c.agents = []app.AgentStatus{r}
 	sendRecords(t, m, event.TasksChanged{})
 
-	text, ok := subagentSegments["agent"](entry{AgentStatus: r}, theme{})
-	require.True(t, ok)
+	const text = "researcher › a long description of what this…"
 	assert.Equal(t, []any{ansi.SetProgramStatus(ansi.ProgramStatus{State: ansi.ProgramStateWorking, ID: "t1", App: "kopi", Title: text})}, *raw)
 }
 

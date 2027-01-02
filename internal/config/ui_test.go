@@ -82,11 +82,53 @@ func TestMainRowDefaultAndOverride(t *testing.T) {
 func TestMainRowRejectsInvalidSettings(t *testing.T) {
 	for _, tc := range []struct{ line, want string }{
 		{`"left":["$state"]`, `rows.main.left: unknown segment "state"`},
+		{`"left":["$description"]`, `rows.main.left: unknown segment "description"`},
 		{`"right":["(task $id)"]`, `rows.main.right: unknown segment "id"`},
 		{`"left":["($agent"]`, `rows.main.left: "($agent": unclosed "("`},
 		{`"separator":"\n"`, `rows.main.separator: control character`},
 	} {
 		global := globalLayer(t, `{"rows":{"main":{`+tc.line+`}}}`)
+		_, err := Resolve(Defaults(), global)
+		require.ErrorIs(t, err, ErrInvalidValue)
+		assert.ErrorContains(t, err, tc.want)
+		assert.ErrorContains(t, err, global.Name)
+	}
+}
+
+func TestWorkflowAgentRowDefaultAndOverride(t *testing.T) {
+	r, err := Resolve(Defaults())
+	require.NoError(t, err)
+	left := []string{"$agent( › $description)", "$activity"}
+	assert.Equal(t, left, r.Config.Rows.Subagent.Left)
+	assert.Equal(t, Line{Left: left, Right: []string{"$tools", "$elapsed"}, Separator: " · "}, r.Config.Rows.WorkflowAgent)
+	assert.Contains(t, r.Entries(), Entry{Key: "rows.workflowAgent.left", Value: `["$agent( › $description)","$activity"]`, Origin: "default"})
+
+	global := globalLayer(t, `{"rows":{"workflowAgent":{"left":["$description","$state","$model( $effort)"],"separator":""}}}`)
+	r, err = Resolve(Defaults(), global)
+	require.NoError(t, err)
+	want := DefaultRows()
+	want.WorkflowAgent.Left = []string{"$description", "$state", "$model( $effort)"}
+	want.WorkflowAgent.Separator = ""
+	assert.Equal(t, want, r.Config.Rows)
+	assert.Contains(t, r.Entries(), Entry{Key: "rows.workflowAgent.right", Value: `["$tools","$elapsed"]`, Origin: "default"})
+	assert.Contains(t, r.Entries(), Entry{Key: "rows.workflowAgent.separator", Value: "", Origin: global.Name})
+
+	global = globalLayer(t, `{"rows":{"workflowAgent":{"right":[]}}}`)
+	r, err = Resolve(Defaults(), global)
+	require.NoError(t, err)
+	want = DefaultRows()
+	want.WorkflowAgent.Right = []string{}
+	assert.Equal(t, want, r.Config.Rows)
+	assert.Contains(t, r.Entries(), Entry{Key: "rows.workflowAgent.right", Value: "[]", Origin: global.Name})
+}
+
+func TestWorkflowAgentRowRejectsOtherRowSegments(t *testing.T) {
+	for _, tc := range []struct{ line, want string }{
+		{`"left":["$shells"]`, `rows.workflowAgent.left: unknown segment "shells"`},
+		{`"right":["(task $id)"]`, `rows.workflowAgent.right: unknown segment "id"`},
+		{`"right":["$bar"]`, `rows.workflowAgent.right: unknown segment "bar"`},
+	} {
+		global := globalLayer(t, `{"rows":{"workflowAgent":{`+tc.line+`}}}`)
 		_, err := Resolve(Defaults(), global)
 		require.ErrorIs(t, err, ErrInvalidValue)
 		assert.ErrorContains(t, err, tc.want)

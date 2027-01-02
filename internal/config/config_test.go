@@ -396,6 +396,7 @@ func TestResolveRejectsInvalidEntries(t *testing.T) {
 			{"statusline", `{"statusline": %s}`, "model"},
 			{"rows.subagent", `{"rows": {"subagent": %s}}`, "model"},
 			{"rows.workflow", `{"rows": {"workflow": %s}}`, "phase"},
+			{"rows.workflowAgent", `{"rows": {"workflowAgent": %s}}`, "agent"},
 		} {
 			for _, side := range []string{"left", "right"} {
 				t.Run(tc.name+" "+bar.key+" "+side, func(t *testing.T) {
@@ -625,6 +626,7 @@ func TestResolveRejectsControlCharacterInSeparator(t *testing.T) {
 		{"statusline", `{"statusline": %s}`},
 		{"rows.subagent", `{"rows": {"subagent": %s}}`},
 		{"rows.workflow", `{"rows": {"workflow": %s}}`},
+		{"rows.workflowAgent", `{"rows": {"workflowAgent": %s}}`},
 	} {
 		for _, sep := range []string{`\n`, `\t`, ` \u001b[0m `} {
 			global := globalLayer(t, fmt.Sprintf(line.json, `{"separator": "`+sep+`"}`))
@@ -963,7 +965,7 @@ func TestEntriesSortedWithUnsetKeysAndOrigins(t *testing.T) {
 	r, err := Resolve(Defaults())
 	require.NoError(t, err)
 	entries := r.Entries()
-	assert.Len(t, entries, 41+len(KeyActions))
+	assert.Len(t, entries, 44+len(KeyActions))
 	assert.IsIncreasing(t, entryKeys(entries))
 	assert.Contains(t, entries, Entry{Key: "model", Value: "", Origin: "unset"})
 	assert.Contains(t, entries, Entry{Key: "smallModel", Value: "", Origin: "unset"})

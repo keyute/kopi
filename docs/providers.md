@@ -48,7 +48,7 @@ The `openai` sign-in names the app `Kopi` on the provider's consent screen and s
 
 ## Plan limits
 
-The `limit_<window>` and `reset_<window>` [status line](configuration.md#segments) segments show one usage window of the main session's provider: the share used and when it resets. Only providers whose usage draws from the subscription's windows have plan limits; elsewhere use `cost` and `total`.
+Only providers whose usage draws from subscription windows have plan limits. For other providers, use [`$cost` and `$total`](configuration.md#model-and-usage-segments).
 
 | Provider | Windows | Host called | Credential sent |
 | --- | --- | --- | --- |
@@ -57,4 +57,4 @@ The `limit_<window>` and `reset_<window>` [status line](configuration.md#segment
 | `kimi-coding` | `5h`, `wk`, `mo`, `mo_code` | `api.kimi.com` | the sign-in's access token |
 | `xai` | `wk` or `mo`, by billing period length | `cli-chat-proxy.grok.com` | the sign-in's access token |
 
-The endpoints are undocumented. Kopi reads them only in the fullscreen interface, with an account sign-in (an API key has no plan), and only when a `limit_` or `reset_` segment is in the layout or you open [`/usage`](usage.md#usage-1). Reads follow activity, at most once a minute; after the first, a model or sign-in change also reads again, even with `/usage` closed.
+The endpoints are undocumented. Kopi reads them only in the fullscreen interface, with an account sign-in (an API key has no plan), and only when a [`$limit_<window>` or `$reset_<window>` segment](configuration.md#model-and-usage-segments) is in the layout or you open [`/usage`](usage.md#usage-1). Reads follow activity, at most once a minute; after the first, a model or sign-in change also reads again, even with `/usage` closed.

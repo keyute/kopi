@@ -36,8 +36,8 @@ Print mode logs to stderr, the fullscreen interface to `kopi.log`.
 | `skills` | `skills.prefix`, see [`skills.prefix`](#skillsprefix) |
 | `workflows` | `workflows.model`, `workflows.maxWorkflows` and `workflows.maxAgents`, see [workflows](workflows.md#configuration) |
 | `keys` | Key bindings for fullscreen actions, see [Keys](#keys) |
-| `statusline` | Status line entries, see [Status line](#status-line) |
-| `rows` | Entries of the rows under the status line, see [Rows](#rows) |
+| `statusline` | Entries in the [status line](#status-line-and-rows) |
+| `rows` | Entries in [footer and workflow agent rows](#status-line-and-rows) |
 | `theme` | Colour themes, see [Theme](#theme) |
 | `terminal` | What Kopi tells the terminal, see [Terminal](#terminal) |
 | `permissions` | Allow, ask and deny rules, see [permissions](permissions.md#rules) |
@@ -94,7 +94,7 @@ How skills are typed. Default `skill`, so `/skill:name`; lowercase letters, digi
 | `quit` | `ctrl+d` |
 | `toggle-mode` | `shift+tab` |
 | `background` | `ctrl+b` |
-| `stop-agent` | `x` (stops the selected subagent or workflow in the [agent rows](subagents.md#agent-rows), `/tasks` or a progress dialog) |
+| `stop-agent` | `x` (stops the selected subagent or workflow in the [footer](subagents.md#agent-rows) or `/tasks`, or one agent in the [progress dialog](workflows.md#progress-dialog)) |
 | `edit-plan` | `ctrl+g` |
 | `paste` | `ctrl+v` |
 | `history-prev`, `history-next` | `up`, `down` |
@@ -105,17 +105,23 @@ How skills are typed. Default `skill`, so `/skill:name`; lowercase letters, digi
 | `expand-all` | `ctrl+o` |
 | `page-up`, `page-down` | `pgup`, `pgdown` |
 
-## Status line
+## Status line and rows
 
-The status line describes the open view and shared session state. `statusline` has `left` and `right` lists of entries. Each entry is a [format](#formats) naming built-in segments or your own `segments`. `separator` goes between entries (default ` · `); an entry that draws nothing is dropped with its separator.
+The status line describes the open view and shared session state. Each row describes its own work regardless of which view is open. The footer shows up to five rows at a time.
 
-Defaults: left `$model( $effort)`, `$context`, `$branch`; right `$compaction`, `$shells`, `$ultracode`, `$sandbox`, `$notice`, `$mode`. A `right` list you set replaces the default, so it must name `$compaction` to show it.
+### Default layouts
 
-When space runs out, entries nearest the centre give way first. Put important entries first on the left and last on the right. A configured `$mode` entry stays visible when it fits.
+| Key | Where it appears | `left` | `right` |
+| --- | --- | --- | --- |
+| `statusline` | Status line | `["$model( $effort)", "$context", "$branch"]` | `["$compaction", "$shells", "$ultracode", "$sandbox", "$notice", "$mode"]` |
+| `rows.main` | Main [footer row](subagents.md#agent-rows) | `["$agent"]` | `[]` |
+| `rows.subagent` | Subagent [footer row](subagents.md#agent-rows) | `["$agent( › $description)", "$activity"]` | `["$shells", "$tools", "$elapsed"]` |
+| `rows.workflow` | Workflow [footer row](workflows.md#footer-row) | `["workflow › $description", "$phase"]` | `["$bar", "$progress", "$failed", "$elapsed"]` |
+| `rows.workflowAgent` | Agent list in the [workflow progress dialog](workflows.md#progress-dialog) only | `["$agent( › $description)", "$activity"]` | `["$tools", "$elapsed"]` |
 
 ### Formats
 
-`statusline` and [`rows`](#rows) entries use a subset of starship's format syntax:
+Setting `left` or `right` replaces that list. `separator` goes between entries (default ` · `); entries that draw nothing are dropped with their separator. Entries nearest the centre give way first when space runs out. A configured `$mode` stays visible when it fits.
 
 | Written | Meaning |
 | --- | --- |
@@ -124,88 +130,77 @@ When space runs out, entries nearest the centre give way first. Put important en
 | `\x` | The character `x`: `\$`, `\(`, `\)`, `\\` (in JSON, `"\\("`) |
 | anything else | Drawn as written |
 
-Every entry and group must name a segment; a bare `"mode"` is an error, as is an unknown segment or an unbalanced parenthesis, and errors stop Kopi at start. `$branch( $changes)` draws `main +12 -3` when counts are available, `main` without counts, and nothing outside a repository.
+Each entry and group must name a segment available in that layout. Bare `"mode"`, unknown segments and unbalanced parentheses stop Kopi at start. For example, `$branch( $changes)` leaves out the space when there are no change counts.
 
-### Segments
+### Model and usage segments
 
-| Segment | Shows |
-| --- | --- |
-| `model` | Model |
-| `context` | Share of the context window in use (`18.0%`); absent until known |
-| `compaction` | `compacts at 91.8%`, once the context is at 90% of the point where Kopi compacts, see [Models](providers.md#models); absent otherwise. `context` turns the warning colour at the same point |
-| `branch` | Git branch |
-| `mode` | `plan` or `execute` |
-| `effort` | Reasoning level in use; absent when the model does not reason |
-| `tools` | Tool calls made (`12 tools`); absent until the first |
-| `tokens` | Context size (`22.1k tokens`); absent until known |
-| `cost` | Cost of the open view's own requests, without its subagents or Kopi's own requests (`$0.42`); absent while zero |
-| `total` | Cost of the whole session (`$1.87`), as [`/usage`](usage.md#usage-1) totals it; absent while zero |
-| `limit_<window>` | Share of a subscription usage window used (`12%`), see [Plan limits](providers.md#plan-limits) |
-| `reset_<window>` | When that window resets (`14:30`, `Wed 09:00`) |
-| `cwd` | The workspace, home as `~` |
-| `notice` | Transient hints such as `copied` |
-| `sandbox` | `sandboxed` or `unsandboxed` when `Bash` is available; the default, not a call that sets `unsandboxed` |
-| `agents`, `workflows` | Running subagents and workflows (`2 agents`); absent at none |
-| `shells` | Running background shells across the whole session (`2 shells`); absent at none |
-| `own_shells` | Running background shells owned by the open view; absent at none. In the main view this includes your background commands, but not subagents' |
-| `ultracode` | `ultracode` while `Workflow` is callable; absent otherwise |
-| `changes` | Lines added and removed against `HEAD` in tracked files (`+12 -3`); absent with none, outside a repository and with no commit |
+In the tables, **Status** means `statusline`; **Main**, **Subagent**, **Workflow** and **Dialog** mean `rows.main`, `rows.subagent`, `rows.workflow` and `rows.workflowAgent` respectively.
 
-- `model`, `effort`, `context`, `compaction`, `tokens`, `tools` and `cost` follow the open view; `total` is always the whole session. `cost` and `total` are list-price estimates, see [`/usage`](usage.md#usage-1).
-- `<window>` is `5h`, `wk`, `mo`, `mo_code`, `premium` or `chat`; [Plan limits](providers.md#plan-limits) lists which providers have which. These segments are not in the default layout, and naming one makes Kopi call the provider's usage endpoint.
-- `changes` is opt-in and runs only when the start directory is [trusted](trust.md#folder-trust) and in a Git repository. Naming it makes Kopi run `git diff` unsandboxed. Git can run clean or process filters configured in the repository's or your Git config for files assigned to them by `.gitattributes`. Untracked files are not counted.
+| Segment | Available in | Shows |
+| --- | --- | --- |
+| `$model` | Status, Main, Subagent, Dialog | Model |
+| `$effort` | Status, Main, Subagent, Dialog | Reasoning level, if the model reasons |
+| `$context` | Status, Main, Subagent, Dialog | Share of the context window used (`18.0%`), if known; warns from 90% of the compaction point |
+| `$tokens` | Status, Main, Subagent, Dialog | Context size (`22.1k tokens`), if known |
+| `$tools` | Status, Main, Subagent, Dialog | Tool calls made (`12 tools`), hidden at zero |
+| `$cost` | Status, Main, Subagent, Dialog | Own requests only, excluding other agents and Kopi's own requests; hidden at zero |
+| `$total` | Status | Whole-session cost, hidden at zero |
+| `$compaction` | Status | `compacts at 91.8%` once `$context` warns; see [Models](providers.md#models) |
+| `$limit_<window>` | Status | Share of the main provider's subscription window used (`12%`), if available |
+| `$reset_<window>` | Status | When that window resets (`14:30`, `Wed 09:00`), if available |
 
-A `segments` entry has a name (letters, digits, `_`), either `text` or `command`, and an optional `color`: a theme role such as `accent`, `#rgb`, `#rrggbb` or 0 to 255. A `command` runs with `sh -c` in the workspace, unsandboxed, with a 5 second timeout: at start, when a turn starts, on every status refresh and on an optional `interval` (`"30s"`, at least 1s). It shows the first line of stdout, and is hidden while the command fails or prints nothing.
+Costs are list-price estimates, as in [`/usage`](usage.md#usage-1). `<window>` is `5h`, `wk`, `mo`, `mo_code`, `premium` or `chat`. Adding a limit or reset segment opts into provider usage calls; see [Plan limits](providers.md#plan-limits) for when Kopi calls the endpoint and what it sends.
+
+### Agent and workflow segments
+
+| Segment | Available in | Shows |
+| --- | --- | --- |
+| `$agent` | Main, Subagent, Dialog | Agent name only (`main` in Main); in Dialog, unlabelled calls show `reviewer #3` or `agent #3` without an agent type |
+| `$description` | Subagent, Workflow, Dialog | Task label (up to 36 columns in Subagent), or what the workflow was started for in Workflow |
+| `$activity` | Main, Subagent, Dialog | Current tool call after it has run for two seconds |
+| `$elapsed` | Main, Subagent, Workflow, Dialog | Current turn time in Main and Subagent (hidden when idle); time since start in Workflow and Dialog (freezes when the agent finishes in Dialog) |
+| `$state` | Subagent, Dialog | `running`, `completed`, `failed` or `stopped`; also `queued` in Dialog |
+| `$id` | Subagent, Workflow | Task id (`t3`) |
+| `$phase` | Workflow | Latest running call's phase, if any |
+| `$bar` | Workflow | Progress bar: completed, failed, running, then queued calls |
+| `$progress` | Workflow | Completed calls out of all calls (`5/9`) |
+| `$failed` | Workflow | Calls that ended without completing (`1 failed`), hidden at zero |
+
+In Dialog, without `$state`, `queued`, `failed` and `stopped` appear beside the marker.
+
+### Workspace and session segments
+
+| Segment | Available in | Shows |
+| --- | --- | --- |
+| `$cwd` | Status | Workspace start directory, home as `~` |
+| `$branch` | Status | Git branch |
+| `$changes` | Status | Lines added and removed against `HEAD` in tracked files (`+12 -3`), if any |
+| `$mode` | Status | `plan` or `execute` |
+| `$sandbox` | Status | `sandboxed` or `unsandboxed` when `Bash` is available; the default, not a call's override |
+| `$notice` | Status | Transient hints such as `copied` |
+| `$agents`, `$workflows` | Status | Running subagents and workflows (`2 agents`), hidden at zero |
+| `$shells` | Status, Main, Subagent | Running background shells across the session in Status, or owned by the row in Main and Subagent; hidden at zero |
+| `$own_shells` | Status | Running background shells owned by the open view, hidden at zero |
+| `$ultracode` | Status | `ultracode` while `Workflow` is callable |
+
+The main view owns your background commands, not subagents'. Adding `$changes` runs `git diff` unsandboxed, only in a [trusted](trust.md#folder-trust) Git start directory. Git can run clean or process filters set in the repository's or your Git config for files assigned to them by `.gitattributes`.
+
+### Custom status segments
+
+`statusline.segments` adds names (letters, digits, `_`) to the status line only. Each takes `text` or `command`, and an optional `color`: a [theme role](#theme), `#rgb`, `#rrggbb` or 0 to 255.
+
+A command named in the layout runs unsandboxed with `sh -c` in the workspace, with a five-second timeout. It runs at start, on turn start and other status refreshes, and on an optional `interval` (such as `"30s"`, at least one second). It shows the first line of stdout and is hidden on failure or empty output.
 
 ```json
-{ "statusline": { "right": ["$load", "$mode"],
-    "segments": { "load": { "command": "uptime | awk '{print $NF}'", "interval": "30s", "color": "muted" } } } }
+{
+  "statusline": {
+    "right": ["$load", "$mode"],
+    "segments": {
+      "load": { "command": "uptime | awk '{print $NF}'", "interval": "30s", "color": "muted" }
+    }
+  }
+}
 ```
-
-## Rows
-
-Each row below the status line describes its own work, regardless of the open view. `rows.main` and `rows.subagent` configure the [agent rows](subagents.md#agent-rows); `rows.workflow` configures a [workflow](workflows.md#footer-row)'s row. Each kind has `left` and `right` lists and its own `separator` (default ` · `). Entries use the status line's [format syntax](#formats) and give way in the same order. There are no user-defined row segments. At most five rows show.
-
-### `rows.main`
-
-Defaults: left `$agent`; right empty. The available segments are the same as for [`rows.subagent`](#rowssubagent) except `state` and `id`, which are rejected. `$agent` shows `main`, and `$shells` counts only the main session's background shells, including your background commands.
-
-```json
-{"rows":{"main":{"left":["$agent","$activity"],"right":["$context","$elapsed"]}}}
-```
-
-### `rows.subagent`
-
-Defaults: left `$agent`, `$activity`; right `$shells`, `$tools`, `$elapsed`.
-
-| Segment | Shows |
-| --- | --- |
-| `agent` | Name and description cut to 36 columns (`explorer › Find the config loader`) |
-| `shells` | This subagent's running background shells; absent at none |
-| `tokens` | Context size (`22.1k tokens`); absent until known |
-| `model` | Model |
-| `effort` | Reasoning level in use; absent when the model does not reason |
-| `context` | Share of the context window in use (`18.0%`); absent until known |
-| `tools` | Tool calls made; absent until the first |
-| `cost` | Estimated cost; absent while zero |
-| `elapsed` | Current turn's run time; absent while idle |
-| `state` | `running`, `completed`, `failed` or `stopped` |
-| `activity` | The tool call running now, once it has lasted two seconds; absent when none |
-| `id` | The task id (`t3`) |
-
-### `rows.workflow`
-
-Defaults: left `workflow › $description`, `$phase`; right `$bar`, `$progress`, `$failed`, `$elapsed`.
-
-| Segment | Shows |
-| --- | --- |
-| `description` | What the workflow was started for |
-| `bar` | Progress bar of the calls: completed, failed, running, then queued |
-| `progress` | Completed calls of all calls (`5/9`) |
-| `failed` | Calls that ended without completing (`1 failed`); absent at none |
-| `phase` | The latest running call's phase; absent when none |
-| `elapsed` | Time since the workflow started |
-| `id` | The task id (`t3`) |
 
 ## Theme
 

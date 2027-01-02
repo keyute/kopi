@@ -204,14 +204,42 @@ func TestRunningIsTheLatestAcceptedRunningCallsTitle(t *testing.T) {
 	assert.False(t, ok, "an unfinished call is not running")
 }
 
-func TestRunningSkipsACallTheCallerRefuses(t *testing.T) {
+func TestRunningKeepsStartOrderWhenAnOlderCallEndsFirst(t *testing.T) {
+	var tr Transcript
+	tr.Apply(event.TurnStart{Prompt: "go"})
+	tr.Apply(start("a"))
+	tr.Apply(start("b"))
+	tr.Apply(start("c"))
+	tr.Apply(end("a"))
+
+	title, ok := tr.Running(anyCall)
+	assert.True(t, ok)
+	assert.Equal(t, "Read c", title)
+
+	tr.Apply(end("c"))
+	title, ok = tr.Running(anyCall)
+	assert.True(t, ok)
+	assert.Equal(t, "Read b", title)
+	assert.Equal(t, groupOf("a", false, call("a", OK), call("b", Running), call("c", OK)), tr.Blocks()[1])
+}
+
+func TestRunningSkipsACallUntilTheCallerAcceptsIt(t *testing.T) {
 	var tr Transcript
 	tr.Apply(start("a"))
 	tr.Apply(began("a"))
 	tr.Apply(start("b"))
-	title, ok := tr.Running(func(c Call) bool { return !c.ActiveSince.IsZero() })
+	later := t0.Add(time.Second)
+	tr.Apply(event.ToolBegan{CallID: "b", At: later})
+	cutoff := t0
+	accept := func(c Call) bool { return !c.ActiveSince.After(cutoff) }
+	title, ok := tr.Running(accept)
 	assert.True(t, ok)
 	assert.Equal(t, "Read a", title, "the newer call is refused")
+
+	cutoff = later
+	title, ok = tr.Running(accept)
+	assert.True(t, ok)
+	assert.Equal(t, "Read b", title, "the newer call is now eligible without an event")
 
 	_, ok = tr.Running(func(Call) bool { return false })
 	assert.False(t, ok)
@@ -286,6 +314,11 @@ func TestUnfinishedCallDropsItsPreview(t *testing.T) {
 	want := Row{Call: Call{ID: "a", Title: "Write a.go", State: Unfinished}}
 	assert.Equal(t, want, live.Blocks()[0], "turn end")
 	assert.Equal(t, want, restored.Blocks()[0], "history restore")
+	_, ok := restored.Running(anyCall)
+	assert.False(t, ok, "a restored unfinished call is not running")
+
+	restored.Apply(end("a"))
+	assert.Equal(t, want, restored.Blocks()[0], "a late end does not change the restored call")
 }
 
 func TestToolEndOutcomeOverridesTheStartOnSuccessOnly(t *testing.T) {

@@ -899,9 +899,37 @@ func texts(rows []line) []string {
 // row holds the visible entries in their configured order. A status row is
 // padded to the screen width even when nothing draws on the right.
 type row struct {
-	head, sep   string
-	left, right []rowEntry
-	status      bool
+	head, label, sep string
+	left, right      []rowEntry
+	status           bool
+	inset            int // trailing space reserved even with no right entries
+}
+
+// fittedRow keeps the fitted sides apart so the alignment gap and insets are
+// not copied with the entries.
+type fittedRow struct {
+	left, right string
+	gap, pad    int
+}
+
+func (r fittedRow) text() string {
+	return r.left + strings.Repeat(" ", r.gap) + r.right + strings.Repeat(" ", r.pad)
+}
+
+func (r fittedRow) line(start int) line {
+	l := line{text: r.text()}
+	end := lipgloss.Width(r.left)
+	if start < end {
+		l.spans = append(l.spans, span{from: start, to: end})
+	}
+	if n := lipgloss.Width(r.right); n > 0 {
+		if start < end && r.gap > 0 {
+			l.spans = append(l.spans, span{from: end, to: end + 1})
+		}
+		at := end + r.gap
+		l.spans = append(l.spans, span{from: at, to: at + n})
+	}
+	return l
 }
 
 type rowEntry struct {
@@ -911,9 +939,10 @@ type rowEntry struct {
 }
 
 type rowPart struct {
-	text     string
-	width    int // zero for literals and other fixed text
-	identity bool
+	text, name          string
+	width               int // zero for literals and other fixed text
+	identity            bool
+	optionalDescription bool
 }
 
 // renderEntries resolves groups before fitting, retaining the parts of each
@@ -942,7 +971,7 @@ func renderParts(parts []rowPart, f config.Format, lookup func(string) (string, 
 		case config.Segment:
 			mode = mode || p.Text == "mode"
 			if text, ok := lookup(p.Text); ok {
-				part := rowPart{text: text}
+				part := rowPart{text: text, name: p.Text}
 				if slices.Contains(shrinkable, p.Text) {
 					part.width = lipgloss.Width(part.text)
 					part.identity = p.Text == "agent" || p.Text == "description"
@@ -954,6 +983,12 @@ func renderParts(parts []rowPart, f config.Format, lookup func(string) (string, 
 			group, visible, hasMode := renderParts(parts, p.Parts, lookup, paint, shrinkable)
 			mode = mode || hasMode
 			if visible {
+				inner := group[len(parts):]
+				if !slices.ContainsFunc(inner, func(p rowPart) bool { return p.name != "" && p.name != "description" }) {
+					for i := range inner {
+						inner[i].optionalDescription = true
+					}
+				}
 				parts, shown = group, true
 			}
 		}
@@ -961,7 +996,7 @@ func renderParts(parts []rowPart, f config.Format, lookup func(string) (string, 
 	return parts, shown, mode
 }
 
-func (r row) draw(width int) (string, bool) {
+func (r row) draw(width int) (fittedRow, bool) {
 	join := func(head string, side []rowEntry) string {
 		var b strings.Builder
 		b.WriteString(head)
@@ -977,37 +1012,46 @@ func (r row) draw(width int) (string, bool) {
 	if r.status && len(r.left) == 0 {
 		head = ""
 		if len(r.right) == 0 {
-			return strings.Repeat(" ", width), true
+			return fittedRow{pad: width}, true
+		}
+	}
+	if r.label != "" {
+		head += r.label
+		if len(r.left) > 0 {
+			head += " "
 		}
 	}
 	left := join(head, r.left)
 	if !r.status && len(r.right) == 0 {
-		return left, lipgloss.Width(left) <= width
+		return fittedRow{left: left}, lipgloss.Width(left) <= width-r.inset
 	}
-	right := join("", r.right) + "  "
-	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
+	const pad = 2
+	right := join("", r.right)
+	gap := width - lipgloss.Width(left) - lipgloss.Width(right) - pad
 	if gap >= 1 || (gap == 0 && left == "") {
-		return left + strings.Repeat(" ", gap) + right, true
+		return fittedRow{left: left, right: right, gap: gap, pad: pad}, true
 	}
 	// A protected mode on its own may use the inset.
 	if len(r.left) == 1 && r.left[0].mode && len(r.right) == 0 {
 		text := r.left[0].text
 		if pad := width - lipgloss.Width(text); pad >= 0 {
-			return strings.Repeat(" ", min(2, pad)) + text + strings.Repeat(" ", max(0, pad-2)), true
+			return fittedRow{right: text, gap: min(2, pad), pad: max(0, pad-2)}, true
 		}
 	}
 	if len(r.right) == 1 && r.right[0].mode && len(r.left) == 0 {
 		text := r.right[0].text
 		if pad := width - lipgloss.Width(text); pad >= 0 {
-			return strings.Repeat(" ", max(0, pad-2)) + text + strings.Repeat(" ", min(2, pad)), true
+			return fittedRow{right: text, gap: max(0, pad-2), pad: min(2, pad)}, true
 		}
 	}
-	return "", false
+	return fittedRow{}, false
 }
 
-// fit drops whole entries, from the centre out, unless shortening the text
+func (r row) fit(width int) string { return r.fitRow(width).text() }
+
+// fitRow drops whole entries, from the centre out, unless shortening the text
 // of the yielding entry makes everything fit.
-func (r row) fit(width int) string {
+func (r row) fitRow(width int) fittedRow {
 	if text, ok := r.draw(width); ok {
 		return text
 	}
@@ -1044,6 +1088,14 @@ func (r row) fit(width int) string {
 			if text, ok := r.fitOutside(width, e); ok {
 				return text
 			}
+			if e.dropOptionalDescription() {
+				if text, ok := r.draw(width); ok {
+					return text
+				}
+				if text, ok := r.fitOutside(width, e); ok {
+					return text
+				}
+			}
 		}
 		*side = slices.Delete(*side, i, i+1)
 		if text, ok := r.draw(width); ok {
@@ -1078,10 +1130,10 @@ func (r row) protectMode(width int) {
 	}
 }
 
-func (r row) fitOutside(width int, tried *rowEntry) (string, bool) {
+func (r row) fitOutside(width int, tried *rowEntry) (fittedRow, bool) {
 	if len(r.left) == 0 {
 		if len(r.right) == 0 {
-			return r.head, true
+			return r.draw(width)
 		}
 		return r.shrink(width, true, &r.right[0])
 	}
@@ -1105,13 +1157,28 @@ func (r row) fitOutside(width int, tried *rowEntry) (string, bool) {
 	}
 	// If the pair cannot fit, let metadata go before the left identity.
 	if !left.hasIdentity() || right.mode || right.hasIdentity() {
-		return "", false
+		return fittedRow{}, false
 	}
 	r.right = nil
 	if text, ok := r.draw(width); ok {
 		return text, true
 	}
 	return r.shrink(width, true, left)
+}
+
+// dropOptionalDescription keeps the name if the combined identity cannot fit.
+func (e *rowEntry) dropOptionalDescription() bool {
+	if !slices.ContainsFunc(e.parts, func(p rowPart) bool { return p.name == "agent" && p.identity }) ||
+		!slices.ContainsFunc(e.parts, func(p rowPart) bool { return p.optionalDescription }) {
+		return false
+	}
+	e.parts = slices.DeleteFunc(slices.Clone(e.parts), func(p rowPart) bool { return p.optionalDescription })
+	var b strings.Builder
+	for _, p := range e.parts {
+		b.WriteString(p.text)
+	}
+	e.text = b.String()
+	return true
 }
 
 func (e rowEntry) hasIdentity() bool {
@@ -1127,7 +1194,7 @@ func (e rowEntry) partFloor(p rowPart, outside bool) int {
 	return descriptionFloor
 }
 
-func (r row) shrink(width int, outside bool, entries ...*rowEntry) (string, bool) {
+func (r row) shrink(width int, outside bool, entries ...*rowEntry) (fittedRow, bool) {
 	floor := descriptionFloor
 	if outside {
 		floor = usefulPrefixFloor
@@ -1148,12 +1215,12 @@ func (r row) shrink(width int, outside bool, entries ...*rowEntry) (string, bool
 		}
 		// At the normal floor, a fixed entry adds nothing to a single-entry retry.
 		if !outside && !shrinkable {
-			return "", false
+			return fittedRow{}, false
 		}
 		originals = append(originals, e.text)
 	}
 	if largest == 0 {
-		return "", false
+		return fittedRow{}, false
 	}
 	bounds = append(bounds, min(largest, width+3))
 	slices.Sort(bounds)
@@ -1163,7 +1230,8 @@ func (r row) shrink(width int, outside bool, entries ...*rowEntry) (string, bool
 	// grapheme instead, so search each such interval separately.
 	for i := len(bounds) - 1; i > 0; i-- {
 		lo, hi := bounds[i-1], bounds[i]-1
-		best := ""
+		var best fittedRow
+		var found bool
 		for lo <= hi {
 			mid := lo + (hi-lo)/2
 			useful := true
@@ -1173,21 +1241,21 @@ func (r row) shrink(width int, outside bool, entries ...*rowEntry) (string, bool
 			}
 			if text, ok := r.draw(width); ok {
 				if useful {
-					best = text
+					best, found = text, true
 				}
 				lo = mid + 1
 			} else {
 				hi = mid - 1
 			}
 		}
-		if best != "" {
+		if found {
 			return best, true
 		}
 	}
 	for i, e := range entries {
 		e.text = originals[i]
 	}
-	return "", false
+	return fittedRow{}, false
 }
 
 func (e rowEntry) shortened(limit int, outside bool) (string, bool) {
