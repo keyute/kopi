@@ -15,6 +15,8 @@ import (
 
 type Transcript struct {
 	items []item
+	// runningCalls holds item indices in start order.
+	runningCalls []int
 	// boundary is the number of items restored from history; stretches never
 	// cross it and groups before it are sealed.
 	boundary int
@@ -79,6 +81,7 @@ func (t *Transcript) Apply(ev event.Event) {
 	case event.CopyTarget:
 		t.reply = ev.Text
 	case event.ToolStart:
+		t.runningCalls = append(t.runningCalls, len(t.items))
 		t.items = append(t.items, item{kind: callItem, call: Call{
 			ID:             ev.CallID,
 			Title:          ev.Title,
@@ -124,10 +127,12 @@ func (t *Transcript) Apply(ev event.Event) {
 			c.Waiting = ev.On
 		}
 	case event.ToolEnd:
-		c := t.running(ev.CallID)
-		if c == nil {
+		pos := t.runningPosition(ev.CallID)
+		if pos < 0 {
 			return
 		}
+		c := &t.items[t.runningCalls[pos]].call
+		t.runningCalls = slices.Delete(t.runningCalls, pos, pos+1)
 		c.clearLive()
 		done, change := c.done, c.change
 		c.done, c.change = "", ""
@@ -198,21 +203,27 @@ func (t *Transcript) Restore(history []event.Event) {
 	t.boundary = len(t.items)
 }
 
-func (t *Transcript) running(id string) *Call {
-	for i := len(t.items) - 1; i >= 0; i-- {
-		it := &t.items[i]
-		if it.kind == callItem && it.call.ID == id && it.call.State == Running {
-			return &it.call
+func (t *Transcript) runningPosition(id string) int {
+	for pos, i := range slices.Backward(t.runningCalls) {
+		if t.items[i].call.ID == id {
+			return pos
 		}
+	}
+	return -1
+}
+
+func (t *Transcript) running(id string) *Call {
+	if pos := t.runningPosition(id); pos >= 0 {
+		return &t.items[t.runningCalls[pos]].call
 	}
 	return nil
 }
 
 // Running is the title of the latest running call that accept admits.
 func (t *Transcript) Running(accept func(Call) bool) (title string, ok bool) {
-	for i := len(t.items) - 1; i >= 0; i-- {
-		if it := t.items[i]; it.kind == callItem && it.call.State == Running && accept(it.call) {
-			return it.call.Title, true
+	for _, i := range slices.Backward(t.runningCalls) {
+		if c := t.items[i].call; accept(c) {
+			return c.Title, true
 		}
 	}
 	return "", false
@@ -242,13 +253,13 @@ func (t *Transcript) Live() bool {
 }
 
 func (t *Transcript) settleUnfinished() {
-	for i := range t.items {
-		if t.items[i].kind == callItem && t.items[i].call.State == Running {
-			t.items[i].call.State = Unfinished
-			t.items[i].call.Preview = nil
-			t.items[i].call.clearLive()
-		}
+	for _, i := range t.runningCalls {
+		c := &t.items[i].call
+		c.State = Unfinished
+		c.Preview = nil
+		c.clearLive()
 	}
+	t.runningCalls = nil
 }
 
 // loadedSummary is the part of a row's line that names the instruction files the
