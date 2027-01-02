@@ -168,7 +168,7 @@ Each row below the status line describes its own work, regardless of the open vi
 
 ### `rows.subagent`
 
-Defaults: left `$agent`, `$activity`; right `$shells`, `$elapsed`.
+Defaults: left `$agent`, `$activity`; right `$shells`, `$tools`, `$elapsed`.
 
 | Segment | Shows |
 | --- | --- |
